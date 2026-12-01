@@ -4,7 +4,7 @@
 > [SPEC-author-publishing](SPEC-author-publishing.md), which runtime-depends on this package.
 >
 > **Audited against live code:** 2026-08-03. Handle registry read against `S2SRegistry.sol`,
-> `S2SAuthorGate.sol` and `scripts/deploy-registry.ts` on 2026-11-27.
+> `S2SAuthorGate.sol` and `scripts/deploy-registry.ts` on 2026-12-01.
 >
 > Component spec for `0xobsidian/` — Obsidian plugin id **`oxo-core`**, the **author identity &
 > account** layer. Read **SPEC-00** first; types from **SPEC-shared**. It is the runtime dependency
@@ -40,11 +40,16 @@ The pen name is not the identity. It is free text in the Safe's records module, 
 and read by `s2s author bio` ([SPEC-author-cli](SPEC-author-cli.md#the-author-profile-records-s2s-author-bio)).
 A handle is unique and resolved by contract; a pen name is a string a page may show.
 
-`S2SRegistry` is non-upgradeable, has no owner, no pause and no upgrade path. It keeps one live
-entry per handle, with the fields `safe`, `handle` (the exact registered spelling), `version`,
-`registeredAt` and `recordsLocation`. The two reads are the mapping in both directions:
-`resolve(handle)` returns the owning Safe or the zero address, and `nameOf(safe)` returns the
-handle or the empty string. `entry(handle)` returns the whole live record.
+`S2SRegistry` is an `ERC1967Proxy` in front of an `S2SRegistry` implementation. The proxy is the
+registry address and the CLI and readers use it; the implementation behind it holds the code.
+`upgradeToAndCall` is authorized only for `protocolSafe`, `initialize` runs once through the
+proxy's construction call, and storage is append-only across upgrades: no slot is reordered or
+deleted, and a new address is appended to the address block. There is no owner and no pause.
+
+It keeps one live entry per handle, with the fields `safe`, `handle` (the exact registered
+spelling), `version`, `registeredAt` and `recordsLocation`. The two reads are the mapping in
+both directions: `resolve(handle)` returns the owning Safe or the zero address, and
+`nameOf(safe)` returns the handle or the empty string. `entry(handle)` returns the whole live record.
 
 `recordsLocation` is the records module the Safe named at registration. The gate requires that
 module to be enabled on the Safe and to answer `safe()` with the registering Safe, so the pointer
@@ -76,8 +81,11 @@ disagree with `register`.
 
 Governance can `reserve(handles)` and `unreserve(handles)` the skeletons of a list of names, and
 `assignReserved(handle, safe, recordsLocation)` a reserved name to a free, gate-checked Safe. It
-can also `setAuthorGate` and `transferGovernance`. Its limits are explicit: governance cannot
-change a live entry's `safe`, `version` or `recordsLocation`; only the owning Safe can move
+can also `setAuthorGate` and `transferGovernance`. Governance and the protocol Safe start as the
+same address, set by `initialize`'s `protocolSafe_` argument. `transferGovernance` changes
+governance only and does not move upgrade rights; `setProtocolSafe` is the reverse, moving upgrade
+rights and nothing else. Its governance limits are explicit: governance cannot change a live
+entry's `safe`, `version` or `recordsLocation`; only the owning Safe can move
 `recordsLocation`, through `setRecordsLocation`, which runs the same gate on the new location, and
 no function moves the other two. There is also no way to release a handle on another Safe's behalf. `assignReserved` refuses an entry that already
 exists, so it can give away an unclaimed reserved name but never move one that is live. It leaves
@@ -131,11 +139,13 @@ The gate's four values are constructor arguments with no setter: the allowed Saf
 (`SAFE_SINGLETONS`), the allowed Safe proxy code hashes (`SAFE_PROXY_CODEHASHES`), the allowed
 author factories (`AUTHOR_FACTORIES`) and the module proxy code hash (`MODULE_PROXY_CODEHASH`).
 Each allowed factory must answer `recordsModule(safe)` with the module being registered.
-`S2SRegistry(gate, governance)` fixes the gate and a governance address that must have code, set
-by `GOVERNANCE_ADDRESS` (no default). A wrong gate value is permanent in that gate and needs a new
-gate plus `setAuthorGate` on the registry. `pnpm deploy:registry` reads `PROTOCOL_PRIVATE_KEY`,
-refuses a chain that is not Base, requires the four gate envs and that governance address, and
-reads `authorGate()` and `governance()` back before printing the addresses. `RESERVED_HANDLES` is
+`initialize(gate, protocolSafe)` fixes the gate and the protocol Safe, both of which must have
+code. `PROTOCOL_SAFE_ADDRESS` is required and must have code; `GOVERNANCE_ADDRESS` is optional and
+defaults to the protocol Safe. A wrong gate value is permanent in that gate and needs a new gate
+plus `setAuthorGate` on the registry. `pnpm deploy:registry` reads `PROTOCOL_PRIVATE_KEY`, refuses
+a chain that is not Base, requires the four gate envs and `PROTOCOL_SAFE_ADDRESS`, and reads
+`authorGate()`, `protocolSafe()` and `governance()` back from the proxy before printing the
+addresses. The address it prints is the proxy, not the implementation. `RESERVED_HANDLES` is
 an optional comma-separated seed list: every name is checked against the handle byte rules before
 the first deploy, so one bad seed sends nothing; once the registry exists the list is reserved,
 signed by the deployer when it is governance and printed as a call otherwise, and a reverted
