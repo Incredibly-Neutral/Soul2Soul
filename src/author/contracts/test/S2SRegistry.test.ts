@@ -477,6 +477,63 @@ describe('S2SRegistry', () => {
     assert.equal((await w.registry.read.check(['alice']))[1], 7);
   });
 
+  // ── isAvailable ────────────────────────────────────────────────
+
+  it('isAvailable is true for a free name', async () => {
+    assert.equal(await w.registry.read.isAvailable(['fresh']), true);
+    assert.equal(await w.registry.read.isAvailable(['fresh'], { account: w.stranger.account }), true);
+  });
+
+  it('isAvailable is false for an invalid character', async () => {
+    assert.equal(await w.registry.read.isAvailable(['Fresh']), false);
+  });
+
+  it('isAvailable is false for a name that is too short', async () => {
+    assert.equal(await w.registry.read.isAvailable(['ab']), false);
+  });
+
+  it('isAvailable is false for a hyphen at the edge', async () => {
+    assert.equal(await w.registry.read.isAvailable(['-ab']), false);
+  });
+
+  it('isAvailable is false for a reserved name', async () => {
+    await reserve(w, ['gold']);
+    assert.equal(await w.registry.read.isAvailable(['gold']), false);
+  });
+
+  it('isAvailable is false for a taken skeleton', async () => {
+    await register(w, w.alice, 'cor-n');
+    assert.equal(await w.registry.read.isAvailable(['corn']), false);
+  });
+
+  it('isAvailable is false while cooling down after release', async () => {
+    await register(w, w.bob, 'cobalt');
+    await release(w, w.bob);
+    assert.equal(await w.registry.read.isAvailable(['cobalt']), false);
+  });
+
+  it('isAvailable is false for an already registered name', async () => {
+    await register(w, w.alice, 'alice');
+    assert.equal(await w.registry.read.isAvailable(['alice']), false);
+  });
+
+  it('isAvailable and check agree on a table of inputs', async () => {
+    await reserve(w, ['gold']);
+    await register(w, w.alice, 'cor-n');
+    await register(w, w.bob, 'cobalt');
+    await release(w, w.bob);
+
+    const handles = ['fresh', 'Fresh', 'ab', '-ab', 'gold', 'corn', 'cor-n', 'cobalt'];
+    for (const handle of handles) {
+      const [available, reason] = await w.registry.read.check([handle]);
+      assert.equal(
+        await w.registry.read.isAvailable([handle]),
+        available,
+        `isAvailable disagrees with check for ${handle} (reason ${reason})`,
+      );
+    }
+  });
+
   // ── Governance surface ─────────────────────────────────────────
 
   it('governance has no function that can change a registered entry', async () => {
