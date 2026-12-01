@@ -28,14 +28,15 @@
 > **The author contracts are installed by the CLI (2026-11-06):** the drafts module, the owner
 > history module and its guard are deployed on Base, and putting them on an author Safe is this
 > binary's job — `author new` installs after the key is filed, `author init` is the recovery path.
-> The same install adds the author factory's records module and writes `pen_name` when it knows the
-> pet name; the bio is `s2s author bio` ([the profile records](#the-author-profile-records-s2s-author-bio)).
+> The same install adds the author factory's records module, which holds the bio (`s2s author bio`,
+> [the profile records](#the-author-profile-records-s2s-author-bio)). The author's name is the store
+> key and the handle, never a record.
 > See [Installing the author contracts](#installing-the-author-contracts).
 >
 > **The handle registry (2026-11-27):** an address can claim one unique handle in `S2SRegistry`
-> on Base, through `s2s author handle`. The handle is the identity; the pen name and the bio stay
-> free text in the records module. `.s2s` is display only: no ENS, no DNS. See
-> [the author handle](#the-author-handle-s2s-author-handle) and
+> on Base; `s2s author rename` is the command that changes it. The handle is the identity and the
+> name is the store key; the records module holds the bio. `.s2s` is display only: no ENS, no DNS.
+> See [the author rename](#the-author-rename-s2s-author-rename) and
 > [SPEC-author-identity](SPEC-author-identity.md#the-handle-registry).
 >
 > **Blank-slate rule (SPEC-author-hosts):** this package reuses **only** what already lives in
@@ -68,16 +69,16 @@ Safe's draft log — `s2s drafts list` reads it, `s2s drafts append` records a v
 [SPEC-author-drafts](SPEC-author-drafts.md).
 
 ```
-s2s author new       <pet-name> [--key <0x…> | --mnemonic <words>] [--handle <handle>] [--json]   # add an author identity (activates it; installs the author contracts)
+s2s author new       <name> [--key <0x…> | --mnemonic <words>] [--json]                         # add an author identity whose name is its handle (activates it; installs the author contracts)
 s2s author switch    <pet-name> [--json]                                                          # make a stored author the active one
 s2s author list      [--json]                                                                     # stored authors, active one marked, pending swaps flagged
 s2s author rm        <pet-name> [--force] [--json]                                                  # forget a stored author
 s2s author info      [--json]                                                                     # author identity: pet name, then the Safe (predicted, no deployment)
 s2s author address   [--json]                                                                     # alias of `author info`, action 'author.address'; vscode + nvim call it
-s2s author init      [--handle <handle>] [--json]                                                 # deploy the Safe + install the author contracts (idempotent)
+s2s author init      [--json]                                                                     # deploy the Safe, install the author contracts, register the name (idempotent)
 s2s author migrate   [--json]                                                                     # move an installed Safe onto the modules the current factory predicts
-s2s author bio       [<text>] [--clear] [--json]                                                  # read pen name and bio; write the bio, or clear it with --clear
-s2s author handle    [<handle>] [--check | --release] [--registry <addr>] [--records <addr>] [--json] # read, register or release the Safe's .s2s handle
+s2s author bio       [<text>] [--clear] [--json]                                                  # read the bio; write it, or clear it with --clear
+s2s author rename    <new> [--check] [--registry <addr>] [--records <addr>] [--json]            # rename the author and its .s2s handle; the store entry moves
 s2s author upload    <note> [--publication <ens>] [--allow-plaintext] [--json]                    # ipfs + pins + drafts append (no offer)
 s2s author offer     <note> [--cid <cid>] [--publication <ens>] [--allow-plaintext] [--json]      # drafts append + on-chain offer only
 s2s author preview   <note> [--publication <ens>] [--allow-plaintext] [--json]                    # ipfs + render of the publication's current version (Lit when admitted, else dev; no offer, no append)
@@ -159,11 +160,9 @@ silent no-op:
 | `--key <0x…>` | (author new) Private key to store. Without it the key is read from stdin when stdin is not a TTY (`echo 0x… \| s2s author new zomi`); with neither, a fresh phrase is generated (see below). |
 | `--mnemonic <words>` | (author new) BIP39 phrase to restore from — the key is derived at `m/44'/60'/0'/0/0`. A piped line that is not a single `0x…` word is read as a phrase too. |
 | `--clear` | (author bio) Delete the `bio` record instead of writing it; a `<text>` positional alongside it is a usage error. |
-| `--handle <handle>` | (author new, author init) Register this handle for the Safe after the install. A refused registration is a `handleNote` on the result, never a failed command. |
-| `--check` | (author handle) Report whether the name is available and why not; sends nothing. Needs a `<handle>` positional, and is a usage error with `--release`. |
-| `--release` | (author handle) Release the handle the Safe holds and start the 90-day cooldown. A Safe holding no handle sends nothing. |
-| `--registry <address>` | (author handle) Registry address to use instead of `contracts.registry`. |
-| `--records <address>` | (author handle) Records module to name at registration. It must have code; the registry writes it as given. A usage error with `--release`. |
+| `--check` | (author rename) Report whether `<new>` is available and why not; sends nothing. Any spelling may be checked. |
+| `--registry <address>` | (author rename) Registry address to use instead of `contracts.registry`. |
+| `--records <address>` | (author rename) Records module to name at registration. It must have code; the registry writes it as given. |
 
 ### Config file (bring-your-own infra)
 
@@ -540,8 +539,8 @@ The author contracts are deployed once on Base — `src/author/contracts`, from
 new` runs it after the key is filed (always after, so no network failure can lose the key);
 `author init` is the recovery and idempotent path for an author that already exists, e.g. a key
 filed before the contracts were deployed. The same run installs the records module from the author
-factory and writes `pen_name` when it knows the pet name; the bio is `s2s author bio`
-([below](#the-author-profile-records-s2s-author-bio)).
+factory; the module holds the bio, which is `s2s author bio`
+([below](#the-author-profile-records-s2s-author-bio)). The author's name is not written to it.
 
 | contract | address (Base, `prod`) |
 |---|---|
@@ -559,10 +558,10 @@ role.** `pnpm deploy:authorcontracts` in `src/author/contracts` (needs `PROTOCOL
 records implementation from `@s2s/publication-contracts`, and calls `setRecordsImplementation`. That
 is a new factory at a new address, and the factory address is part of the CREATE2 preimage, so every
 author's records module lands at a new address too. Nothing migrates: a Safe's existing records
-module and its `pen_name` and `bio` stay where they are. To use the new factory, point
+module and its `bio` stay where they are. To use the new factory, point
 `contracts.authorFactory` (or `S2S_AUTHOR_CONTRACTS_FACTORY`) at it and run `s2s author init`, which
-installs a fresh records module and rewrites `pen_name`; `bio` starts empty. The default and `.env`
-must be updated after that run.
+installs a fresh records module; `bio` starts empty. The default and `.env` must be updated after
+that run.
 
 Both commands run the same sequence, in order:
 
@@ -593,14 +592,14 @@ Both commands run the same sequence, in order:
    `createDraftsModule(safe)` and `createOwnerHistoryModule(safe)` go first, when the role is
    missing. Then the self-calls: `enableModule(drafts)`, `enableModule(history)`, `setGuard(guard)`
    with the guard `createOwnerHistoryModule` returned, then the records calls
-   `createRecordsModule(safe)`, `enableModule(records)` and `setRecord("pen_name", …)`.
+   `createRecordsModule(safe)` and `enableModule(records)`.
    There is no batch: each call is its own userOp, sent in that order and read back before the next
    is sent. `enableModule` is **not** idempotent — Safe 1.4.1 reverts `GS102`
    (`modules[module].next != 0`) when the module is already enabled — so the calls are built from
    the addresses step 2 did not find, and a re-sent `enableModule` reverts. On a Safe this key does
    not solely own, the two creates are still sent, because anyone may make them; only the
-   self-calls — the enables, `setGuard`, `createRecordsModule` and `setRecord` — are returned in
-   `safeTxs`, and none of those is sent.
+   self-calls — the enables, `setGuard` and `createRecordsModule` — are returned in `safeTxs`,
+   and none of those is sent.
 
 **The profile records module comes from the author factory.** The profile is held in a records
 module of kind `keccak256("s2s.module.records")` (`0x32af023b…48bf`), the kind `AuthorFactory`
@@ -629,11 +628,9 @@ Safe is the sender. The fix for a zero implementation is upstream, not this comm
 init` against that factory installs a fresh module there
 ([above](#installing-the-author-contracts)).
 
-**The install writes the pen name.** `pen_name` is `setRecord("pen_name", <pet name>)`, sent after
-the module is enabled, when the pet name (trimmed) differs from the record's current value. A re-run
-with the same name sends nothing, and an existing record is therefore never overwritten by a
-re-run. A key from the env or a file has no author row and no pet name: no write is attempted. The
-bio is not touched by the install.
+**The install does not write the name.** The author's name is the store key and the handle; it is
+not a record. The install creates and enables the records module and stops, leaving the module to
+hold the bio alone. `s2s author bio` is the only command that writes it.
 
 **The records step is additive, except on a multisig.** A records failure never turns a successful
 sole-owner install into `skipped`, and never moves a settled sole-owner run off `already`: the
@@ -643,8 +640,7 @@ with them outstanding reports `pending-safe`, because the owners must propose th
 is the factory's recorded module or, before a create, its prediction. It is not proof: it is
 non-null for a multisig whose owners have not proposed the create, and for a create that reverted.
 Code at the address plus the Safe's enabled list are the proof, and `recordsNote` says when either
-is missing. The step is done when the
-address has code, the enabled list carries it and, when there is a pet name, `pen_name` reads back.
+is missing. The step is done when the address has code and the enabled list carries it.
 
 **A sent userOp is not an install.** `genericTx` resolves with a transaction hash that may have
 reverted (`setGuard` reverts `GS300` on a guard that does not answer ERC-165, and a re-sent
@@ -655,7 +651,7 @@ and the guard is in the slot*, read back; `pending-safe` means the Safe has not 
 yet.
 
 Every call is its own userOp. The drafts and owner-history creates are permissionless; the enables,
-`setGuard`, `createRecordsModule` and `setRecord` are self-calls, so the Safe is the sender.
+`setGuard` and `createRecordsModule` are self-calls, so the Safe is the sender.
 
 **`enableModule` is part of the install, and the reason it is safe is that the modules have no
 powers to use.** An enabled module may call `execTransactionFromModule`, i.e. execute anything as
@@ -699,17 +695,17 @@ removed. The chain stays the truth and the row is only what saves a read.
 
 ### The author profile records (`s2s author bio`)
 
-The profile is two plain strings in the author Safe's records module, under the keys `pen_name` and
-`bio`. There is no IPFS object and no JSON document behind them: `getRecord(key)` answers the
-string, `setRecord` writes it, `deleteRecord` removes it, and both writes are `onlySafe`, so the
-Safe sends them.
+The profile is one plain string in the author Safe's records module, under the key `bio`. There is
+no IPFS object and no JSON document behind it: `getRecord(key)` answers the string, `setRecord`
+writes it, `deleteRecord` removes it, and both writes are `onlySafe`, so the Safe sends them. The
+author's name is not a record: it is the store key and the handle, and the human block prints it
+from the store.
 
 | key | value |
 |---|---|
-| `pen_name` | the pet name the author was filed under, written by the install ([above](#installing-the-author-contracts)); no command changes it |
 | `bio` | free text, at most 1024 characters |
 
-`s2s author bio` reads both. A `<text>` positional writes `bio`, `--clear` deletes it, passing
+`s2s author bio` reads the bio. A `<text>` positional writes it, `--clear` deletes it, passing
 both is a usage error, and so is more than one positional. The value is trimmed first, an empty
 value is a usage error, and the 1024-character cap is measured on the trimmed string, so `--clear`
 is the only way to remove a bio. A set writes with `setRecord` and reads back; `--clear` sends
@@ -722,65 +718,74 @@ The command resolves the records module the way the install does, on every run: 
 recorded module or predicts it, and the Safe's enabled list is the proof it is installed. Nothing is
 read from the author row's `contracts` field. A factory with no code or no records implementation,
 or an address the enabled list does not carry, fails with exit `1` and a message naming
-`s2s author init`, and the command does not fall back to the author row for the pen name: the record
-on the Safe is the statement.
+`s2s author init`. The name in the human block comes from the store, not from the module.
 
-### The author handle (`s2s author handle`)
+### The author rename (`s2s author rename`)
 
 A handle is a unique public name; the contract and its rules are in
-[SPEC-author-identity](SPEC-author-identity.md#the-handle-registry). The command is dispatched
-before `buildContext`, like the rest of the author store: it needs no Lit keys and no publication,
-but it does need the L2 RPC, the active author's Safe and, for a write, the Safe's key.
+[SPEC-author-identity](SPEC-author-identity.md#the-handle-registry). The author's name is the
+handle, so `s2s author rename <new>` is the one command that changes it: the registry entry and the
+store key move together. The command is dispatched before `buildContext`, like the rest of the
+author store: it needs no Lit keys and no publication, but it does need the L2 RPC, the active
+author's Safe and, for a write, the Safe's key.
 
 ```sh
-s2s author handle                          # status: handle, version, records location
-s2s author handle alice                    # register 'alice'
-s2s author handle alice --check            # availability and reason; sends nothing
-s2s author handle --release                # release the handle the Safe holds
+s2s author rename bob                # release 'alice' if held, register 'bob', move the store row
+s2s author rename bob --check        # availability and reason; sends nothing
 ```
+
+**Validation, then reads, then writes.** On the writing path `<new>` is validated against the
+handle byte rules before the store is read or anything is sent: 3..32 bytes, `a-z`, `0-9` and `-`
+only, no leading, trailing or doubled hyphen. Uppercase is refused, never folded. An invalid name
+is a usage error and nothing is created, sent or renamed. `--check` is the exception: it asks the
+registry about any spelling, including one the byte rules refuse, so `AB --check` prints the
+registry's reason instead of a usage error.
+
+**The registry already holding `<new>`.** When the store row already carries `<new>` too, there is
+nothing to do: the command sends nothing, writes nothing and exits `0`. When the registry holds
+`<new>` but the store row still says another name, the store catches up: the command moves the row
+to `<new>`, reports `changed: true` and sends nothing.
+
+**A rotation in flight refuses the rename.** A pending replacement row for the author's Safe means
+two rows share one Safe and only one of them holds a key that owns it; moving either would orphan
+the other. The command refuses before it reads the Safe's name or sends anything, naming the
+pending row and how to settle it (`s2s signer confirm`, or `s2s signer rotate` when the swap never
+queued). `--check` still answers, because it sends nothing.
+
+**Nothing is sent that a read did not clear.** The command reads `nameOf(safe)` and asks
+`check(<new>)`. A taken, cooling or reserved name is refused with the registry's sentence and sends
+nothing, so an unavailable new name never costs the old one. Only then does it resolve the records
+module the way the install and `author bio` do; a missing factory, implementation, module or
+enabled entry fails before the release, with a message naming `s2s author init`. `--records`
+overrides the resolution, but only with an address that carries code; the registry writes it as
+given.
+
+**Release, then register.** A Safe that already holds a name releases it first, then registers the
+new one; a Safe holding no name registers only. Both writes are Safe self-calls through the same
+runner `author bio` uses, and the release starts the 90-day cooldown on the old name for everyone,
+this author included; the report says so. The read-back is the proof: after `register`, the command
+re-reads `nameOf(safe)` (it must be the new name), `resolve(<new>)` (it must be the Safe) and
+`entry(<new>)` (the version and records location); after `release` it requires the empty name. A
+read-back that disagrees fails the command and says the transaction may have reverted.
+
+**A multisig is one proposal.** A write from one key lands only on a Safe that key solely owns
+(threshold 1, one owner). On any other Safe nothing is sent: the result carries
+`state: 'pending-safe'`, a `note` naming the owners' threshold, and `safeTxs` with `release()` then
+`register(<new>, records)`, in that order. The store row keeps the old name while the writes are
+pending, and the report says the rename follows the Safe.
+
+**The store row moves.** The stored name is the key in the author store: a completed rename moves
+the row to the new name, keeping its position, the active slot, the Safe, keys and contracts
+record, and leaves no duplicate. `s2s author list` and `author info` show the new name.
 
 **Registry resolution.** `--registry` wins; then `contracts.registry`, which `S2S_REGISTRY_ADDRESS`
 sets; then the shipped default, which is the zero address until a registry is deployed. An address
 with no code is reported as not deployed yet, not as an RPC failure, and the zero default says so
-by name. Registration, release and the status read all refuse before reading state when the
-registry is not deployed.
+by name. Every read and write refuses before reading state when the registry is not deployed.
 
-**Records location.** A registration names a records module. With no `--records` the command
-resolves it the way the install and `author bio` do: the configured author factory's
-`recordsImplementation()`, then `recordsModuleAddress(safe)`, then the Safe's enabled list as the
-proof the module is installed. A missing factory, implementation, module or enabled entry fails
-with a message naming `s2s author init`. `--records` overrides the resolution, but only with an
-address that carries code; the registry writes it as given.
+**The name is the handle.** `s2s author new <name>` validates `<name>` against the handle byte rules before it writes anything: 3..32 bytes, `a-z`, `0-9` and `-` only, no leading, trailing or doubled hyphen. Uppercase is refused, never folded. An invalid name is a usage error naming the rule, and nothing is created. There is no second spelling and no `--handle`.
 
-**Pre-flight, so nothing is sent that a read did not clear.** Registration first reads
-`nameOf(safe)`: a Safe that already holds a handle is refused by name, because `register` reverts
-`AlreadyRegistered` and `check(handle)` is caller-independent. It then asks `check(handle)` and
-refuses a taken name with the registry's sentence: invalid character, invalid length, invalid
-hyphen, reserved, skeleton taken by another spelling, cooling down, or already registered.
-`--check` is that read alone and never sends. A release reads `nameOf(safe)` first: no handle on
-the Safe sends nothing, and a positional naming a handle held by another Safe is an error naming
-the holder. A positional naming a name the Safe does not hold names the one it does.
-
-**Read-back is the proof.** A userOp hash can belong to a transaction that reverted, so after
-`register` the command re-reads `nameOf(safe)` (it must be the handle), `resolve(handle)` (it must
-be the Safe) and `entry(handle)` (the version and records location). After `release` it re-reads
-`nameOf(safe)` and requires the empty string. A read-back that disagrees fails the command and
-says the transaction may have reverted.
-
-**A multisig is a proposal.** A write from one key lands only on a Safe that key solely owns
-(threshold 1, one owner). On any other Safe the command sends nothing: the result carries
-`state: 'pending-safe'`, a `note` naming the owners' threshold, and `safeTxs` with the call the Safe
-must make on the registry (`register(handle, recordsLocation)` or `release()`), exactly as the
-install's pending calls do.
-
-**`--handle` on `author new` and `author init`.** Both run the registry step after the install,
-with the records module the install reports. The step is additive: any failure is returned as
-`handleNote` on the install block (and a pending registration as `handleSafeTxs`), never as a
-failed command, so a refused name cannot turn a successful install into `skipped`. With no
-`--handle` the step only reads `nameOf(safe)` and reports what the Safe holds; a Safe holding
-nothing says nothing. Once a name is requested, a failed registry read names itself: `the handle
-was not registered: could not read the registry <address> (...)`, and a registry with no code says
-it is not deployed yet.
+**Registration after the install.** `author new` registers the name on the registry after the install, with the records module the install reports. `author init` does the same for the active author's name, resolved from the author store rather than from whichever layer supplied the key: a key from `S2S_PRIVATE_KEY` or a project file carries no name of its own, and the stored active author still supplies it. When the store has no active author, or the active row has no name, nothing is registered and `handleNote` says which. The step is additive: any failure is returned as `handleNote` on the install block (and a pending registration as `handleSafeTxs`), never as a failed command, so a refused name cannot turn a successful install into `skipped`. A Safe that already holds a different handle sends nothing and says so in `handleNote`; a Safe already holding the name reports it. An invalid stored name is also a `handleNote`. The note reads `the name '<name>' was not registered: …`; the JSON field stays `handle`.
 
 ### Migrating an installed Safe onto current modules
 
@@ -938,7 +943,7 @@ Draft = { module: string;          // the drafts module the Safe sent append to
   versionCount?: number;           // versions in the log, read after the send; absent when that read failed
   txHash: string }
 
-// s2s author new <pet-name> [--key <0x…>] [--json] — file an identity, activate it, install the contracts
+// s2s author new <name> [--key <0x…>] [--json] — file an identity, activate it, install the contracts
 { action: 'author.new'; name: string; eoa: string; safe: string | null;
   active: true; file: string; contracts: Contracts }   // no salt: it is `s2s_` + eoa, nothing to record
 
@@ -971,7 +976,7 @@ Draft = { module: string;          // the drafts module the Safe sent append to
   chain: 'base'; deployed: boolean;
   author: string | null }         // the vscode extension and the nvim plugin still call this one
 
-// s2s author init [--json]         — deploy the Safe and install the author contracts (idempotent)
+// s2s author init [--json]         — deploy the Safe, install the author contracts, register the name
 { action: 'author.init'; address: string; eoa: string; salt: string;
   chain: 'base'; deployed: boolean; txHash: string | null;
   contracts: Contracts;            // see above
@@ -982,20 +987,22 @@ Draft = { module: string;          // the drafts module the Safe sent append to
                                   // author.bio = read; .set = wrote; .clear = cleared
   safe: string;                    // the author Safe the records belong to
   records: string;                 // the records module address
-  penName: string | null;          // null when the key is absent
   bio: string | null }             // null when the key is absent
 
-// s2s author handle [<handle>] [--check | --release] [--json] - read, register or release
-{ action: 'author.handle' | 'author.handle.check' | 'author.handle.register' | 'author.handle.release';
+// s2s author rename <new> [--check] [--json] — rename the author and its handle
+{ action: 'author.rename' | 'author.rename.check';
   safe: string;                    // the active author Safe
-  handle: string | null;           // bare name in JSON; the human block prints `<handle>.s2s`
+  name: string;                    // the name asked for
+  previous: string;                // the store row the rename started from
+  handle: string | null;           // what the Safe holds after the run; the old name while a proposal is pending
   version: number | null;          // the skeleton's last version, shared by every spelling
   records: string | null;          // the entry's recordsLocation; null when zero or absent
   available: boolean | null;       // --check: whether the name can be registered
   reason: number | null;           // --check: the registry's reason code, 0..7
+  changed: boolean;                // true only when the store row moved
   state?: 'pending-safe';          // the write is a proposal the Safe's owners must sign
   note?: string;                   // why pending-safe, or what the owners must do
-  safeTxs?: { to: string; data: string }[] }  // pending-safe: the call(s) the Safe must make
+  safeTxs?: { to: string; data: string }[] }  // pending-safe: release(), then register(new, records)
 
 // s2s author upload <note> [--publication <ens>] [--json]     — ipfs + pins + drafts append (no offer)
 { action: 'upload'; note: string; publication: string; subdomain: string;
@@ -1308,7 +1315,7 @@ lists the env names; every one is also settable in a config file as a dotted pat
 | `S2S_RPC_L1` / `S2S_RPC_L2` | — | fallback chain | Explicit comma-separated L1/L2 RPC lists. Set **both** ⇒ they replace the derived chains; one alone heads its own chain and keeps the failover behind it. |
 | `MAINNET_RPC_URL` / `BASE_RPC_URL` | — | fallback chain | Not aliases of the two above: they take the head of their own chain (the DRPC slot of shared `buildFallbackRpcs`), so an explicit endpoint never costs the Alchemy/Infura/public fallbacks. |
 | `S2S_ENS_REGISTRY` | — | protocolInfo | Override the ENS OpenSubdomainRegistry address. |
-| `S2S_REGISTRY_ADDRESS` | `author handle` | zero address | The handle registry (`contracts.registry`). The zero default is reported as not deployed yet. |
+| `S2S_REGISTRY_ADDRESS` | `author rename` | zero address | The handle registry (`contracts.registry`). The zero default is reported as not deployed yet. |
 | `S2S_FILECOIN_CHAIN` | filecoin | `mainnet` | `mainnet` or `calibration`. |
 | `S2S_FILECOIN_RPC` | filecoin | `https://api.node.glif.io/rpc/v1` | Filecoin JSON-RPC. |
 | `S2S_FILECOIN_SESSION_KEY` | filecoin (protocol-payer) | — | Path to a `session-key.json`. Mutually exclusive with private key. |

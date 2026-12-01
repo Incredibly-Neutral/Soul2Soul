@@ -3,7 +3,7 @@
 //
 // 0xobsidian's `newAuthor` deploys the author Safe on Base on first use, then
 // installs the modules the author needs (drafts, owner history, guard, and the
-// protocol's records module with the author's pet name as `pen_name`).
+// protocol's records module, which holds the bio only).
 // Headless, that is an explicit step: predict (author address), initialize,
 // install. Idempotent — running it again on a live Safe with the contracts
 // already on it reports and exits.
@@ -16,13 +16,18 @@
 import type { Address } from 'viem';
 
 import type { CliContext } from '../core/context';
-import { flagString } from '../lib/args';
 import type { CommandSpec } from '../lib/command';
 import { initAuthorSafe, type AuthorSafeInitResult } from '../core/author-safe';
 import { installAuthorContracts, type InstallState } from '../core/author-contracts';
 import { registerOnInstall } from '../core/author-registry';
 import { describeError } from '../lib/errors';
-import { rememberAuthorContracts, rememberAuthorSafe } from '../core/authors';
+import {
+  activeAuthorRecord,
+  readAuthors,
+  rememberAuthorContracts,
+  rememberAuthorSafe,
+  type AuthorsStore,
+} from '../core/authors';
 import type { CliOut } from '../lib/out';
 
 /** What the result says about the author contracts. */
@@ -51,6 +56,21 @@ export interface ContractsReport {
 }
 
 /**
+ * The name to register, from the active author in the store. Independent of
+ * which layer supplied the key: `S2S_PRIVATE_KEY` and a project file do not
+ * carry a name, but the author the store has active still does.
+ */
+function activeStoredName(store: AuthorsStore = readAuthors()): {
+  name?: string;
+  note?: string;
+} {
+  const author = activeAuthorRecord(store);
+  if (!author) return { note: 'the author store has no active author' };
+  if (!author.name) return { note: 'the active author has no name' };
+  return { name: author.name };
+}
+
+/**
  * Install the author contracts on the deployed Safe. Never throws: `init` has
  * already done its one job (the Safe), and a failed install leaves the author
  * re-runnable rather than half-created.
@@ -59,7 +79,7 @@ async function installContracts(
   out: CliOut,
   ctx: CliContext,
   safe: Address,
-  handle?: string,
+  active: { name?: string; note?: string },
 ): Promise<ContractsReport> {
   const rpcUrl = ctx.rpcs.L2[0];
   if (!rpcUrl) {
@@ -73,9 +93,9 @@ async function installContracts(
       guard: null,
       records: null,
       handle: null,
-      ...(handle !== undefined
-        ? { handleNote: `the handle '${handle}' was not registered: no L2 RPC configured` }
-        : {}),
+      ...(active.name !== undefined
+        ? { handleNote: `the name '${active.name}' was not registered: no L2 RPC configured` }
+        : { handleNote: `the name was not registered: ${active.note ?? 'no active author name'}` }),
       state: 'skipped',
       txs: [],
     };
@@ -88,9 +108,6 @@ async function installContracts(
       rpcUrl,
       privateKey: ctx.config.privateKey as `0x${string}`,
       out,
-      // The active author's pet name, when the key came from the store; without
-      // one the records module is still installed and `pen_name` stays unwritten.
-      penName: ctx.config.author?.name,
     });
 
     if (result.state === 'installed' || result.state === 'already') {
@@ -150,36 +167,40 @@ async function installContracts(
       guard: null,
       records: null,
       handle: null,
-      ...(handle !== undefined
-        ? { handleNote: `the handle '${handle}' was not registered: ${message}` }
-        : {}),
+      ...(active.name !== undefined
+        ? { handleNote: `the name '${active.name}' was not registered: ${message}` }
+        : { handleNote: `the name was not registered: ${active.note ?? 'no active author name'}` }),
       state: 'skipped',
       txs: [],
       note: message,
     };
   }
 
-  // The handle is an addition after the install, never a new way to fail: its
-  // own try means nothing it throws can rewrite a successful install as
-  // skipped. With no `--handle` it only reports what the Safe already holds.
+  // The active author's name is its handle, registered only when the Safe holds
+  // none. It is an addition after the install, never a new way to fail: its own
+  // try means nothing it throws can rewrite a successful install as skipped.
+  // With no stored name there is nothing to register, so the step says why.
   let handleReport: Awaited<ReturnType<typeof registerOnInstall>>;
   try {
-    handleReport = await registerOnInstall({
-      config: ctx.config,
-      safe,
-      records: report.records === null ? null : (report.records as Address),
-      privateKey: ctx.config.privateKey as string,
-      rpcUrl,
-      ...(handle !== undefined ? { handle } : {}),
-    });
-  } catch (err) {
     handleReport =
-      handle === undefined
-        ? { handle: null }
-        : {
+      active.name === undefined
+        ? {
             handle: null,
-            handleNote: `the handle '${handle}' was not registered: ${describeError(err)}`,
-          };
+            handleNote: `the name was not registered: ${active.note ?? 'no active author name'}`,
+          }
+        : await registerOnInstall({
+            config: ctx.config,
+            safe,
+            records: report.records === null ? null : (report.records as Address),
+            privateKey: ctx.config.privateKey as string,
+            rpcUrl,
+            name: active.name,
+          });
+  } catch (err) {
+    handleReport = {
+      handle: null,
+      handleNote: `the name '${active.name ?? '(none)'}' was not registered: ${describeError(err)}`,
+    };
   }
   return { ...report, ...handleReport };
 }
@@ -254,15 +275,9 @@ export function initHeadline(result: AuthorSafeInitResult): string {
 
 export const authorInit: CommandSpec = {
   name: 'init',
-  summary: 'Deploy the author Safe and install the author contracts (idempotent).',
-  flags: {
-    handle: {
-      type: 'string',
-      summary: 'register this handle after the install (a failure is a note, not a failure)',
-      value: '<handle>',
-    },
-  },
-  async run(ctx, args) {
+  summary: 'Deploy the author Safe, install the author contracts, and register its name (idempotent).',
+  flags: {},
+  async run(ctx) {
     const result = await initAuthorSafe(ctx);
     // Keep the store current: `author list` / `switch` report the Safe offline.
     rememberAuthorSafe(ctx.config.author, result.address, (message) => {
@@ -275,7 +290,7 @@ export const authorInit: CommandSpec = {
       ctx.out,
       ctx,
       result.address,
-      flagString(args.flags, 'handle'),
+      activeStoredName(),
     );
 
     // A given Safe has no salt and is never deployed by this CLI, so neither

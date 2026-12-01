@@ -29,7 +29,7 @@ export const authorList: StoreCommandSpec = {
     if (rows.length === 0) {
       out.result(
         { action: 'author.list', active: null, authors: [] },
-        `no authors yet — add one with: s2s author new <pet-name>\nstore: ${authorsFilePath()}`,
+        `no authors yet — add one with: s2s author new <name>\nstore: ${authorsFilePath()}`,
       );
       return;
     }

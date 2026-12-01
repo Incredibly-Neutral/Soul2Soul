@@ -1,10 +1,14 @@
 // ============================================================================
-// s2s author new <pet-name> — file a new author identity in the store.
+// s2s author new <name> — file a new author identity in the store.
 //
 //   s2s author new zomi                       # generate a fresh key (BIP39 phrase)
 //   echo 0x… | s2s author new zomi            # key piped on stdin
 //   s2s author new zomi --key 0x…             # key given on the command line
 //   s2s author new zomi --mnemonic "word …"   # restore from a BIP39 phrase
+//
+// The name is the author's handle: it is validated as one before anything is
+// written, and the same string is registered in the registry after the install.
+// There is no second spelling and no `--handle`.
 //
 // With no key anywhere, a 12-word BIP39 phrase is generated and the key is
 // derived from it at the standard `m/44'/60'/0'/0/0` path: the common case is
@@ -24,8 +28,8 @@
 //
 // A new author is not usable until the author contracts sit on its Safe, so the
 // last step deploys the Safe and installs them (drafts/ownerHistory/guard, then
-// the protocol's records module with the pet name as its `pen_name` record). It
-// runs strictly AFTER the key is filed: the store order is unchanged, and every
+// the protocol's records module, which holds the bio only). It runs strictly
+// AFTER the key is filed: the store order is unchanged, and every
 // failure here is a warning naming the recovery (`s2s author init`). A Safe this
 // run cannot install on — its owners are not solely the filed key, or it already
 // carries a guard that is not ours — leaves the install as a `pending-safe`
@@ -50,8 +54,6 @@ import {
   addAuthor,
   authorEoa,
   authorsFilePath,
-  isValidPetName,
-  PET_NAME_MAX_LENGTH,
   readAuthors,
   rememberAuthorContracts,
   writeAuthors,
@@ -63,7 +65,7 @@ import {
   installAuthorContracts,
   type InstallState,
 } from '../core/author-contracts';
-import { registerOnInstall } from '../core/author-registry';
+import { registerOnInstall, handleRuleViolation } from '../core/author-registry';
 import { buildRpcEndpoints } from '../adapters/rpc';
 import { hexKey, loadConfig, type CliConfig } from '../core/config';
 
@@ -207,8 +209,8 @@ export interface ContractsReport {
 function notInstalled(
   config: CliConfig,
   state: InstallState,
+  name: string,
   note?: string,
-  handle?: string,
 ): ContractsReport {
   let factory: string | null = null;
   try {
@@ -225,11 +227,7 @@ function notInstalled(
     guard: null,
     records: null,
     handle: null,
-    ...(handle !== undefined
-      ? {
-          handleNote: `the handle '${handle}' was not registered: ${note ?? 'the install did not run'}`,
-        }
-      : {}),
+    handleNote: `the name '${name}' was not registered: ${note ?? 'the install did not run'}`,
     state,
     txs: [],
     ...(note ? { note } : {}),
@@ -248,7 +246,6 @@ async function installContracts(
   name: string,
   privateKey: string,
   safe: Address | null,
-  handle?: string,
 ): Promise<ContractsReport> {
   const rpcUrl = buildRpcEndpoints(config).L2[0];
   if (!rpcUrl) {
@@ -256,14 +253,14 @@ async function installContracts(
     out.warn(
       'author contracts not installed — no L2 RPC configured; the key is filed, run `s2s author init` once an L2 RPC is set',
     );
-    return notInstalled(config, 'skipped', note, handle);
+    return notInstalled(config, 'skipped', name, note);
   }
   if (!safe) {
     // The Safe address is unknown, so there is nothing to install on (and no
     // owner to install as). Same recovery as any other skip.
     const note = 'author Safe not predicted';
     out.warn(`author contracts not installed — ${note}; run \`s2s author init\``);
-    return notInstalled(config, 'skipped', note, handle);
+    return notInstalled(config, 'skipped', name, note);
   }
 
   let report: ContractsReport;
@@ -276,8 +273,6 @@ async function installContracts(
       rpcUrl,
       privateKey: privateKey as `0x${string}`,
       out,
-      // The pet name this command just filed, written as the `pen_name` record.
-      penName: name,
     });
 
     if (result.state === 'installed' || result.state === 'already') {
@@ -329,12 +324,12 @@ async function installContracts(
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     out.warn(`author contracts not installed: ${message} — run \`s2s author init\` to finish`);
-    return notInstalled(config, 'skipped', message, handle);
+    return notInstalled(config, 'skipped', name, message);
   }
 
-  // The handle is an addition after the install, never a new way to fail: its
-  // own try means nothing it throws can rewrite a successful install as
-  // skipped. With no `--handle` it only reports what the Safe already holds.
+  // The name is the handle, registered only when the Safe holds none. It is an
+  // addition after the install, never a new way to fail: its own try means
+  // nothing it throws can rewrite a successful install as skipped.
   let handleReport: Awaited<ReturnType<typeof registerOnInstall>>;
   try {
     handleReport = await registerOnInstall({
@@ -343,16 +338,13 @@ async function installContracts(
       records: report.records === null ? null : (report.records as Address),
       privateKey,
       rpcUrl,
-      ...(handle !== undefined ? { handle } : {}),
+      name,
     });
   } catch (err) {
-    handleReport =
-      handle === undefined
-        ? { handle: null }
-        : {
-            handle: null,
-            handleNote: `the handle '${handle}' was not registered: ${describeError(err)}`,
-          };
+    handleReport = {
+      handle: null,
+      handleNote: `the name '${name}' was not registered: ${describeError(err)}`,
+    };
   }
   return { ...report, ...handleReport };
 }
@@ -403,8 +395,8 @@ function contractsLines(report: ContractsReport): string[] {
 
 export const authorNew: StoreCommandSpec = {
   name: 'new',
-  summary: 'Add an author identity (private key + pet name) and activate it.',
-  params: '<pet-name>',
+  summary: 'Add an author identity (private key + name, which is its handle) and activate it.',
+  params: '<name>',
   flags: {
     key: {
       type: 'string',
@@ -416,21 +408,15 @@ export const authorNew: StoreCommandSpec = {
       summary: 'BIP39 phrase to restore from (or pipe it on stdin)',
       value: '<words…>',
     },
-    handle: {
-      type: 'string',
-      summary: 'register this handle for the new Safe (a failure is a note, not a failure)',
-      value: '<handle>',
-    },
   },
   async run(out: CliOut, args: ParsedArgs) {
     const name = args.positionals[0];
     if (!name) {
-      throw new UsageError('missing required argument: <pet-name>');
+      throw new UsageError('missing required argument: <name>');
     }
-    if (!isValidPetName(name)) {
-      throw new UsageError(
-        `invalid author name '${name}' — letters, digits, '.', '_' or '-', starting with a letter or digit (max ${String(PET_NAME_MAX_LENGTH)} chars)`,
-      );
+    const violation = handleRuleViolation(name);
+    if (violation !== null) {
+      throw new UsageError(`invalid author name: ${violation}`);
     }
 
     const source = resolveKeySource(args.flags);
@@ -468,7 +454,6 @@ export const authorNew: StoreCommandSpec = {
       name,
       privateKey,
       safe,
-      flagString(args.flags, 'handle'),
     );
 
     out.result(
