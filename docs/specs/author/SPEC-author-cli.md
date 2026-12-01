@@ -66,7 +66,9 @@ The `signer` group is the fifth: a key that joins a Safe it did not create —
 [SPEC-author-signers](SPEC-author-signers.md). The `drafts` group is the sixth: the active author
 Safe's draft log — `s2s drafts list` reads it, `s2s drafts append` records a version, and
 `s2s drafts fetch` / `s2s drafts pull` turn a row back into a note —
-[SPEC-author-drafts](SPEC-author-drafts.md).
+[SPEC-author-drafts](SPEC-author-drafts.md). The `works` group is the seventh: the curated list of
+published works on that same Safe — `s2s works` reads it, `works append` records a rendered note,
+and `works remove` drops a work ([below](#the-authored-works-list-s2s-works)).
 
 ```
 s2s author new       <name> [--key <0x…> | --mnemonic <words>] [--json]                         # add an author identity whose name is its handle (activates it; installs the author contracts)
@@ -78,6 +80,9 @@ s2s author address   [--json]                                                   
 s2s author init      [--json]                                                                     # deploy the Safe, install the author contracts, register the name (idempotent)
 s2s author migrate   [--json]                                                                     # move an installed Safe onto the modules the current factory predicts
 s2s author bio       [<text>] [--clear] [--json]                                                  # read the bio; write it, or clear it with --clear
+s2s works            [--json]                                                                     # the active author Safe's curated list of published works
+s2s works append     <note> [--publication <ens>] [--path <path>] [--json]                        # render a note and record it (no offer, no draft)
+s2s works remove     <genesis> [--publication <address>] [--json]                                 # drop a work, or one publication pair, from the list
 s2s author rename    <new> [--check] [--registry <addr>] [--records <addr>] [--json]            # rename the author and its .s2s handle; the store entry moves
 s2s author upload    <note> [--publication <ens>] [--allow-plaintext] [--json]                    # ipfs + pins + drafts append (no offer)
 s2s author offer     <note> [--cid <cid>] [--publication <ens>] [--allow-plaintext] [--json]      # drafts append + on-chain offer only
@@ -160,6 +165,7 @@ silent no-op:
 | `--key <0x…>` | (author new) Private key to store. Without it the key is read from stdin when stdin is not a TTY (`echo 0x… \| s2s author new zomi`); with neither, a fresh phrase is generated (see below). |
 | `--mnemonic <words>` | (author new) BIP39 phrase to restore from — the key is derived at `m/44'/60'/0'/0/0`. A piped line that is not a single `0x…` word is read as a phrase too. |
 | `--clear` | (author bio) Delete the `bio` record instead of writing it; a `<text>` positional alongside it is a usage error. |
+| `--path <path>` | (works append) Record this root-absolute page path instead of the render path; an empty value records no path. |
 | `--check` | (author rename) Report whether `<new>` is available and why not; sends nothing. Any spelling may be checked. |
 | `--registry <address>` | (author rename) Registry address to use instead of `contracts.registry`. |
 | `--records <address>` | (author rename) Records module to name at registration. It must have code; the registry writes it as given. |
@@ -720,6 +726,51 @@ read from the author row's `contracts` field. A factory with no code or no recor
 or an address the enabled list does not carry, fails with exit `1` and a message naming
 `s2s author init`. The name in the human block comes from the store, not from the module.
 
+### The authored works list (`s2s works`)
+
+The works list is one JSON record in the author Safe's records module, under the key `works`. It is
+references and paths, never a manuscript: the genesis identifies the content, the publication names
+where it was published, and the path says where its page lives.
+
+```
+key   works
+value {"v":1,"works":[{"genesis":"0x<64 hex>","publication":"0x<module>","path":"/slug/"}]}
+```
+
+| field | meaning |
+|---|---|
+| `v` | `1`. Any other value is refused, not rewritten. |
+| `genesis` | The content id normalised by shared `toBytes32Id`, stored as `0x` and 64 hex digits. |
+| `publication` | The publication **module** address, never the publication Safe. |
+| `path` | Optional root-absolute render path, at most 256 bytes. Absent when the path is not recorded. |
+
+Entries are unique by `(genesis, publication)`. An append that repeats a pair replaces its path in
+place and keeps its position; a new pair goes last. The order is the author's; the CLI never sorts.
+A serialised value over 16384 bytes is refused with a usage error naming the cap, and nothing is
+written. A stored value that does not parse, has another version, repeats a pair or fails any field
+check is refused with a message naming what was found; the command never overwrites it to repair it.
+
+**`s2s works`** reads the record and prints it. It makes one `getRecord('works')` call, reports
+`works: []` and "no works yet" for an absent record, and exits `0` in both cases. Like `author bio`
+it resolves the records module on every run, and a module the Safe does not carry fails with the
+same `s2s author init` guidance.
+
+**`s2s works append <note>`** runs the same render as `s2s author preview` — `authorWrite` with
+`render: true`, `publish: false`, `offer: false` — and records the result: the rendered
+`objectId` normalised as the genesis, the resolved publication module, and the render path. `--path`
+records a different path, and `--path ''` records none; a path that does not start with `/` or is
+over 256 bytes is a usage error. The write is `setRecord('works', <whole value>)`, so two devices
+appending at once do not merge: the last write wins and the read-back is what the command reports.
+The result names the entry that was read back, and the count is the read-back list's length.
+
+**`s2s works remove <genesis>`** drops every entry for that genesis. `--publication <address>`
+narrows it to one pair. Removing a pair that is not listed reports `removed: 0` and writes nothing.
+
+**The write is a Safe self-call, and a multisig gets a proposal.** A key that solely owns the Safe
+sends one userOp. On a Safe this key does not solely own, the CLI sends nothing: it returns the
+`setRecord` call in `safeTxs` and reports `state: "pending-safe"`, and the owners propose it. Every
+sent write is followed by a read of the record; a transaction hash is not the proof.
+
 ### The author rename (`s2s author rename`)
 
 A handle is a unique public name; the contract and its rules are in
@@ -1060,6 +1111,40 @@ passes unknown scalars through and never rejects extras (SPEC-nvim-s2s decision 
 future-shaped fixture in its test seams). Both links come from `lib/ipfs-link.ts`, where the gateway
 is one constant (`IPFS_GATEWAY_BASE`) — serving them from the configured `ipfs.kubo.url` instead of
 `ipfs.io` is a one-line change there, not a change at any call site.
+
+### `works` group — result types
+
+```ts
+// s2s works [--json] — the curated list; one getRecord call
+{ action: 'works';
+  safe: string;                    // the author Safe the records belong to
+  records: string;                 // the records module address
+  works: { genesis: string; publication: string; path?: string }[] }
+
+// s2s works append <note> [--path <path>] [--json]
+{ action: 'works.append';
+  genesis: string;                 // 0x and 64 hex digits
+  publication: string;             // the publication module address
+  path?: string;                   // absent when no path was recorded
+  count: number;                   // entries in the list after the write
+  entry: { genesis: string; publication: string; path?: string };
+                                  // the read-back entry; the intended one on a multisig
+  state?: 'pending-safe';          // nothing was sent; the owners must propose safeTxs
+  safeTxs?: { to: string; data: string }[] }
+
+// s2s works remove <genesis> [--publication <address>] [--json]
+{ action: 'works.remove';
+  genesis: string;
+  publication?: string;            // present only when --publication narrowed it
+  removed: number;
+  count: number;                   // entries left; absent when removed is 0
+  state?: 'pending-safe';
+  safeTxs?: { to: string; data: string }[] }
+```
+
+A `works.append` on a multisig has no read-back: `entry` is the entry the call would write and
+`count` is what the list would be. The human line says so, and the printed `to`/`data` are the
+whole result.
 
 ### `drafts` group — result types
 

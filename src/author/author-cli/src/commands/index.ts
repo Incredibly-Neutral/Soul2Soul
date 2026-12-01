@@ -37,6 +37,9 @@ import { signerQueue } from './signer-queue';
 import { signerHistory } from './signer-history';
 import { signerConfirm } from './signer-confirm';
 import { signerPropose } from './signer-propose';
+import { worksAppend, worksRead, worksRemove } from './works';
+
+export { worksRead };
 
 /** `s2s author` — content actions on an existing publication. */
 export const authorCommands: CommandSpec[] = [
@@ -102,6 +105,27 @@ export function findSignerCommand(name: string): StoreCommandSpec | undefined {
 /** Help order for `s2s signer --help`: the actions as a signer meets them. */
 export const signerHelpEntries: readonly { name: string; summary: string; params?: string }[] =
   signerCommands;
+
+/** `s2s works` — the author's curated list of published works. */
+export const worksCommands: readonly StoreCommandSpec[] = [worksRead, worksRemove];
+
+/** The one works action that needs a `CliContext`, because it renders a note. */
+export const worksContentCommands: readonly CommandSpec[] = [worksAppend];
+
+/** Help order for `s2s works --help`: the read first, then the writes. */
+export const worksHelpEntries: readonly { name: string; summary: string; params?: string }[] = [
+  worksRead,
+  worksAppend,
+  worksRemove,
+];
+
+export function findWorksCommand(name: string): CommandSpec | undefined {
+  return worksContentCommands.find((command) => command.name === name);
+}
+
+export function findWorksStoreCommand(name: string): StoreCommandSpec | undefined {
+  return worksCommands.find((command) => command.name === name);
+}
 
 /** Help order for `s2s author --help`: identity first, then content. */
 export const authorHelpEntries: readonly { name: string; summary: string; params?: string }[] = [

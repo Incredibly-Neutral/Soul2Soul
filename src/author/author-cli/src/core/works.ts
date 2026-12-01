@@ -1,0 +1,217 @@
+// ============================================================================
+// The authored works list — one JSON record on the author Safe's records module.
+//
+//   key   `works`
+//   value {"v":1,"works":[{"genesis":"0x<64 hex>","publication":"0x<module>","path":"/slug/"}]}
+//
+// `genesis` is the content identity normalised by shared `toBytes32Id`; the
+// publication is the publication module's address, never the publication Safe.
+// `path` is optional: a work whose page path is not known (or is not wanted) is
+// still a work. Entries are unique by (genesis, publication) and keep their
+// order; an append replaces a pair's path in place and a new pair goes last.
+//
+// Everything here is pure except the cap: the command does the reads and writes,
+// this module decides what the bytes are allowed to be.
+// ============================================================================
+
+import { toBytes32Id } from '@s2s/soul2soul-shared';
+import { getAddress, isAddress, type Address } from 'viem';
+
+import { CliError, UsageError } from '../lib/errors';
+import { WORKS_MAX_BYTES } from './author-records';
+
+/** A page path longer than this is refused: it is a path, not a document. */
+export const WORKS_PATH_MAX_BYTES = 256;
+
+export interface WorkEntry {
+  /** `0x` + 64 hex, the shared `toBytes32Id` form of the content id. */
+  genesis: string;
+  /** The publication module that carries the work, not the publication Safe. */
+  publication: Address;
+  /** Root-absolute render path, absent when the path is not recorded. */
+  path?: string;
+}
+
+export interface WorksRecord {
+  v: 1;
+  works: WorkEntry[];
+}
+
+/** The empty list. A missing record and a record with no works read the same. */
+export function emptyWorks(): WorksRecord {
+  return { v: 1, works: [] };
+}
+
+/** Normalise a genesis from the note, a frontmatter field or a flag. */
+export function normaliseGenesis(genesis: string): string {
+  let bytes: string;
+  try {
+    bytes = toBytes32Id(genesis);
+  } catch (err) {
+    throw new UsageError(`not a content id: ${genesis} (${(err as Error).message})`);
+  }
+  if (!/^0x[0-9a-f]{64}$/.test(bytes)) {
+    throw new UsageError(`not a content id: ${genesis} (expected 0x and 64 hex digits)`);
+  }
+  return bytes;
+}
+
+/** Validate a page path and return it unchanged: a path, not a URL. */
+export function normalisePath(path: string): string {
+  if (!path.startsWith('/')) {
+    throw new UsageError(`a works path must start with '/': ${path}`);
+  }
+  const bytes = Buffer.byteLength(path, 'utf8');
+  if (bytes > WORKS_PATH_MAX_BYTES) {
+    throw new UsageError(
+      `a works path is at most ${String(WORKS_PATH_MAX_BYTES)} bytes: ${path} is ${String(bytes)}`,
+    );
+  }
+  return path;
+}
+
+function entryFrom(value: unknown, index: number): WorkEntry {
+  if (typeof value !== 'object' || value === null) {
+    throw new CliError(`works[${String(index)}] is not an object`);
+  }
+  const row = value as Record<string, unknown>;
+  if (typeof row.genesis !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(row.genesis)) {
+    throw new CliError(`works[${String(index)}].genesis is not 0x and 64 hex digits`);
+  }
+  if (typeof row.publication !== 'string' || !isAddress(row.publication)) {
+    throw new CliError(`works[${String(index)}].publication is not an address`);
+  }
+  const entry: WorkEntry = {
+    genesis: row.genesis.toLowerCase(),
+    publication: getAddress(row.publication),
+  };
+  if (row.path !== undefined) {
+    if (typeof row.path !== 'string') {
+      throw new CliError(`works[${String(index)}].path is not a string`);
+    }
+    if (!row.path.startsWith('/') || Buffer.byteLength(row.path, 'utf8') > WORKS_PATH_MAX_BYTES) {
+      throw new CliError(
+        `works[${String(index)}].path is not a root-absolute path of at most ${String(WORKS_PATH_MAX_BYTES)} bytes`,
+      );
+    }
+    entry.path = row.path;
+  }
+  return entry;
+}
+
+function pairKey(entry: Pick<WorkEntry, 'genesis' | 'publication'>): string {
+  return `${entry.genesis}:${entry.publication.toLowerCase()}`;
+}
+
+/** Summarise what was found, so a refusal can name it without dumping kilobytes. */
+function foundText(raw: string): string {
+  const text = raw.length > 120 ? `${raw.slice(0, 120)}…` : raw;
+  return text.trim() === '' ? 'an empty string' : `\`${text}\``;
+}
+
+/**
+ * Parse a stored value. `null` is an absent record and reads as the empty list.
+ * Anything else that is not exactly this shape is refused rather than repaired:
+ * a malformed list may be another build's list, and overwriting it loses the
+ * author's only curated record.
+ */
+export function parseWorks(raw: string | null): WorksRecord {
+  if (raw === null) return emptyWorks();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new CliError(
+      `the works record is not JSON (found ${foundText(raw)}) — refusing to read or overwrite it`,
+    );
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new CliError(
+      `the works record is not an object (found ${foundText(raw)}) — refusing to overwrite it`,
+    );
+  }
+  const record = parsed as Record<string, unknown>;
+  if (record.v !== 1) {
+    throw new CliError(
+      `the works record has an unknown version (found v=${JSON.stringify(record.v)}) — refusing to overwrite it`,
+    );
+  }
+  if (!Array.isArray(record.works)) {
+    throw new CliError(
+      `the works record has no works array (found ${foundText(raw)}) — refusing to overwrite it`,
+    );
+  }
+  const works = record.works.map((entry, index) => entryFrom(entry, index));
+  const seen = new Set<string>();
+  for (const entry of works) {
+    const key = pairKey(entry);
+    if (seen.has(key)) {
+      throw new CliError(
+        `the works record lists ${entry.genesis} for ${entry.publication} twice — refusing to overwrite it`,
+      );
+    }
+    seen.add(key);
+  }
+  return { v: 1, works };
+}
+
+/**
+ * Serialise the record, enforcing the byte cap. The cap is a usage error
+ * because the author can fix it (drop an entry or a long path); nothing is
+ * written when it throws.
+ */
+export function serialiseWorks(record: WorksRecord): string {
+  const text = JSON.stringify(record);
+  const bytes = Buffer.byteLength(text, 'utf8');
+  if (bytes > WORKS_MAX_BYTES) {
+    throw new UsageError(
+      `the works record would be ${String(bytes)} bytes; the records module accepts at most ${String(WORKS_MAX_BYTES)} — remove a work and retry`,
+    );
+  }
+  return text;
+}
+
+/**
+ * Add or update one work. An existing (genesis, publication) pair keeps its
+ * position and takes the new path; a new pair is appended.
+ */
+export function upsertWork(record: WorksRecord, entry: WorkEntry): WorksRecord {
+  const key = pairKey(entry);
+  const works = record.works.slice();
+  const index = works.findIndex((existing) => pairKey(existing) === key);
+  if (index === -1) {
+    works.push(entry);
+  } else {
+    works[index] = entry;
+  }
+  return { v: 1, works };
+}
+
+/** Drop every entry for a genesis, or only the pair for a publication. */
+export function removeWorks(
+  record: WorksRecord,
+  genesis: string,
+  publication: Address | undefined,
+): WorksRecord {
+  const filtered = record.works.filter((entry) => {
+    if (entry.genesis !== genesis) return true;
+    if (publication === undefined) return false;
+    return entry.publication.toLowerCase() !== publication.toLowerCase();
+  });
+  return { v: 1, works: filtered };
+}
+
+/** Find the read-back entry for a pair, or throw an error naming what was read. */
+export function findWork(record: WorksRecord, genesis: string, publication: Address): WorkEntry {
+  const entry = record.works.find(
+    (candidate) =>
+      candidate.genesis === genesis &&
+      candidate.publication.toLowerCase() === publication.toLowerCase(),
+  );
+  if (entry === undefined) {
+    throw new CliError(
+      `the read-back works record does not list ${genesis} for ${publication} — the write may not have landed`,
+    );
+  }
+  return entry;
+}

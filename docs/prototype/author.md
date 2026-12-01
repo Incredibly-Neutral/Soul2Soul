@@ -47,6 +47,6 @@ A manuscript goes to the prototype's own Kubo node for immediate retrieval, to P
 ## Roadmap
 
 - **Owner history.** A module on the author's Safe that records which keys owned it and when, so a gate can check that a key was an owner at the moment it signed.
-- **Portable byline.** A list of the author's manuscripts and agreements, with when each was published and for how long, kept in a module on the author's own Safe. Only the author writes it, and anyone can read it with a single call. If a publication ceases to exist, the author keeps the record of their bylines, and any frontend can show all of an author's work next to one of their pieces.
+- **Portable byline.** The works list is built: `s2s works` keeps a curated record of each work's genesis, publication module and page path in a module on the author's own Safe. Only the author writes it, and anyone reads it with one call. The agreement half, with when each work was published and for how long, is still read from each publication's own log; a derived index across publications is not built.
 - **The name in the byline.** The name is the CLI's store key and the registry handle; pages still show the Safe's address, and reading the name into a page's byline is not built.
 

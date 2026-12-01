@@ -26,12 +26,11 @@
 // ============================================================================
 
 import type { Address, Hex } from 'viem';
-import { S2SRecordsModuleV0_1 } from '@s2s/publication-contracts';
 
 import type { ParsedArgs } from '../lib/args';
 import { flagBool } from '../lib/args';
 import type { StoreCommandSpec } from '../lib/command';
-import { CliError, UsageError, describeError } from '../lib/errors';
+import { CliError, UsageError } from '../lib/errors';
 import type { CliOut } from '../lib/out';
 import { buildRpcEndpoints } from '../adapters/rpc';
 import type { SafeRunnerHandle } from '../adapters/tx-runner';
@@ -40,7 +39,9 @@ import {
   BIO_KEY,
   BIO_MAX_LENGTH,
   defaultRecordsSeam,
+  requireInstalledRecords,
   resolveRecords,
+  sendRecordCall,
   type RecordsResolution,
 } from '../core/author-records';
 import { activeAuthorRecord, readAuthors, type AuthorsStore } from '../core/authors';
@@ -84,17 +85,12 @@ export function authorBioDeps(overrides: Partial<AuthorBioDeps> = {}): AuthorBio
     resolve:
       overrides.resolve ??
       ((opts) =>
-        resolveRecords(
-          { ...opts, factory: authorContractsFactory(config()) },
-          defaultRecordsSeam,
-        )),
-    readRecord:
-      overrides.readRecord ??
-      ((opts) => defaultRecordsSeam.record(opts)),
+        resolveRecords({ ...opts, factory: authorContractsFactory(config()) }, defaultRecordsSeam)),
+    readRecord: overrides.readRecord ?? ((opts) => defaultRecordsSeam.record(opts)),
     readEnabled:
       overrides.readEnabled ??
       (async (opts) => (await defaultAuthorContractsSeam.readEnabled(opts)).modules),
-    openRunner: overrides.openRunner ?? defaultAuthorContractsSeam.openRunner,
+    openRunner: overrides.openRunner ?? ((opts) => defaultAuthorContractsSeam.openRunner(opts)),
   };
 }
 
@@ -120,44 +116,15 @@ function requireRpc(config: CliConfig): string {
 }
 
 /**
- * Resolve the records module and prove the Safe carries it. A module that the
- * factory can deploy but this Safe has not enabled is "not installed" from the
- * outside, so both halves are required here.
+ * Resolve the records module and prove the Safe carries it. The rule and its
+ * messages live in `core/author-records`, shared with the works commands.
  */
 async function requireRecords(
   safe: Address,
   rpcUrl: string,
   deps: AuthorBioDeps,
 ): Promise<Address> {
-  let resolved: RecordsResolution;
-  try {
-    resolved = await deps.resolve({ safe, rpcUrl });
-  } catch (err) {
-    throw new CliError(`could not read the records module for ${safe}: ${describeError(err)}`);
-  }
-  if (!resolved.deployed) {
-    throw new CliError(
-      `the author factory ${resolved.factory} is not deployed — run \`s2s author init\` once contracts.authorFactory names a deployed factory`,
-    );
-  }
-  if (resolved.implementation === null) {
-    throw new CliError(
-      `the author factory ${resolved.factory} has no records implementation set — run \`s2s author init\` once its deployer has set one`,
-    );
-  }
-  if (resolved.address === null) {
-    throw new CliError(
-      `the Safe ${safe} has no records module — run \`s2s author init\` to install it`,
-    );
-  }
-  const enabled = await deps.readEnabled({ safe, rpcUrl });
-  const installed = enabled.some((entry) => entry.toLowerCase() === resolved.address!.toLowerCase());
-  if (!installed) {
-    throw new CliError(
-      `the records module ${resolved.address} is not enabled on the Safe ${safe} — run \`s2s author init\` to install it`,
-    );
-  }
-  return resolved.address;
+  return requireInstalledRecords(safe, rpcUrl, deps);
 }
 
 /** Read the bio; it may be absent. */
@@ -173,7 +140,7 @@ async function readBio(
  * One userOp does one write; the read-back proves it, as everywhere else in this
  * CLI. The runner is bound to the Safe, so the Safe is the `onlySafe` sender.
  */
-async function sendRecordCall(
+async function writeBio(
   module: Address,
   method: 'setRecord' | 'deleteRecord',
   args: unknown[],
@@ -182,13 +149,7 @@ async function sendRecordCall(
   rpcUrl: string,
   deps: AuthorBioDeps,
 ): Promise<void> {
-  const runner = await deps.openRunner({
-    config,
-    privateKey: author.privateKey as Hex,
-    rpcUrl,
-    safe: author.safe,
-  });
-  await runner.genericTx(module, JSON.stringify(S2SRecordsModuleV0_1), method, args, false);
+  await sendRecordCall(module, method, args, author, config, rpcUrl, deps);
 }
 
 export async function runAuthorBio(
@@ -202,7 +163,9 @@ export async function runAuthorBio(
     throw new UsageError('the bio takes one value — quote it if it contains spaces');
   }
   if (clear && value !== undefined) {
-    throw new UsageError('`--clear` takes no value — run `s2s author bio --clear` to delete the bio');
+    throw new UsageError(
+      '`--clear` takes no value — run `s2s author bio --clear` to delete the bio',
+    );
   }
 
   let trimmed: string | undefined;
@@ -228,7 +191,7 @@ export async function runAuthorBio(
 
   if (trimmed !== undefined) {
     out.log(`writing the bio on the records module ${module}…`);
-    await sendRecordCall(module, 'setRecord', [BIO_KEY, trimmed], author, config, rpcUrl, deps);
+    await writeBio(module, 'setRecord', [BIO_KEY, trimmed], author, config, rpcUrl, deps);
     const after = await deps.readRecord({ module, key: BIO_KEY, rpcUrl });
     if (after !== trimmed) {
       throw new CliError(
@@ -244,7 +207,7 @@ export async function runAuthorBio(
       out.log(`the bio on the records module ${module} is already absent — nothing to clear`);
     } else {
       out.log(`clearing the bio on the records module ${module}…`);
-      await sendRecordCall(module, 'deleteRecord', [BIO_KEY], author, config, rpcUrl, deps);
+      await writeBio(module, 'deleteRecord', [BIO_KEY], author, config, rpcUrl, deps);
       const after = await deps.readRecord({ module, key: BIO_KEY, rpcUrl });
       if (after !== null) {
         throw new CliError(
@@ -272,7 +235,9 @@ export async function runAuthorBio(
   ];
   if (action === 'author.bio.set') lines.push('              (bio set)');
   if (action === 'author.bio.clear') {
-    lines.push(alreadyAbsent ? '              (bio already absent)' : '              (bio cleared)');
+    lines.push(
+      alreadyAbsent ? '              (bio already absent)' : '              (bio cleared)',
+    );
   }
   out.result(result, lines.join('\n'));
 }

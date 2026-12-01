@@ -66,11 +66,7 @@ import {
 } from './drafts';
 import { ipfsUri } from '../lib/ipfs-link';
 import { manifestFor, type CliContext } from './context';
-import {
-  choosePreviewMode,
-  type PreviewModeChoice,
-  type RenderEncryption,
-} from './preview-mode';
+import { choosePreviewMode, type PreviewModeChoice, type RenderEncryption } from './preview-mode';
 import { PublicationService, type AuthorListing } from './service';
 
 // ===========================================================================
@@ -152,6 +148,13 @@ export interface AuthorWriteResult {
   kuboCid: string;
   /** Publication ENS name (e.g. name.soul2soul.eth). */
   publication: string;
+  /**
+   * The publication's module address, when the run resolved the publication.
+   * `upload` resolves no publication (it needs only the name), so it is
+   * undefined there; a render or offer always fills it. `works append` records
+   * it so the publication is not resolved twice.
+   */
+  module: Address | undefined;
   subdomain: string;
   /** makeOffer transaction hash on L2 — present only when the run offered on-chain. */
   txHash: string | undefined;
@@ -181,7 +184,7 @@ export interface AuthorWriteOptions {
    * that. The slug travels with it because a retracted item's stored body no
    * longer carries one.
    */
-  revoke?: { id: string; slug?: string; locale?: string; postType?: string }[];  /**
+  revoke?: { id: string; slug?: string; locale?: string; postType?: string }[]; /**
    * Allow replacing a previously-encrypted genesis with a plaintext body
    * (`--allow-plaintext`). Without it, a republish that drops `encrypted: true`
    * is refused — see `guardEncryptionDowngrade`.
@@ -585,6 +588,7 @@ export async function authorWrite(
     kuboCid,
     publication,
     subdomain,
+    module: service?.publicationModule,
     txHash,
     render,
     frontmatterWritten,
@@ -1029,13 +1033,14 @@ export async function previewMode(
   // `PublicationService.init` throws without a publication module, so this is
   // the same address every other resolved read uses. No branch hides a miss.
   const module = service.publicationModule!;
-  const { read, readValue } = createGateReads((target, abi, fn, args) =>
-    ctx.l2.readContract({
-      address: target as Address,
-      abi,
-      functionName: fn,
-      args,
-    } as never) as Promise<unknown>,
+  const { read, readValue } = createGateReads(
+    (target, abi, fn, args) =>
+      ctx.l2.readContract({
+        address: target as Address,
+        abi,
+        functionName: fn,
+        args,
+      } as never) as Promise<unknown>,
   );
 
   let admitted: boolean;
@@ -1142,7 +1147,16 @@ export async function renderContent(
     }
   }
 
-  return { cid, path: res.path, remove: (res.remove ?? []) as any, previewUrl, ipfsUrl, prodUrl, rootTx, trace };
+  return {
+    cid,
+    path: res.path,
+    remove: (res.remove ?? []) as any,
+    previewUrl,
+    ipfsUrl,
+    prodUrl,
+    rootTx,
+    trace,
+  };
 }
 
 // ===========================================================================

@@ -58,13 +58,21 @@ import { AuthorFactory } from '@s2s/author-contracts';
 import { S2SRecordsModuleV0_1 } from '@s2s/publication-contracts';
 import { safeAbi } from '@s2s/soul2soul-shared';
 
-import { describeError } from '../lib/errors';
+import type { SafeRunnerHandle } from '../adapters/tx-runner';
+import { CliError, describeError } from '../lib/errors';
+import type { CliConfig } from './config';
 
 /** The record holding the author's public biography. */
 export const BIO_KEY = 'bio';
 
 /** A bio longer than this is refused before anything is encoded or sent. */
 export const BIO_MAX_LENGTH = 1024;
+
+/** The record holding the author's curated works list. */
+export const WORKS_KEY = 'works';
+
+/** A serialised works record longer than this is refused before anything is sent. */
+export const WORKS_MAX_BYTES = 16384;
 
 /** The zero address: "no implementation", "no prediction", "not deployed". */
 const ZERO_ADDRESS: Address = '0x0000000000000000000000000000000000000000';
@@ -73,6 +81,101 @@ const ZERO_ADDRESS: Address = '0x0000000000000000000000000000000000000000';
 export interface RecordsCall {
   to: Address;
   data: Hex;
+}
+
+/** `setRecord(key, value)` as a Safe call. */
+export function setRecordCall(module: Address, key: string, value: string): RecordsCall {
+  return {
+    to: module,
+    data: encodeFunctionData({
+      abi: S2SRecordsModuleV0_1,
+      functionName: 'setRecord',
+      args: [key, value],
+    }),
+  };
+}
+
+/** The runner seam a record write needs: one `genericTx`, no more. */
+export interface RecordSendDeps {
+  openRunner(opts: {
+    config: CliConfig;
+    privateKey: Hex;
+    rpcUrl: string;
+    safe: Address;
+  }): Promise<Pick<SafeRunnerHandle, 'genericTx'>>;
+}
+
+/**
+ * One record write as a Safe self-call. Exported so the bio and the works
+ * commands share the route: the runner is bound to the Safe, so the Safe is the
+ * `onlySafe` sender, and the caller reads the record back to prove it landed.
+ */
+export async function sendRecordCall(
+  module: Address,
+  method: 'setRecord' | 'deleteRecord',
+  args: unknown[],
+  author: { safe: Address; privateKey: string },
+  config: CliConfig,
+  rpcUrl: string,
+  deps: RecordSendDeps,
+): Promise<void> {
+  const runner = await deps.openRunner({
+    config,
+    privateKey: author.privateKey as Hex,
+    rpcUrl,
+    safe: author.safe,
+  });
+  await runner.genericTx(module, JSON.stringify(S2SRecordsModuleV0_1), method, args, false);
+}
+
+/** The reads that prove a Safe carries its records module. */
+export interface RecordsReadinessDeps {
+  resolve(opts: { safe: Address; rpcUrl: string }): Promise<RecordsResolution>;
+  /** The Safe's enabled-module list — the proof the module is installed. */
+  readEnabled(opts: { safe: Address; rpcUrl: string }): Promise<Address[]>;
+}
+
+/**
+ * Resolve the records module and prove the Safe carries it. A module the factory
+ * can deploy but this Safe has not enabled is "not installed" from the outside,
+ * so both halves are required. The guidance names the one command that installs
+ * it; the bio and the works commands say the same thing because they call this.
+ */
+export async function requireInstalledRecords(
+  safe: Address,
+  rpcUrl: string,
+  deps: RecordsReadinessDeps,
+): Promise<Address> {
+  let resolved: RecordsResolution;
+  try {
+    resolved = await deps.resolve({ safe, rpcUrl });
+  } catch (err) {
+    throw new CliError(`could not read the records module for ${safe}: ${describeError(err)}`);
+  }
+  if (!resolved.deployed) {
+    throw new CliError(
+      `the author factory ${resolved.factory} is not deployed — run \`s2s author init\` once contracts.authorFactory names a deployed factory`,
+    );
+  }
+  if (resolved.implementation === null) {
+    throw new CliError(
+      `the author factory ${resolved.factory} has no records implementation set — run \`s2s author init\` once its deployer has set one`,
+    );
+  }
+  if (resolved.address === null) {
+    throw new CliError(
+      `the Safe ${safe} has no records module — run \`s2s author init\` to install it`,
+    );
+  }
+  const enabled = await deps.readEnabled({ safe, rpcUrl });
+  const address = resolved.address;
+  const installed = enabled.some((entry) => entry.toLowerCase() === address.toLowerCase());
+  if (!installed) {
+    throw new CliError(
+      `the records module ${address} is not enabled on the Safe ${safe} — run \`s2s author init\` to install it`,
+    );
+  }
+  return address;
 }
 
 /** What the factory says about this Safe, read-only. */
@@ -367,7 +470,11 @@ export async function planRecords(
     };
   }
   if (resolved.implementation === null || resolved.address === null) {
-    return { records: null, factory: resolved.factory, note: recordsUnavailableNote(resolved.factory) };
+    return {
+      records: null,
+      factory: resolved.factory,
+      note: recordsUnavailableNote(resolved.factory),
+    };
   }
   const module = resolved.address;
   const readOpts = { rpcUrl: opts.rpcUrl };
@@ -443,8 +550,7 @@ export async function writeRecords(
   // userOp that may have reverted. `create` (from the plan) also rules out the
   // pointless second call: `createRecordsModule` is idempotent, but a factory
   // that already recorded the module has nothing to deploy.
-  const create =
-    opts.create ?? !(await deps.readHasCode({ address: opts.module, ...readOpts }));
+  const create = opts.create ?? !(await deps.readHasCode({ address: opts.module, ...readOpts }));
   if (create) {
     deps.log(`creating the records module for ${opts.safe}…`);
     await deps.send(opts.factory, JSON.stringify(AuthorFactory), 'createRecordsModule', [
