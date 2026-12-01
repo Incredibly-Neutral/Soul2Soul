@@ -13,7 +13,7 @@ import type { Address } from 'viem';
 import { describe, expect, it, vi } from 'vitest';
 
 import { authorBio, runAuthorBio, type AuthorBioDeps } from '../src/commands/author-bio';
-import { BIO_KEY, BIO_MAX_LENGTH, PEN_NAME_KEY } from '../src/core/author-records';
+import { BIO_KEY, BIO_MAX_LENGTH } from '../src/core/author-records';
 import type { RecordsResolution } from '../src/core/author-records';
 import type { AuthorsStore } from '../src/core/authors';
 import type { CliConfig } from '../src/core/config';
@@ -136,8 +136,8 @@ function fakeDeps(options: {
 const BIO_ARGS = { booleanFlags: ['clear'] } as const;
 
 describe('s2s author bio (read)', () => {
-  it('prints both records and the module address', async () => {
-    const { deps, opened } = fakeDeps({ records: { [PEN_NAME_KEY]: 'zomi', [BIO_KEY]: 'writes about protocols' } });
+  it('prints the bio, the module address, and the name from the store', async () => {
+    const { deps, opened } = fakeDeps({ records: { [BIO_KEY]: 'writes about protocols' } });
     const sink = capture();
 
     await runAuthorBio(sink.out, parseArgs([], BIO_ARGS), deps);
@@ -146,31 +146,29 @@ describe('s2s author bio (read)', () => {
       action: 'author.bio',
       safe: SAFE,
       records: RECORDS,
-      penName: 'zomi',
       bio: 'writes about protocols',
     });
+    expect(sink.human[0]).toContain('author      : zomi');
     expect(sink.human[0]).toContain(`records     : ${RECORDS}`);
-    expect(sink.human[0]).toContain('pen_name    : zomi');
     expect(sink.human[0]).toContain('bio         : writes about protocols');
     // A read sends nothing, so no bundler client is opened.
     expect(opened).toHaveLength(0);
   });
 
-  it('says absent when the records module holds neither', async () => {
+  it('says absent when the records module holds no bio', async () => {
     const { deps } = fakeDeps({});
     const sink = capture();
 
     await runAuthorBio(sink.out, parseArgs([], BIO_ARGS), deps);
 
-    expect(sink.results[0]).toMatchObject({ penName: null, bio: null });
-    expect(sink.human[0]).toContain('pen_name    : (absent)');
+    expect(sink.results[0]).toMatchObject({ bio: null });
     expect(sink.human[0]).toContain('bio         : (absent)');
   });
 });
 
 describe('s2s author bio (write)', () => {
   it('sets a trimmed bio through the Safe, then reads it back', async () => {
-    const { deps, sent, state } = fakeDeps({ records: { [PEN_NAME_KEY]: 'zomi' } });
+    const { deps, sent, state } = fakeDeps({});
     const sink = capture();
 
     await runAuthorBio(sink.out, parseArgs(['  writes about protocols  '], BIO_ARGS), deps);
@@ -184,14 +182,13 @@ describe('s2s author bio (write)', () => {
       action: 'author.bio.set',
       safe: SAFE,
       records: RECORDS,
-      penName: 'zomi',
       bio: 'writes about protocols',
     });
   });
 
   it('clears with --clear', async () => {
     const { deps, sent, state } = fakeDeps({
-      records: { [PEN_NAME_KEY]: 'zomi', [BIO_KEY]: 'old text' },
+      records: { [BIO_KEY]: 'old text' },
     });
     const sink = capture();
 
@@ -206,7 +203,7 @@ describe('s2s author bio (write)', () => {
   it('sends nothing when --clear finds the bio already absent', async () => {
     // `deleteRecord` reverts `KeyNotFound`, so the read decides: an absent bio
     // is reported as cleared without a userOp.
-    const { deps, sent, opened } = fakeDeps({ records: { [PEN_NAME_KEY]: 'zomi' } });
+    const { deps, sent, opened } = fakeDeps({});
     const sink = capture();
 
     await runAuthorBio(sink.out, parseArgs(['--clear'], BIO_ARGS), deps);

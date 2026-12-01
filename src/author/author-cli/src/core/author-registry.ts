@@ -134,6 +134,25 @@ export function handleReasonSentence(handle: string, reason: number): string {
   }
 }
 
+/**
+ * The handle rule, as a sentence naming the rule broken — or null when the name
+ * is a handle. Local, so a name can be refused before anything is written or
+ * read; the registry's `check` states the same rules.
+ */
+export function handleRuleViolation(name: string): string | null {
+  const bytes = new TextEncoder().encode(name).length;
+  if (bytes < 3 || bytes > 32) {
+    return `'${name}' is ${String(bytes)} bytes — a handle is 3..32 bytes of a-z, 0-9 and '-'`;
+  }
+  if (/[^a-z0-9-]/.test(name)) {
+    return `'${name}' has a character outside a-z, 0-9 and '-' (uppercase is rejected, not folded)`;
+  }
+  if (name.startsWith('-') || name.endsWith('-') || name.includes('--')) {
+    return `'${name}' has a leading, trailing or doubled hyphen`;
+  }
+  return null;
+}
+
 /** The short label for a reason, for the one-line human block. */
 export function handleReasonLabel(reason: number): string {
   switch (reason) {
@@ -540,8 +559,11 @@ export interface InstallHandleOptions {
   records: Address | null;
   privateKey: string;
   rpcUrl: string;
-  /** `--handle`; absent means "report what the Safe holds, register nothing". */
-  handle?: string;
+  /**
+   * The author's name, which is the handle to register. Absent means "report
+   * what the Safe holds, register nothing".
+   */
+  name?: string;
 }
 
 export interface InstallHandleReport {
@@ -556,43 +578,52 @@ export interface InstallHandleReport {
  * are already filed, and a refused registration is a note, exactly as a records
  * module that did not install is.
  *
- * With no `--handle` it only reads what the Safe holds, and says nothing when
- * it holds nothing.
+ * With no name it only reads what the Safe holds, and says nothing when it
+ * holds nothing. With a name it registers only when the Safe holds no handle:
+ * a Safe already holding that name reports it, and one holding another says so
+ * in a note and sends nothing.
  */
 export async function registerOnInstall(
   opts: InstallHandleOptions,
   deps: RegistryDeps = { ...defaultRegistrySeam, ...defaultRegistryWriteSeam },
 ): Promise<InstallHandleReport> {
+  const name = opts.name;
+
+  if (name !== undefined) {
+    const violation = handleRuleViolation(name);
+    if (violation !== null) {
+      return { handle: null, handleNote: `the name '${name}' was not registered: ${violation}` };
+    }
+  }
+
   let registry: Address;
   try {
     registry = authorRegistryAddress(opts.config);
   } catch (err) {
-    return opts.handle === undefined
+    return name === undefined
       ? { handle: null }
-      : { handle: null, handleNote: `the handle was not registered: ${describeError(err)}` };
+      : { handle: null, handleNote: `the name '${name}' was not registered: ${describeError(err)}` };
   }
 
   let deployed: boolean;
   try {
     deployed = await deps.readHasCode({ address: registry, rpcUrl: opts.rpcUrl });
   } catch (err) {
-    return opts.handle === undefined
-      ? { handle: null, handleNote: `could not read the registry ${registry} (${describeError(err)})` }
-      : {
-          handle: null,
-          handleNote: `the handle was not registered: could not read the registry ${registry} (${describeError(err)})`,
-        };
+    const why = `could not read the registry ${registry} (${describeError(err)})`;
+    return name === undefined
+      ? { handle: null, handleNote: why }
+      : { handle: null, handleNote: `the name '${name}' was not registered: ${why}` };
   }
 
   if (!deployed) {
-    if (opts.handle === undefined) return { handle: null };
+    if (name === undefined) return { handle: null };
     return {
       handle: null,
-      handleNote: `the handle '${opts.handle}' was not registered: the registry ${registry} is not deployed yet`,
+      handleNote: `the name '${name}' was not registered: the registry ${registry} is not deployed yet`,
     };
   }
 
-  if (opts.handle === undefined) {
+  if (name === undefined) {
     try {
       return { handle: await deps.nameOf({ registry, safe: opts.safe, rpcUrl: opts.rpcUrl }) };
     } catch (err) {
@@ -600,10 +631,29 @@ export async function registerOnInstall(
     }
   }
 
+  let held: string | null;
+  try {
+    held = await deps.nameOf({ registry, safe: opts.safe, rpcUrl: opts.rpcUrl });
+  } catch (err) {
+    return {
+      handle: null,
+      handleNote: `the name '${name}' was not registered: could not read the registry ${registry} (${describeError(err)})`,
+    };
+  }
+
+  if (held !== null) {
+    return held === name
+      ? { handle: held }
+      : {
+          handle: held,
+          handleNote: `the name '${name}' was not registered: the Safe already holds '${held}'; nothing was sent`,
+        };
+  }
+
   if (opts.records === null) {
     return {
       handle: null,
-      handleNote: `the handle '${opts.handle}' was not registered: the Safe has no records module — run \`s2s author init\` first`,
+      handleNote: `the name '${name}' was not registered: the Safe has no records module — run \`s2s author init\` first`,
     };
   }
 
@@ -612,7 +662,7 @@ export async function registerOnInstall(
       {
         registry,
         safe: opts.safe,
-        handle: opts.handle,
+        handle: name,
         records: opts.records,
         config: opts.config,
         privateKey: opts.privateKey,
@@ -631,7 +681,7 @@ export async function registerOnInstall(
   } catch (err) {
     return {
       handle: null,
-      handleNote: `the handle '${opts.handle}' was not registered: ${describeError(err)}`,
+      handleNote: `the name '${name}' was not registered: ${describeError(err)}`,
     };
   }
 }

@@ -1,14 +1,15 @@
 // ============================================================================
-// s2s author bio — the author's `bio` record, and the `pen_name` beside it.
+// s2s author bio — the author's `bio` record.
 //
 //   s2s author bio                          # read what the records module holds
 //   s2s author bio "writes about protocols" # set bio (trimmed, capped)
 //   s2s author bio --clear                  # delete the bio record
 //
-// The value is a plain string in the protocol's generic records module, next to
-// `pen_name` — no CID, no JSON document, no IPFS. Both are `onlySafe` writes, so
-// each one goes out as a Safe self-call through the same runner `author init`
-// uses; this command opens a runner only when it is writing.
+// The value is a plain string in the protocol's generic records module — no CID,
+// no JSON document, no IPFS. It is an `onlySafe` write, so it goes out as a Safe
+// self-call through the same runner `author init` uses; this command opens a
+// runner only when it is writing. The author's name is not a record: it is the
+// store key and the handle, and the human block prints it from the store.
 //
 // The records module is resolved the way `author init` resolves it, every run:
 // the config names the factory, the factory names the Safe's module, and the
@@ -18,7 +19,7 @@
 //
 // An author without a records module is sent to `s2s author init`, which is the
 // command that installs it. This one does not install: a bio is not the place to
-// create modules, enable them and write a pet name as a side effect.
+// create and enable modules as a side effect.
 //
 // Runs without `buildContext` (no Lit keys, no publication), but it does need
 // the L2 RPC and the store's active author: the record lives on chain.
@@ -38,7 +39,6 @@ import { authorContractsFactory, defaultAuthorContractsSeam } from '../core/auth
 import {
   BIO_KEY,
   BIO_MAX_LENGTH,
-  PEN_NAME_KEY,
   defaultRecordsSeam,
   resolveRecords,
   type RecordsResolution,
@@ -49,14 +49,13 @@ import { loadConfig, type CliConfig } from '../core/config';
 /** Which of the three operations ran. */
 export type AuthorBioAction = 'author.bio' | 'author.bio.set' | 'author.bio.clear';
 
-/** The machine block: where the records are, and the two values it holds. */
+/** The machine block: where the record is, and the value it holds. */
 export interface AuthorBioResult {
   action: AuthorBioAction;
   /** The author Safe the records belong to. */
   safe: Address;
   /** The records module address (the prediction, proved by the enabled list). */
   records: Address;
-  penName: string | null;
   bio: string | null;
 }
 
@@ -103,7 +102,7 @@ export function authorBioDeps(overrides: Partial<AuthorBioDeps> = {}): AuthorBio
 function requireAuthor(deps: AuthorBioDeps): { name: string; safe: Address; privateKey: string } {
   const author = activeAuthorRecord(deps.store());
   if (!author) {
-    throw new UsageError('no active author — run `s2s author new <pet-name>` to add one');
+    throw new UsageError('no active author — run `s2s author new <name>` to add one');
   }
   if (!author.safe) {
     throw new CliError(
@@ -161,15 +160,13 @@ async function requireRecords(
   return resolved.address;
 }
 
-/** Read both records; either may be absent. */
-async function readBoth(
+/** Read the bio; it may be absent. */
+async function readBio(
   module: Address,
   rpcUrl: string,
   deps: AuthorBioDeps,
-): Promise<{ penName: string | null; bio: string | null }> {
-  const penName = await deps.readRecord({ module, key: PEN_NAME_KEY, rpcUrl });
-  const bio = await deps.readRecord({ module, key: BIO_KEY, rpcUrl });
-  return { penName, bio };
+): Promise<string | null> {
+  return deps.readRecord({ module, key: BIO_KEY, rpcUrl });
 }
 
 /**
@@ -257,23 +254,21 @@ export async function runAuthorBio(
     }
   }
 
-  const values = await readBoth(module, rpcUrl, deps);
+  const bio = await readBio(module, rpcUrl, deps);
   const action: AuthorBioAction =
     trimmed !== undefined ? 'author.bio.set' : clear ? 'author.bio.clear' : 'author.bio';
   const result: AuthorBioResult = {
     action,
     safe: author.safe,
     records: module,
-    penName: values.penName,
-    bio: values.bio,
+    bio,
   };
 
   const lines = [
     `author      : ${author.name}`,
     `safe        : ${author.safe}`,
     `records     : ${module}`,
-    `pen_name    : ${values.penName ?? '(absent)'}`,
-    `bio         : ${values.bio ?? '(absent)'}`,
+    `bio         : ${bio ?? '(absent)'}`,
   ];
   if (action === 'author.bio.set') lines.push('              (bio set)');
   if (action === 'author.bio.clear') {

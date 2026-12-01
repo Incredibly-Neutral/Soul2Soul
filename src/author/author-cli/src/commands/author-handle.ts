@@ -2,9 +2,13 @@
 // s2s author handle — the author Safe's unique name in the registry.
 //
 //   s2s author handle                        # status: the handle, entry, version
-//   s2s author handle alice                  # register
+//   s2s author handle alice                  # register (the author's name)
 //   s2s author handle alice --check          # availability only, no transaction
 //   s2s author handle alice --release        # release (only when the Safe owns it)
+//
+// The name a registration takes is the active author's name: the handle and the
+// name the author is filed under are one string. `--check` still accepts any
+// spelling, because it reports on the registry, not on this author.
 //
 // The registry keys on `msg.sender`, so both writes are Safe self-calls through
 // the same runner `author bio` uses. Nothing is sent that a read did not clear:
@@ -110,7 +114,7 @@ function requireAuthor(deps: AuthorHandleDeps): {
 } {
   const author = activeAuthorRecord(deps.store());
   if (!author) {
-    throw new UsageError('no active author — run `s2s author new <pet-name>` to add one');
+    throw new UsageError('no active author — run `s2s author new <name>` to add one');
   }
   if (!author.safe) {
     throw new CliError(
@@ -250,6 +254,13 @@ export async function runAuthorHandle(
   }
 
   const author = requireAuthor(deps);
+  // Registration takes the author's own name. Any other spelling is a usage
+  // mistake, not a second alias: the two are the same string by design.
+  if (!check && !release && handle !== undefined && handle !== author.name) {
+    throw new UsageError(
+      `the handle is the author's name — this author is filed as '${author.name}', so run \`s2s author handle ${author.name}\``,
+    );
+  }
   const config = deps.config();
   const rpcUrl = requireRpc(config);
   const registry = authorRegistryAddress(config, registryFlag);

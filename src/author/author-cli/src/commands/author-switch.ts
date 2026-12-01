@@ -32,7 +32,7 @@ export const authorSwitch: StoreCommandSpec = {
       const known = Object.keys(store.authors);
       throw new UsageError(
         known.length === 0
-          ? `unknown author '${requested}' — no authors yet (add one with: s2s author new <pet-name>)`
+          ? `unknown author '${requested}' — no authors yet (add one with: s2s author new <name>)`
           : `unknown author '${requested}' — known authors: ${known.join(', ')}`,
       );
     }

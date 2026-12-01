@@ -26,9 +26,9 @@ A Safe can also send ERC-4337 user operations, so a paymaster can pay the gas. A
 
 What it costs: an author's account is a contract on one chain, and its owners are public.
 
-A pen name and a bio sit on the Safe as two strings, in a records module the author factory deploys for it. The pen name is the pet name the author is filed under; the bio is free text of up to 1024 characters. The author sets and clears the bio with `s2s author bio`, which reads both. Neither is a document on IPFS: each is a string the Safe writes itself, and only the Safe's owners can write it.
+A bio sits on the Safe as one string, in a records module the author factory deploys for it. It is free text of up to 1024 characters. The author sets and clears it with `s2s author bio`. The author's name is not written to the module: it is the store key and the registry handle. Neither is a document on IPFS: the bio is a string the Safe writes itself, and only the Safe's owners can write it.
 
-An author can also claim a handle, one unique name per address, held in a registry contract on Base. Any address may claim a free name. The registry records the name against its owner, so anyone can look up which address holds a name. The handle is the identity. The pen name and the bio stay free text in the records module, and `.s2s` is only how the command prints the name.
+An author can also claim a handle, one unique name per address, held in a registry contract on Base. Any address may claim a free name. The registry records the name against its owner, so anyone can look up which address holds a name. The handle is the identity. The name an author is filed under is that handle: `s2s author new alice` registers `alice`, and there is no second spelling. The bio stays free text in the records module; the name is the handle, and `.s2s` is only how the command prints it.
 
 ## Writing tools: Neovim and Obsidian
 
@@ -48,5 +48,5 @@ A manuscript goes to the prototype's own Kubo node for immediate retrieval, to P
 
 - **Owner history.** A module on the author's Safe that records which keys owned it and when, so a gate can check that a key was an owner at the moment it signed.
 - **Portable byline.** A list of the author's manuscripts and agreements, with when each was published and for how long, kept in a module on the author's own Safe. Only the author writes it, and anyone can read it with a single call. If a publication ceases to exist, the author keeps the record of their bylines, and any frontend can show all of an author's work next to one of their pieces.
-- **The pen name in the byline.** The name is recorded on the author's Safe; pages still show the Safe's address, and reading the name into a page's byline is not built.
+- **The name in the byline.** The name is the CLI's store key and the registry handle; pages still show the Safe's address, and reading the name into a page's byline is not built.
 

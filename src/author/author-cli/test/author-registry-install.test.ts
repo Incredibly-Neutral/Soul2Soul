@@ -7,7 +7,7 @@
 //   * a codeless registry is "not deployed yet", not an RPC failure;
 //   * a Safe with no records module is refused before any check;
 //   * an invalid name carries the registry's own sentence;
-//   * no `--handle` reads what the Safe holds and registers nothing;
+//   * no name reads what the Safe holds and registers nothing;
 //   * a sole-owned Safe registers and reads the name back;
 //   * a multisig gets the self-call to propose, and nothing is sent.
 // ============================================================================
@@ -101,7 +101,7 @@ describe('registerOnInstall', () => {
   it('says the registry is not deployed rather than failing the install', async () => {
     const { deps, sent } = fakeDeps({ deployed: false });
 
-    const report = await registerOnInstall(opts({ handle: 'alice' }), deps);
+    const report = await registerOnInstall(opts({ name: 'alice' }), deps);
 
     expect(report.handle).toBeNull();
     expect(report.handleNote).toContain('is not deployed yet');
@@ -111,7 +111,7 @@ describe('registerOnInstall', () => {
   it('refuses before check when the Safe has no records module', async () => {
     const { deps, sent } = fakeDeps();
 
-    const report = await registerOnInstall(opts({ handle: 'alice', records: null }), deps);
+    const report = await registerOnInstall(opts({ name: 'alice', records: null }), deps);
 
     expect(report.handle).toBeNull();
     expect(report.handleNote).toContain('no records module');
@@ -121,10 +121,10 @@ describe('registerOnInstall', () => {
   it('carries the registry sentence for an invalid name', async () => {
     const { deps, sent } = fakeDeps({ available: false, reason: 1 });
 
-    const report = await registerOnInstall(opts({ handle: 'al ice' }), deps);
+    const report = await registerOnInstall(opts({ name: 'al ice' }), deps);
 
     expect(report.handle).toBeNull();
-    expect(report.handleNote).toContain("the handle 'al ice' was not registered");
+    expect(report.handleNote).toContain("the name 'al ice' was not registered");
     expect(report.handleNote).toContain('outside a-z, 0-9');
     expect(sent).toHaveLength(0);
   });
@@ -132,15 +132,16 @@ describe('registerOnInstall', () => {
   it('refuses a second name for a Safe that already holds one, naming it', async () => {
     const { deps, sent } = fakeDeps({ name: 'alice' });
 
-    const report = await registerOnInstall(opts({ handle: 'bob' }), deps);
+    const report = await registerOnInstall(opts({ name: 'bob' }), deps);
 
-    expect(report.handle).toBeNull();
+    expect(report.handle).toBe('alice');
+    expect(report.handleNote).toContain("the name 'bob' was not registered");
     expect(report.handleNote).toContain("already holds 'alice'");
     expect(report.handleNote).toContain('nothing was sent');
     expect(sent).toHaveLength(0);
   });
 
-  it('with no --handle reports what the Safe holds and registers nothing', async () => {
+  it('with no name reports what the Safe holds and registers nothing', async () => {
     const { deps, sent } = fakeDeps({ name: 'zomi' });
 
     const report = await registerOnInstall(opts(), deps);
@@ -149,7 +150,7 @@ describe('registerOnInstall', () => {
     expect(sent).toHaveLength(0);
   });
 
-  it('with no --handle and an empty Safe says nothing', async () => {
+  it('with no name and an empty Safe says nothing', async () => {
     const { deps, sent } = fakeDeps();
 
     const report = await registerOnInstall(opts(), deps);
@@ -161,7 +162,7 @@ describe('registerOnInstall', () => {
   it('registers on a sole-owned Safe and reads the name back', async () => {
     const { deps, sent } = fakeDeps();
 
-    const report = await registerOnInstall(opts({ handle: 'alice' }), deps);
+    const report = await registerOnInstall(opts({ name: 'alice' }), deps);
 
     expect(report).toEqual({ handle: 'alice' });
     expect(sent).toHaveLength(1);
@@ -174,7 +175,7 @@ describe('registerOnInstall', () => {
       owners: { owners: [OWNER, OTHER], threshold: 2 },
     });
 
-    const report = await registerOnInstall(opts({ handle: 'alice' }), deps);
+    const report = await registerOnInstall(opts({ name: 'alice' }), deps);
 
     expect(sent).toHaveLength(0);
     expect(report.handle).toBeNull();
