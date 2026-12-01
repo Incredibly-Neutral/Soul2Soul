@@ -81,13 +81,15 @@ disagree with `register`.
 
 Governance can `reserve(handles)` and `unreserve(handles)` the skeletons of a list of names, and
 `assignReserved(handle, safe, recordsLocation)` a reserved name to a free, gate-checked Safe. It
-can also `setAuthorGate` and `transferGovernance`. Governance and the protocol Safe start as the
-same address, set by `initialize`'s `protocolSafe_` argument. `transferGovernance` changes
-governance only and does not move upgrade rights; `setProtocolSafe` is the reverse, moving upgrade
-rights and nothing else. Its governance limits are explicit: governance cannot change a live
-entry's `safe`, `version` or `recordsLocation`; only the owning Safe can move
-`recordsLocation`, through `setRecordsLocation`, which runs the same gate on the new location, and
-no function moves the other two. There is also no way to release a handle on another Safe's behalf. `assignReserved` refuses an entry that already
+can also `setAuthorGate` and `transferGovernance`. Governance is its own `initialize` argument and
+the deploy script defaults it to the protocol Safe, so the two start as one address unless the
+operator names another. `transferGovernance` changes governance only and does not move upgrade
+rights; `setProtocolSafe` is the reverse, moving upgrade rights and nothing else, and refuses the
+proxy's own address with `NotSelf`, which would leave no reachable upgrader. Its governance
+limits are explicit: governance cannot change a live entry's `safe`, `version` or
+`recordsLocation`; only the owning Safe can move `recordsLocation`, through
+`setRecordsLocation`, which runs the same gate on the new location, and no function moves the
+other two. There is also no way to release a handle on another Safe's behalf. `assignReserved` refuses an entry that already
 exists, so it can give away an unclaimed reserved name but never move one that is live. It leaves
 the reservation set, so a released assigned name returns to the reserved pool, not to public
 registration.
@@ -139,10 +141,11 @@ The gate's four values are constructor arguments with no setter: the allowed Saf
 (`SAFE_SINGLETONS`), the allowed Safe proxy code hashes (`SAFE_PROXY_CODEHASHES`), the allowed
 author factories (`AUTHOR_FACTORIES`) and the module proxy code hash (`MODULE_PROXY_CODEHASH`).
 Each allowed factory must answer `recordsModule(safe)` with the module being registered.
-`initialize(gate, protocolSafe)` fixes the gate and the protocol Safe, both of which must have
-code. `PROTOCOL_SAFE_ADDRESS` is required and must have code; `GOVERNANCE_ADDRESS` is optional and
-defaults to the protocol Safe. A wrong gate value is permanent in that gate and needs a new gate
-plus `setAuthorGate` on the registry. `pnpm deploy:registry` reads `PROTOCOL_PRIVATE_KEY`, refuses
+`initialize(gate, protocolSafe, governance)` fixes the gate, the protocol Safe and governance, all
+of which must have code. `PROTOCOL_SAFE_ADDRESS` is required and must have code;
+`GOVERNANCE_ADDRESS` is optional and defaults to the protocol Safe, and must have code when set.
+A wrong gate value is permanent in that gate and needs a new gate plus `setAuthorGate` on the
+registry. `pnpm deploy:registry` reads `PROTOCOL_PRIVATE_KEY`, refuses
 a chain that is not Base, requires the four gate envs and `PROTOCOL_SAFE_ADDRESS`, and reads
 `authorGate()`, `protocolSafe()` and `governance()` back from the proxy before printing the
 addresses. The address it prints is the proxy, not the implementation. `RESERVED_HANDLES` is
