@@ -6,9 +6,10 @@ import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/U
 
 /**
  * @title S2SRegistry
- * @notice Names on Base. A handle is the unique name; the pen name the CLI
- *         writes is free text and `.s2s` is display only. Nothing here is ENS
- *         or DNS: the mapping is this contract's storage.
+ * @notice Names on Base. A handle is the unique name and `.s2s` is display
+ *         only. The records module holds the bio; the name is not written to
+ *         it. Nothing here is ENS or DNS: the mapping is this contract's
+ *         storage.
  *
  *         There is no authorship check. Anyone may register a free name, and
  *         the caller is its owner. Governance can reserve names and assign a
