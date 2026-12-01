@@ -106,7 +106,8 @@ version is never reused. A first registration is version 1.
 whether the caller already holds a handle, and `register` still reverts `AlreadyRegistered` in that
 case. The reasons are 0 free, 1 invalid character, 2 invalid length, 3 invalid hyphen, 4 reserved,
 5 skeleton taken by another spelling, 6 cooling down, 7 this exact handle already registered.
-Structure reasons precede the storage checks.
+Structure reasons precede the storage checks. `isAvailable(handle)` is the boolean form: true
+exactly when `check` returns reason 0, sharing the same internal path so the two cannot disagree.
 
 ### Registration and deployment
 
