@@ -1,11 +1,12 @@
 // ============================================================================
-// `s2s author init --handle` — the same post-install handle step `author new`
-// carries, on the recovery path.
+// `s2s author init` — the post-install step that registers the author's name.
 //
-// The Safe deploy, the contract install and the registry step are mocked; what
-// is under test is the wiring: the flag reaches `registerOnInstall`, the answer
-// lands in the `contracts` block under `handle` / `handleNote`, and a refused
-// handle is a note rather than a failed init.
+// The name an author is filed under is its handle, so init carries no flag: it
+// passes the active author's name to the registry step. The Safe deploy, the
+// contract install and the registry step are mocked; what is under test is the
+// wiring: the name reaches `registerOnInstall`, the answer lands in the
+// `contracts` block under `handle` / `handleNote`, and a refused name is a note
+// rather than a failed init.
 // ============================================================================
 
 import { describe, expect, it, vi } from 'vitest';
@@ -29,7 +30,7 @@ interface RegistryCall {
   records: Address | null;
   privateKey: string;
   rpcUrl: string;
-  handle: string | undefined;
+  name: string | undefined;
 }
 
 const state = vi.hoisted(() => ({
@@ -85,14 +86,14 @@ vi.mock('../src/core/author-registry', async (importOriginal) => {
       records: Address | null;
       privateKey: string;
       rpcUrl: string;
-      handle?: string;
+      name?: string;
     }): Promise<{ handle: string | null; handleNote?: string }> => {
       state.registryCalls.push({
         safe: opts.safe,
         records: opts.records,
         privateKey: opts.privateKey,
         rpcUrl: opts.rpcUrl,
-        handle: opts.handle,
+        name: opts.name,
       });
       const answer = state.registryAnswer;
       return Promise.resolve(answer ? answer() : { handle: null });
@@ -122,10 +123,13 @@ function recorder(): Sink {
   return sink;
 }
 
-function context(sink: Sink) {
+function context(sink: Sink, authorName: string | null = 'zomi') {
   return {
     out: sink.out,
-    config: { privateKey: KEY, author: { name: 'zomi' } },
+    config: {
+      privateKey: KEY,
+      ...(authorName === null ? {} : { author: { name: authorName } }),
+    },
     rpcs: { L1: [], L2: [RPC] },
   } as never;
 }
@@ -155,14 +159,14 @@ function reset(): void {
   state.registryAnswer = undefined;
 }
 
-describe('author init --handle', () => {
-  it('passes the flag and the installed records module to the registry step', async () => {
+describe('author init registers the author name', () => {
+  it('passes the active name and the installed records module to the registry step', async () => {
     reset();
     state.install = () => installResult();
     state.registryAnswer = () => ({ handle: 'zomi' });
     const sink = recorder();
 
-    await authorInit.run(context(sink), { flags: { handle: 'zomi' }, positionals: [] });
+    await authorInit.run(context(sink), { flags: {}, positionals: [] });
 
     expect(state.registryCalls).toHaveLength(1);
     expect(state.registryCalls[0]).toEqual({
@@ -170,7 +174,7 @@ describe('author init --handle', () => {
       records: RECORDS,
       privateKey: KEY,
       rpcUrl: RPC,
-      handle: 'zomi',
+      name: 'zomi',
     });
     const contracts = sink.data.contracts as Record<string, unknown>;
     expect(contracts.handle).toBe('zomi');
@@ -182,11 +186,11 @@ describe('author init --handle', () => {
     state.install = () => installResult();
     state.registryAnswer = () => ({
       handle: null,
-      handleNote: "the handle 'taken' was not registered: 'taken' is already registered",
+      handleNote: "the name 'taken' was not registered: 'taken' is already registered",
     });
     const sink = recorder();
 
-    await authorInit.run(context(sink), { flags: { handle: 'taken' }, positionals: [] });
+    await authorInit.run(context(sink, 'taken'), { flags: {}, positionals: [] });
 
     const contracts = sink.data.contracts as Record<string, unknown>;
     expect(contracts.handle).toBeNull();
@@ -194,33 +198,68 @@ describe('author init --handle', () => {
     expect(sink.human).toContain('handle note :');
   });
 
-  it('reports what the Safe holds when no --handle was given', async () => {
+  it('does nothing and notes a Safe that already holds a different handle', async () => {
     reset();
     state.install = () => installResult({ state: 'already' });
-    state.registryAnswer = () => ({ handle: 'zomi' });
+    state.registryAnswer = () => ({
+      handle: 'other',
+      handleNote: "the name 'zomi' was not registered: the Safe already holds 'other'; nothing was sent",
+    });
+    const sink = recorder();
+
+    await authorInit.run(context(sink), { flags: {}, positionals: [] });
+
+    expect(state.registryCalls[0]?.name).toBe('zomi');
+    const contracts = sink.data.contracts as Record<string, unknown>;
+    expect(contracts.handle).toBe('other');
+    expect(contracts.handleNote).toContain("the Safe already holds 'other'");
+  });
+
+  it('notes an invalid stored name without failing the init', async () => {
+    reset();
+    state.install = () => installResult();
+    state.registryAnswer = () => ({
+      handle: null,
+      handleNote:
+        "the name 'Zomi' was not registered: 'Zomi' has a character outside a-z, 0-9 and '-' (uppercase is rejected, not folded)",
+    });
+    const sink = recorder();
+
+    await authorInit.run(context(sink, 'Zomi'), { flags: {}, positionals: [] });
+
+    const contracts = sink.data.contracts as Record<string, unknown>;
+    expect(contracts.handle).toBeNull();
+    expect(contracts.handleNote).toContain('uppercase is rejected');
+    expect(sink.data.action).toBe('author.init');
+  });
+
+  it('leaves the skipped install\'s name as a note', async () => {
+    reset();
+    state.install = () => installResult({ state: 'skipped', records: null, note: 'no records impl' });
+    state.registryAnswer = () => ({
+      handle: null,
+      handleNote: "the name 'zomi' was not registered: the Safe has no records module",
+    });
     const sink = recorder();
 
     await authorInit.run(context(sink), { flags: {}, positionals: [] });
 
     expect(state.registryCalls).toHaveLength(1);
-    expect(state.registryCalls[0]?.handle).toBeUndefined();
-    expect((sink.data.contracts as Record<string, unknown>).handle).toBe('zomi');
-  });
-
-  it('leaves the skipped install\'s --handle as a note', async () => {
-    reset();
-    state.install = () => installResult({ state: 'skipped', records: null, note: 'no records impl' });
-    state.registryAnswer = () => ({
-      handle: null,
-      handleNote: "the handle 'zomi' was not registered: the Safe has no records module",
-    });
-    const sink = recorder();
-
-    await authorInit.run(context(sink), { flags: { handle: 'zomi' }, positionals: [] });
-
-    expect(state.registryCalls).toHaveLength(1);
     expect(state.registryCalls[0]?.records).toBeNull();
     const contracts = sink.data.contracts as Record<string, unknown>;
-    expect(contracts.handleNote).toContain("the handle 'zomi' was not registered");
+    expect(contracts.handleNote).toContain("the name 'zomi' was not registered");
+  });
+
+  it('reports what the Safe holds when there is no active author name', async () => {
+    reset();
+    state.install = () => installResult({ state: 'already' });
+    state.registryAnswer = () => ({ handle: 'zomi' });
+    const sink = recorder();
+
+    await authorInit.run(context(sink, null), { flags: {}, positionals: [] });
+
+    expect(state.registryCalls).toHaveLength(1);
+    expect(state.registryCalls[0]?.name).toBeUndefined();
+    expect((sink.data.contracts as Record<string, unknown>).handle).toBe('zomi');
   });
 });

@@ -3,11 +3,12 @@
 //
 // One module per author Safe, deployed by `AuthorFactory` from the records
 // implementation its deployer set. Its contents are plain string-to-string
-// records — no CID, no JSON document, no IPFS. The author writes two of them:
+// records — no CID, no JSON document, no IPFS. The author writes one of them:
 //
-//   pen_name   the author's pet name, so a reader can name the author without
-//              the store (`s2s author new` / `s2s author init` write it)
 //   bio        a short public biography (`s2s author bio` reads, sets, clears)
+//
+// The author's name is not a record. It is the store key and the handle; the
+// module holds the bio only.
 //
 // Where the addresses come from, and in what order:
 //
@@ -58,9 +59,6 @@ import { S2SRecordsModuleV0_1 } from '@s2s/publication-contracts';
 import { safeAbi } from '@s2s/soul2soul-shared';
 
 import { describeError } from '../lib/errors';
-
-/** The record holding the author's pet name. */
-export const PEN_NAME_KEY = 'pen_name';
 
 /** The record holding the author's public biography. */
 export const BIO_KEY = 'bio';
@@ -265,14 +263,6 @@ export function enableRecordsCall(safe: Address, module: Address): RecordsCall {
   };
 }
 
-/** `setRecord(key, value)` — `onlySafe`, so the Safe is the sender and the target. */
-export function setRecordCall(module: Address, key: string, value: string): RecordsCall {
-  return {
-    to: module,
-    data: encodeFunctionData({ abi: S2SRecordsModuleV0_1, functionName: 'setRecord', args: [key, value] }),
-  };
-}
-
 // ===========================================================================
 // Install
 // ===========================================================================
@@ -280,11 +270,6 @@ export function setRecordCall(module: Address, key: string, value: string): Reco
 export interface PlanRecordsOptions {
   safe: Address;
   rpcUrl: string;
-  /**
-   * The pet name to write as `pen_name`; absent or empty (after trimming)
-   * means the write is skipped, in the plan and in the write alike.
-   */
-  penName?: string;
   /** True when this key is the Safe's only owner, so a self-call can be sent. */
   soleOwner: boolean;
 }
@@ -321,7 +306,7 @@ export interface RecordsPlan {
   note?: string;
   /** When the Safe is a multisig: the calls its owners must propose, in order. */
   calls?: RecordsCall[];
-  /** Sole owner: true when at least one of create / enable / pen_name is to do. */
+  /** Sole owner: true when at least one of create / enable is to do. */
   needed?: boolean;
   /**
    * True when `createRecordsModule` still has to run: nothing is recorded and
@@ -350,17 +335,6 @@ export function recordsUnavailableNote(factory: Address): string {
 
 function includesAddress(list: readonly Address[], address: Address): boolean {
   return list.some((entry) => entry.toLowerCase() === address.toLowerCase());
-}
-
-/**
- * The one definition of "there is a pet name to write": non-empty after
- * trimming. The plan and the writer both go through it, so a blank name is
- * neither proposed to a multisig's owners nor sent by a sole owner.
- */
-function penNameToWrite(penName: string | undefined): string | undefined {
-  if (penName === undefined) return undefined;
-  const trimmed = penName.trim();
-  return trimmed === '' ? undefined : trimmed;
 }
 
 /**
@@ -398,17 +372,11 @@ export async function planRecords(
   const module = resolved.address;
   const readOpts = { rpcUrl: opts.rpcUrl };
 
-  const penName = penNameToWrite(opts.penName);
   const hasCode = await deps.readHasCode({ address: module, ...readOpts });
   const create = resolved.recorded === null && !hasCode;
   const enabled = hasCode
     ? includesAddress(await deps.readEnabled({ safe: opts.safe, ...readOpts }), module)
     : false;
-  const currentPenName =
-    hasCode && enabled && penName !== undefined
-      ? await deps.readRecord({ module, key: PEN_NAME_KEY, ...readOpts })
-      : null;
-  const penNameWrite = penName !== undefined && currentPenName !== penName;
 
   // This key cannot send the Safe's self-calls, so hand the owners only the
   // calls still to do, in order, and send nothing. The create goes in as a
@@ -424,10 +392,6 @@ export async function planRecords(
     if (!enabled) {
       calls.push(enableRecordsCall(opts.safe, module));
       described.push('enableModule');
-    }
-    if (penNameWrite) {
-      calls.push(setRecordCall(module, PEN_NAME_KEY, penName!));
-      described.push('the pen_name write');
     }
     if (calls.length === 0) {
       return { records: module, factory: resolved.factory, create: false, needed: false };
@@ -448,15 +412,14 @@ export async function planRecords(
     records: module,
     factory: resolved.factory,
     create,
-    needed: create || !enabled || penNameWrite,
+    needed: create || !enabled,
   };
 }
 
 /**
- * Install the records module on a Safe and write `pen_name`, in order: create
- * when the factory has recorded nothing and the module has no code, enable when
- * the Safe's own list does not carry it, prove with a re-read, then write the
- * pet name and read it back.
+ * Install the records module on a Safe, in order: create when the factory has
+ * recorded nothing and the module has no code, enable when the Safe's own list
+ * does not carry it, then prove with a re-read.
  *
  * Every failure is a `note` on the non-null `records` — never a throw, because
  * the caller has already installed the drafts and owner-history modules and must
@@ -468,14 +431,12 @@ export async function writeRecords(
     factory: Address;
     module: Address;
     rpcUrl: string;
-    penName?: string;
     /** From the plan: nothing is recorded and no code exists at `module`. */
     create?: boolean;
   },
   deps: WriteRecordsDeps,
 ): Promise<{ sent: boolean; note?: string }> {
   const readOpts = { rpcUrl: opts.rpcUrl };
-  const penName = penNameToWrite(opts.penName);
   let sent = false;
 
   // Proof of deployment is code at the module address, never the hash of a
@@ -509,29 +470,6 @@ export async function writeRecords(
         sent,
         note: `the enableModule transaction did not enable ${opts.module} on the Safe — it may have reverted; run again`,
       };
-    }
-  }
-
-  if (penName !== undefined) {
-    const current = await deps.readRecord({ module: opts.module, key: PEN_NAME_KEY, ...readOpts });
-    if (current !== penName) {
-      deps.log(`writing pen_name on the records module ${opts.module}…`);
-      await deps.send(opts.module, JSON.stringify(S2SRecordsModuleV0_1), 'setRecord', [
-        PEN_NAME_KEY,
-        penName,
-      ]);
-      sent = true;
-      const after = await deps.readRecord({
-        module: opts.module,
-        key: PEN_NAME_KEY,
-        ...readOpts,
-      });
-      if (after !== penName) {
-        return {
-          sent,
-          note: `the setRecord transaction did not write pen_name on ${opts.module} — it may have reverted; run again`,
-        };
-      }
     }
   }
 

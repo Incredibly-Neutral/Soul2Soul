@@ -16,13 +16,14 @@
 // real (XDG_CONFIG_HOME points at a temp dir).
 // ============================================================================
 
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CliOut } from '../src/lib/out';
+import { UsageError } from '../src/lib/errors';
 
 const KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
 const SAFE = '0x00000000000000000000000000000000000000aa';
@@ -38,7 +39,6 @@ interface InstallCall {
   safe: string;
   rpcUrl: string;
   configKey: string | undefined;
-  penName: string | undefined;
 }
 
 /** The argument shape `installAuthorContracts` is called with (as we call it). */
@@ -48,7 +48,6 @@ interface InstallOpts {
   rpcUrl: string;
   privateKey: string;
   out: CliOut;
-  penName?: string;
 }
 
 /** The shape the mocked install answers with (mirrors `InstallResult`). */
@@ -81,7 +80,6 @@ vi.mock('../src/core/author-contracts', () => ({
       safe: opts.safe,
       rpcUrl: opts.rpcUrl,
       configKey: opts.config.privateKey,
-      penName: opts.penName,
     });
     const answer = installState.answer;
     if (!answer) return Promise.reject(new Error('test did not set an install answer'));
@@ -101,7 +99,7 @@ interface RegistryCall {
   records: string | null;
   privateKey: string;
   rpcUrl: string;
-  handle: string | undefined;
+  name: string | undefined;
 }
 
 const registryState = vi.hoisted(() => ({
@@ -118,14 +116,14 @@ vi.mock('../src/core/author-registry', async (importOriginal) => {
       records: string | null;
       privateKey: string;
       rpcUrl: string;
-      handle?: string;
+      name?: string;
     }): Promise<{ handle: string | null; handleNote?: string }> => {
       registryState.calls.push({
         safe: opts.safe,
         records: opts.records,
         privateKey: opts.privateKey,
         rpcUrl: opts.rpcUrl,
-        handle: opts.handle,
+        name: opts.name,
       });
       const answer = registryState.answer;
       return Promise.resolve(answer ? answer() : { handle: null });
@@ -264,7 +262,6 @@ describe('author new installs the author contracts', () => {
       safe: SAFE,
       rpcUrl: RPC,
       configKey: KEY,
-      penName: 'zomi',
     });
 
     const contracts = sink.data.contracts as Record<string, unknown>;
@@ -283,7 +280,7 @@ describe('author new installs the author contracts', () => {
     expect(sink.data).not.toHaveProperty('privateKey');
   });
 
-  it('reports the records module and writes the filed pet name as pen_name', async () => {
+  it('reports the records module', async () => {
     installState.answer = () =>
       installResult('installed', {
         records: RECORDS,
@@ -292,8 +289,6 @@ describe('author new installs the author contracts', () => {
     const sink = recorder();
     await authorNew.run(sink.out, { flags: { key: KEY }, positionals: ['zomi'] });
 
-    // The pet name this command filed, not whatever config holds.
-    expect(installState.calls[0]?.penName).toBe('zomi');
     const contracts = sink.data.contracts as Record<string, unknown>;
     expect(contracts.records).toBe(RECORDS);
     expect(contracts.recordsNote).toContain('no approved records implementation');
@@ -409,15 +404,23 @@ describe('author new installs the author contracts', () => {
   });
 });
 
-describe('author new --handle', () => {
-  it('asks for the handle to be registered after the install, with the module it installed', async () => {
+describe('author new files the name as the handle', () => {
+  it('refuses a name that is not a handle before writing anything', async () => {
+    for (const name of ['Alice', 'al', 'al ice', 'al_ice', '-alice', 'alice-']) {
+      const sink = recorder();
+      await expect(
+        authorNew.run(sink.out, { flags: { key: KEY }, positionals: [name] }),
+      ).rejects.toBeInstanceOf(UsageError);
+      expect(existsSync(join(dir, 's2s', 'authors.json'))).toBe(false);
+    }
+  });
+
+  it('registers the name after the install and shows the read-back', async () => {
     installState.answer = () => installResult('installed', { records: RECORDS });
-    registryState.answer = () => ({ handle: 'zomi' });
+    registryState.answer = () => ({ handle: 'alice' });
     const sink = recorder();
-    await authorNew.run(sink.out, {
-      flags: { key: KEY, handle: 'zomi' },
-      positionals: ['zomi'],
-    });
+
+    await authorNew.run(sink.out, { flags: { key: KEY }, positionals: ['alice'] });
 
     expect(registryState.calls).toHaveLength(1);
     expect(registryState.calls[0]).toEqual({
@@ -425,45 +428,34 @@ describe('author new --handle', () => {
       records: RECORDS,
       privateKey: KEY,
       rpcUrl: RPC,
-      handle: 'zomi',
+      name: 'alice',
     });
     const contracts = sink.data.contracts as Record<string, unknown>;
-    expect(contracts.handle).toBe('zomi');
-    expect(sink.human).toContain('handle      : zomi');
+    expect(contracts.handle).toBe('alice');
+    expect(sink.human).toContain('handle      : alice');
+    expect(store().authors.alice?.safe).toBe(SAFE);
   });
 
-  it('leaves a refused registration as a note, never a failed command', async () => {
+  it('leaves a taken name as a note and keeps the author installed', async () => {
     installState.answer = () => installResult('installed', { records: RECORDS });
     registryState.answer = () => ({
       handle: null,
-      handleNote: "the handle 'taken' was not registered: 'taken' is already registered",
+      handleNote: "the name 'alice' was not registered: 'alice' is already registered",
     });
     const sink = recorder();
-    await authorNew.run(sink.out, {
-      flags: { key: KEY, handle: 'taken' },
-      positionals: ['zomi'],
-    });
+
+    await authorNew.run(sink.out, { flags: { key: KEY }, positionals: ['alice'] });
 
     const contracts = sink.data.contracts as Record<string, unknown>;
     expect(contracts.handle).toBeNull();
-    expect(contracts.handleNote).toContain('already registered');
-    expect(sink.human).toContain("handle note : the handle 'taken' was not registered");
-    expect(sink.data.name).toBe('zomi');
+    expect(contracts.handleNote).toContain("the name 'alice' was not registered");
+    expect(sink.human).toContain("handle note : the name 'alice' was not registered");
+    expect(sink.data.name).toBe('alice');
     expect(sink.data.active).toBe(true);
+    expect(store().authors.alice?.safe).toBe(SAFE);
   });
 
-  it('reports the handle the Safe already holds when no --handle was given', async () => {
-    installState.answer = () => installResult('already', { records: RECORDS });
-    registryState.answer = () => ({ handle: 'zomi' });
-    const sink = recorder();
-    await authorNew.run(sink.out, { flags: { key: KEY }, positionals: ['zomi'] });
-
-    expect(registryState.calls).toHaveLength(1);
-    expect(registryState.calls[0]?.handle).toBeUndefined();
-    expect((sink.data.contracts as Record<string, unknown>).handle).toBe('zomi');
-  });
-
-  it('notes an unregistered --handle when the install skipped', async () => {
+  it('notes the name when the install skipped and no records module exists', async () => {
     installState.answer = () =>
       installResult('skipped', {
         drafts: null,
@@ -473,18 +465,16 @@ describe('author new --handle', () => {
       });
     registryState.answer = () => ({
       handle: null,
-      handleNote: "the handle 'zomi' was not registered: the Safe has no records module",
+      handleNote: "the name 'alice' was not registered: the Safe has no records module",
     });
     const sink = recorder();
-    await authorNew.run(sink.out, {
-      flags: { key: KEY, handle: 'zomi' },
-      positionals: ['zomi'],
-    });
+
+    await authorNew.run(sink.out, { flags: { key: KEY }, positionals: ['alice'] });
 
     expect(registryState.calls).toHaveLength(1);
     expect(registryState.calls[0]?.records).toBeNull();
     const contracts = sink.data.contracts as Record<string, unknown>;
     expect(contracts.handle).toBeNull();
-    expect(contracts.handleNote).toContain("the handle 'zomi' was not registered");
+    expect(contracts.handleNote).toContain("the name 'alice' was not registered");
   });
 });

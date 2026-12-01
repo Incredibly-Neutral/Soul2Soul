@@ -83,9 +83,9 @@ function capture(): Captured {
 
 function store(overrides: Partial<AuthorsStore['authors'][string]> = {}): AuthorsStore {
   return {
-    active: 'zomi',
+    active: 'alice',
     authors: {
-      zomi: { privateKey: PRIVATE_KEY, safe: SAFE, ...overrides },
+      alice: { privateKey: PRIVATE_KEY, safe: SAFE, ...overrides },
     },
   };
 }
@@ -334,7 +334,7 @@ describe('s2s author handle --check', () => {
       { reason: 1, label: 'invalid character', sentence: /outside a-z, 0-9 and '-'/ },
       { reason: 2, label: 'invalid length', sentence: /3\.\.32 bytes/ },
       { reason: 3, label: 'invalid hyphen', sentence: /leading, trailing or doubled hyphen/ },
-      { reason: 4, label: 'reserved', sentence: /'a-b' is reserved/ },
+      { reason: 4, label: 'reserved', sentence: /is reserved/ },
       { reason: 5, label: 'skeleton taken', sentence: /another spelling of the same name/ },
       { reason: 6, label: 'cooling', sentence: /cooling down after a release/ },
       { reason: 7, label: 'registered', sentence: /already registered/ },
@@ -347,10 +347,12 @@ describe('s2s author handle --check', () => {
       expect(checked.human[0]).toContain(`reason      : ${label} (${reason})`);
       expect(checked.results[0]).toMatchObject({ available: false, reason });
 
-      const register = fakeDeps({ checks: { 'a-b': { available: false, reason } } });
+      // Registration takes the author's own name, so the register leg uses it;
+      // the check leg above is free to ask about any spelling.
+      const register = fakeDeps({ checks: { alice: { available: false, reason } } });
       const refused = capture();
       await expect(
-        runAuthorHandle(refused.out, parseArgs(['a-b'], BOOLEANS), register.deps),
+        runAuthorHandle(refused.out, parseArgs(['alice'], BOOLEANS), register.deps),
       ).rejects.toThrow(sentence);
     }
   });
@@ -419,11 +421,23 @@ describe('s2s author handle <name> (register)', () => {
     const { deps, sent, resolveCalls } = fakeDeps({ name: 'alice' });
     const sink = capture();
 
-    await expect(runAuthorHandle(sink.out, parseArgs(['bob'], BOOLEANS), deps)).rejects.toThrow(
+    await expect(runAuthorHandle(sink.out, parseArgs(['alice'], BOOLEANS), deps)).rejects.toThrow(
       /already holds 'alice'.*one handle.*release it first.*nothing was sent/,
     );
     expect(sent).toHaveLength(0);
     expect(resolveCalls).toHaveLength(0);
+  });
+
+  it("refuses a name that is not the active author's name", async () => {
+    const { deps, sent, readHasCodeCalls } = fakeDeps();
+    const sink = capture();
+
+    await expect(runAuthorHandle(sink.out, parseArgs(['bob'], BOOLEANS), deps)).rejects.toThrow(
+      /the handle is the author's name.*filed as 'alice'/,
+    );
+    expect(sent).toHaveLength(0);
+    // The refusal is local: no registry read was made to reach it.
+    expect(readHasCodeCalls).toHaveLength(0);
   });
 
   it('proposes register instead of sending when the key is not the sole owner', async () => {
@@ -454,16 +468,6 @@ describe('s2s author handle <name> (register)', () => {
     );
     expect(sink.human[0]).toContain('needs owner signatures (2-of-2)');
     expect(sink.human[0]).toContain('(Safe call 1 of 1)');
-  });
-
-  it('refuses an invalid name with the registry sentence', async () => {
-    const { deps, sent } = fakeDeps({ checks: { 'al ice': { available: false, reason: 1 } } });
-    const sink = capture();
-
-    await expect(
-      runAuthorHandle(sink.out, parseArgs(['al ice'], BOOLEANS), deps),
-    ).rejects.toThrow(/outside a-z, 0-9 and '-'/);
-    expect(sent).toHaveLength(0);
   });
 
   it('--records overrides the resolved module when it has code', async () => {

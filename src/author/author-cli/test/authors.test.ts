@@ -1074,9 +1074,9 @@ describe('author commands', () => {
     });
   });
 
-  it('new rejects a duplicate pet name (case-insensitive) and a duplicate key', async () => {
+  it('new rejects a duplicate name and a duplicate key', async () => {
     seed();
-    await expect(authorNew.run(capture().out, parseArgs(['ZOMI', '--key', KEY_B]))).rejects.toThrow(
+    await expect(authorNew.run(capture().out, parseArgs(['zomi', '--key', KEY_B]))).rejects.toThrow(
       /author 'zomi' already exists/,
     );
     await expect(

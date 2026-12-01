@@ -22,7 +22,6 @@ import type { Address } from 'viem';
 import { decodeFunctionData } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { AuthorFactory } from '@s2s/author-contracts';
-import { S2SRecordsModuleV0_1 } from '@s2s/publication-contracts';
 import { safeAbi } from '@s2s/soul2soul-shared';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -458,10 +457,10 @@ describe('installAuthorContracts', () => {
     expect(calls.some((call) => call.functionName === 'createRecordsModule')).toBe(false);
   });
 
-  it('creates, enables and writes pen_name on a solely-owned Safe, in order', async () => {
+  it('creates and enables the records module on a solely-owned Safe, in order', async () => {
     const { seam, calls, state } = fakeChain({ recordsImplementation: RECORDS_IMPL });
 
-    const result = await installAuthorContracts({ ...installArgs(), penName: 'zomi' }, seam);
+    const result = await installAuthorContracts(installArgs(), seam);
 
     expect(result.state).toBe('installed');
     expect(result.records).toBe(RECORDS);
@@ -473,7 +472,6 @@ describe('installAuthorContracts', () => {
       'setGuard',
       'createRecordsModule',
       'enableModule',
-      'setRecord',
     ]);
     const createRecords = calls[5];
     expect(createRecords?.to).toBe(FACTORY);
@@ -481,21 +479,19 @@ describe('installAuthorContracts', () => {
     const enableRecords = calls[6];
     expect(enableRecords?.to).toBe(SAFE);
     expect(enableRecords?.args).toEqual([RECORDS]);
-    const setRecord = calls[7];
-    expect(setRecord?.to).toBe(RECORDS);
-    expect(setRecord?.args).toEqual(['pen_name', 'zomi']);
     expect(state.enabled).toContain(RECORDS);
-    expect(state.records['pen_name']).toBe('zomi');
+    // The module holds the bio only; the name is not written here.
+    expect(calls.some((call) => call.functionName === 'setRecord')).toBe(false);
   });
 
-  it('hands a multisig the three records calls, in order, and sends none', async () => {
+  it('hands a multisig the two records calls, in order, and sends none', async () => {
     const { seam, calls, state } = fakeChain({
       owners: [PRIVATE_KEY_ADDRESS, OTHER_SAFE],
       threshold: 2,
       recordsImplementation: RECORDS_IMPL,
     });
 
-    const result = await installAuthorContracts({ ...installArgs(), penName: 'zomi' }, seam);
+    const result = await installAuthorContracts(installArgs(), seam);
 
     expect(result.state).toBe('pending-safe');
     // Only the permissionless creates are sent; every Safe self-call is proposed.
@@ -507,16 +503,9 @@ describe('installAuthorContracts', () => {
     // self-call (enables, guard, records) is only proposed.
     expect(result.txs).toHaveLength(2);
     expect(state.enabled).toEqual([]);
-    expect(result.safeTxs?.map((call) => call.to)).toEqual([
-      SAFE,
-      SAFE,
-      SAFE,
-      FACTORY,
-      SAFE,
-      RECORDS,
-    ]);
+    expect(result.safeTxs?.map((call) => call.to)).toEqual([SAFE, SAFE, SAFE, FACTORY, SAFE]);
 
-    const [createCall, enableCall, recordCall] = (result.safeTxs ?? []).slice(-3);
+    const [createCall, enableCall] = (result.safeTxs ?? []).slice(-2);
     const create = decodeFunctionData({
       abi: AuthorFactory,
       data: createCall!.data,
@@ -526,9 +515,6 @@ describe('installAuthorContracts', () => {
     const enable = decodeFunctionData({ abi: safeAbi, data: enableCall!.data });
     expect(enable.functionName).toBe('enableModule');
     expect(enable.args).toEqual([RECORDS]);
-    const record = decodeFunctionData({ abi: S2SRecordsModuleV0_1, data: recordCall!.data });
-    expect(record.functionName).toBe('setRecord');
-    expect(record.args).toEqual(['pen_name', 'zomi']);
   });
 
   it('proposes nothing for records on a multisig that already carries them', async () => {
@@ -541,10 +527,9 @@ describe('installAuthorContracts', () => {
       slotGuard: GUARD,
       recordsImplementation: RECORDS_IMPL,
       recordsDeployed: true,
-      records: { pen_name: 'zomi' },
     });
 
-    const result = await installAuthorContracts({ ...installArgs(), penName: 'zomi' }, seam);
+    const result = await installAuthorContracts(installArgs(), seam);
 
     expect(result.state).toBe('already');
     expect(result.safeTxs).toBeUndefined();
@@ -566,14 +551,14 @@ describe('installAuthorContracts', () => {
       recordsDeployed: true,
     });
 
-    const result = await installAuthorContracts({ ...installArgs(), penName: 'zomi' }, seam);
+    const result = await installAuthorContracts(installArgs(), seam);
 
     // The drafts/owner-history install was already settled; the records write
     // does not upgrade that. The write itself is what `txs` reports.
     expect(result.state).toBe('already');
     expect(result.records).toBe(RECORDS);
-    expect(result.txs).toHaveLength(2);
-    expect(calls.map((call) => call.functionName)).toEqual(['enableModule', 'setRecord']);
+    expect(result.txs).toHaveLength(1);
+    expect(calls.map((call) => call.functionName)).toEqual(['enableModule']);
     expect(calls[0]?.args).toEqual([RECORDS]);
   });
 
@@ -589,38 +574,12 @@ describe('installAuthorContracts', () => {
       ownersReadFails: true,
     });
 
-    const result = await installAuthorContracts({ ...installArgs(), penName: 'zomi' }, seam);
+    const result = await installAuthorContracts(installArgs(), seam);
 
     expect(result.state).toBe('already');
     expect(result.records).toBeNull();
     expect(result.recordsNote).toContain("the Safe's owners could not be read");
     expect(calls).toHaveLength(0);
-  });
-
-  it('proposes no pen_name write when the pet name is blank', async () => {
-    const sole = fakeChain({ recordsImplementation: RECORDS_IMPL });
-    const result = await installAuthorContracts({ ...installArgs(), penName: '   ' }, sole.seam);
-
-    expect(result.state).toBe('installed');
-    expect(sole.state.records['pen_name']).toBeUndefined();
-    expect(sole.calls.some((call) => call.functionName === 'setRecord')).toBe(false);
-
-    const multisig = fakeChain({
-      owners: [PRIVATE_KEY_ADDRESS, OTHER_SAFE],
-      threshold: 2,
-      recordsImplementation: RECORDS_IMPL,
-    });
-    const proposed = await installAuthorContracts(
-      { ...installArgs(), penName: '' },
-      multisig.seam,
-    );
-
-    expect(proposed.safeTxs?.map((call) => call.to)).toEqual([SAFE, SAFE, SAFE, FACTORY, SAFE]);
-    const last = decodeFunctionData({
-      abi: safeAbi,
-      data: proposed.safeTxs![proposed.safeTxs!.length - 1]!.data,
-    });
-    expect(last.functionName).toBe('enableModule');
   });
 
   it('keeps the resolved records address when the run stops after the plan', async () => {
@@ -631,19 +590,19 @@ describe('installAuthorContracts', () => {
       sendFails: ['enableModule'],
     });
 
-    const result = await installAuthorContracts({ ...installArgs(), penName: 'zomi' }, seam);
+    const result = await installAuthorContracts(installArgs(), seam);
 
     expect(result.state).toBe('pending-safe');
     expect(result.records).toBe(RECORDS);
     expect(result.recordsNote).toContain('the records module was not confirmed');
   });
 
-  it('sends nothing for records on a second run — pen_name already matches', async () => {
+  it('sends nothing for records on a second run', async () => {
     const { seam, calls } = fakeChain({ recordsImplementation: RECORDS_IMPL });
 
-    const first = await installAuthorContracts({ ...installArgs(), penName: 'zomi' }, seam);
+    const first = await installAuthorContracts(installArgs(), seam);
     const sent = calls.length;
-    const second = await installAuthorContracts({ ...installArgs(), penName: 'zomi' }, seam);
+    const second = await installAuthorContracts(installArgs(), seam);
 
     expect(first.state).toBe('installed');
     expect(second.state).toBe('already');
