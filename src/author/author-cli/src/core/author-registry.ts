@@ -372,23 +372,6 @@ function releaseSafeTx(registry: Address): SafeCall {
   };
 }
 
-/**
- * A Safe holds one handle, and `register` reverts `AlreadyRegistered` without
- * saying which. Read the Safe's own name first so the refusal names it; this
- * is caller-dependent, which `check(handle)` is not.
- */
-export async function requireNoHandle(
-  opts: { registry: Address; safe: Address; rpcUrl: string },
-  deps: RegistrySeam,
-): Promise<void> {
-  const held = await deps.nameOf(opts);
-  if (held !== null) {
-    throw new CliError(
-      `the Safe ${opts.safe} already holds '${held}' — a Safe holds one handle; \`s2s author rename <new>\` replaces it; nothing was sent`,
-    );
-  }
-}
-
 /** The owner EOA of the key that would sign a self-call. */
 function ownerOf(privateKey: string): Address {
   return privateKeyToAccount(privateKey as Hex).address;
@@ -468,28 +451,6 @@ export async function sendRegister(
     version: entry.version,
     records: entry.recordsLocation === ZERO_ADDRESS ? null : entry.recordsLocation,
   };
-}
-
-/** Check, then register. The pre-flight is what makes "nothing was sent" true. */
-export async function registerHandle(
-  opts: RegisterHandleOptions,
-  deps: RegistryDeps,
-): Promise<HandleSendResult> {
-  await requireNoHandle(
-    { registry: opts.registry, safe: opts.safe, rpcUrl: opts.rpcUrl },
-    deps,
-  );
-  const status = await deps.check({
-    registry: opts.registry,
-    handle: opts.handle,
-    rpcUrl: opts.rpcUrl,
-  });
-  if (!status.available) {
-    throw new CliError(
-      `cannot register '${opts.handle}': ${handleReasonSentence(opts.handle, status.reason)}; nothing was sent`,
-    );
-  }
-  return sendRegister(opts, deps);
 }
 
 export interface ReleaseHandleOptions {
@@ -774,7 +735,14 @@ export async function registerOnInstall(
   }
 
   try {
-    const result = await registerHandle(
+    const status = await deps.check({ registry, handle: name, rpcUrl: opts.rpcUrl });
+    if (!status.available) {
+      return {
+        handle: null,
+        handleNote: `the name '${name}' was not registered: ${handleReasonSentence(name, status.reason)}; nothing was sent`,
+      };
+    }
+    const result = await sendRegister(
       {
         registry,
         safe: opts.safe,

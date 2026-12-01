@@ -11,9 +11,11 @@
 // a Safe holding a name is released first — and that release starts the 90-day
 // cooldown on the old name for everyone, including this author.
 //
-// The new name is validated by the handle rules before anything is written or
-// read, and the registry's `check` is asked before the old name is released:
-// a taken, cooling or reserved name costs the author nothing. The records
+// The new name is validated by the handle rules on the writing path before the
+// store is read, and the registry's `check` is asked before the old name is
+// released: a taken, cooling or reserved name costs the author nothing. `--check`
+// is the exception: it asks the registry about any spelling, so a name the byte
+// rules refuse still gets its reason rather than a usage error. The records
 // module is resolved before the release for the same reason.
 //
 // A Safe the key does not solely own gets no transaction: the release and the
@@ -55,6 +57,7 @@ import {
 } from '../core/author-registry';
 import {
   activeAuthorRecord,
+  pendingReplacementIn,
   readAuthors,
   renameAuthor,
   type AuthorsStore,
@@ -233,12 +236,14 @@ export async function runAuthorRename(
   if (args.positionals.length > 1) {
     throw new UsageError('the rename takes one name');
   }
-  // The new name is the handle, so it is refused before the store is read:
-  // nothing is written and no transaction is built for a name the registry
-  // would reject anyway.
-  const violation = handleRuleViolation(name);
-  if (violation !== null) {
-    throw new UsageError(`${violation} — nothing was renamed`);
+  // The writing path refuses a non-handle before the store is read: nothing is
+  // written and no transaction is built for a name the registry would reject
+  // anyway. --check is deliberately not validated here; see the branch below.
+  if (!check) {
+    const violation = handleRuleViolation(name);
+    if (violation !== null) {
+      throw new UsageError(`${violation} — nothing was renamed`);
+    }
   }
 
   const author = requireAuthor(deps);
@@ -250,7 +255,9 @@ export async function runAuthorRename(
   const read = { registry, rpcUrl };
   const base = { safe: author.safe, name, previous: author.name };
 
-  // --check: availability only. Nothing is sent, whatever the answer.
+  // --check: availability only, and any spelling is a fair question for the
+  // registry — a name the local byte rules refuse still reports its reason.
+  // Nothing is sent, whatever the answer.
   if (check) {
     const status: HandleCheck = await deps.check({ ...read, handle: name });
     const result: AuthorRenameResult = {
@@ -277,14 +284,53 @@ export async function runAuthorRename(
     return;
   }
 
+  // A rotation puts two rows in the store for one Safe, and only one of them
+  // holds a key that owns it. Renaming either mid-swap would orphan the other,
+  // so v1 refuses until the rotation settles.
+  const pending = pendingReplacementIn(deps.store(), author.safe);
+  if (pending) {
+    throw new CliError(
+      `a rotation is in flight on ${author.safe} ('${pending.name}' is filed to replace '${pending.replaces}') — finish it with \`s2s signer confirm\` or re-run \`s2s signer rotate\`; nothing was renamed`,
+    );
+  }
+
   const current = await deps.nameOf({ ...read, safe: author.safe });
 
-  // A rename to the name the author already carries writes nothing and sends
-  // nothing. The author may still be registered under a different name on
-  // chain; that is the state `author init` repairs, not this command.
+  // The registry already holding the new name is either the ordinary no-op or
+  // a store row that did not follow an earlier successful rename. In the second
+  // case the store catches up here: nothing is sent, but the row moves and the
+  // run reports `changed: true`.
   if (current === name) {
     const entry: RegistryEntry = await deps.entry({ ...read, handle: name });
     const records = entry.recordsLocation === ZERO_ADDRESS ? null : entry.recordsLocation;
+    const stored = author.name;
+    if (stored !== name) {
+      deps.rename(stored, name);
+      const result: AuthorRenameResult = {
+        action: 'author.rename',
+        ...base,
+        handle: name,
+        version: entry.version,
+        records,
+        available: null,
+        reason: null,
+        changed: true,
+      };
+      out.result(
+        result,
+        lines([
+          ['author', name],
+          ['safe', author.safe],
+          ['registry', registry],
+          ['name', displayName(name)],
+          ['previous', displayName(stored)],
+          ['version', String(entry.version)],
+          ['records', records ?? '(none)'],
+          ['', `(the registry already holds '${name}'; renamed the author from '${stored}')`],
+        ]),
+      );
+      return;
+    }
     const result: AuthorRenameResult = {
       action: 'author.rename',
       ...base,

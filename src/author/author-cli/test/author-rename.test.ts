@@ -255,6 +255,20 @@ describe('s2s author rename (validation)', () => {
     expect(Object.keys(authors.authors)).toEqual(['alice']);
   });
 
+  it('--check asks about a spelling the byte rules would refuse', async () => {
+    const { deps, checkCalls, sent } = fakeDeps({
+      checks: { AB: { available: false, reason: 1 } },
+    });
+    const sink = capture();
+
+    await runAuthorRename(sink.out, parseArgs(['AB', '--check'], BOOLEANS), deps);
+
+    expect(checkCalls).toEqual(['AB']);
+    expect(sink.results[0]).toMatchObject({ available: false, reason: 1, changed: false });
+    expect(sink.human[0]).toContain('reason      : invalid character (1)');
+    expect(sent).toHaveLength(0);
+  });
+
   it('refuses more than one name, and a rename with no name', async () => {
     const { deps } = fakeDeps();
     const sink = capture();
@@ -315,6 +329,52 @@ describe('s2s author rename --check', () => {
 });
 
 describe('s2s author rename (write)', () => {
+  it('moves the store row when the registry already holds the new name', async () => {
+    const { deps, authors, sent, opened, renames, checkCalls } = fakeDeps({ name: 'bob' });
+    const sink = capture();
+
+    await runAuthorRename(sink.out, parseArgs(['bob'], BOOLEANS), deps);
+
+    expect(renames).toEqual([{ from: 'alice', to: 'bob' }]);
+    expect(authors.active).toBe('bob');
+    expect(Object.keys(authors.authors)).toEqual(['bob']);
+    expect(sink.results[0]).toMatchObject({
+      action: 'author.rename',
+      name: 'bob',
+      previous: 'alice',
+      handle: 'bob',
+      version: 1,
+      changed: true,
+    });
+    expect(sink.human[0]).toContain(
+      "(the registry already holds 'bob'; renamed the author from 'alice')",
+    );
+    // Catching the store up is a local move: nothing is sent or checked.
+    expect(sent).toHaveLength(0);
+    expect(opened).toHaveLength(0);
+    expect(checkCalls).toHaveLength(0);
+  });
+
+  it('refuses while a rotation is in flight, before anything is sent', async () => {
+    const authors = store('alice');
+    authors.authors['alice-next'] = {
+      privateKey: '0x0000000000000000000000000000000000000000000000000000000000000002',
+      safe: SAFE,
+      replaces: 'alice',
+      proposal: `0x${'11'.repeat(32)}`,
+    };
+    const { deps, sent, renames } = fakeDeps({ authors });
+    const sink = capture();
+
+    await expect(runAuthorRename(sink.out, parseArgs(['bob'], BOOLEANS), deps)).rejects.toThrow(
+      /a rotation is in flight.*'alice-next' is filed to replace 'alice'.*nothing was renamed/,
+    );
+    expect(sent).toHaveLength(0);
+    expect(renames).toHaveLength(0);
+    expect(authors.active).toBe('alice');
+    expect(Object.keys(authors.authors)).toEqual(['alice', 'alice-next']);
+  });
+
   it('renames to the name already held without sending or writing', async () => {
     const { deps, authors, sent, opened, renames, checkCalls } = fakeDeps({ name: 'alice' });
     const sink = capture();

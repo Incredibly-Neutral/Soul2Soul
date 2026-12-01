@@ -23,6 +23,8 @@ import {
   rememberAuthorSafe,
   removeAuthor,
   removalHoldIn,
+  renameAuthor,
+  renameAuthorRow,
   safeProblem,
   writeAuthors,
   pendingReplacement,
@@ -106,6 +108,67 @@ function capture(): CapturedOut {
   };
   return { out, results, warnings, human };
 }
+
+describe('renameAuthorRow and renameAuthor', () => {
+  const SAFE = getAddress('0x934E20411C9E8E92946BD8786D7c3E5bC4DB1387');
+  const contracts = {
+    drafts: '0x00000000000000000000000000000000000000d1',
+    ownerHistory: '0x00000000000000000000000000000000000000d2',
+    guard: '0x00000000000000000000000000000000000000d3',
+  };
+  const alice: AuthorRecord = {
+    privateKey: KEY_A,
+    safe: SAFE,
+    safeSource: 'given',
+    contracts,
+  };
+
+  it('moves the row in place, keeping every field, the active slot and no duplicate', () => {
+    const data = store('bob', {
+      zomi: { privateKey: KEY_C, safe: null },
+      alice,
+      bob: { privateKey: KEY_B, safe: null },
+    });
+
+    const renamed = renameAuthorRow(data, 'alice', 'carol');
+
+    expect(Object.keys(renamed.authors)).toEqual(['zomi', 'carol', 'bob']);
+    expect(renamed.authors.carol).toEqual(alice);
+    expect(renamed.authors.alice).toBeUndefined();
+    expect(renamed.active).toBe('bob');
+    // The input store is not mutated; the caller decides what to write.
+    expect(Object.keys(data.authors)).toEqual(['zomi', 'alice', 'bob']);
+  });
+
+  it('moves the active slot with the row it names', () => {
+    const data = store('alice', { alice, bob: { privateKey: KEY_B, safe: null } });
+
+    expect(renameAuthorRow(data, 'alice', 'carol').active).toBe('carol');
+  });
+
+  it('refuses a name already filed in another case, and an unknown row', () => {
+    const data = store('alice', { alice, zomi: { privateKey: KEY_B, safe: null } });
+
+    expect(() => renameAuthorRow(data, 'alice', 'Zomi')).toThrow(/already exists/);
+    expect(() => renameAuthorRow(data, 'nobody', 'carol')).toThrow(/no author/);
+  });
+
+  it('renameAuthor rewrites the store on disk and returns the moved row', () => {
+    const path = localPath('rename-author');
+    writeAuthors(
+      store('alice', { alice, bob: { privateKey: KEY_B, safe: null } }),
+      path,
+    );
+
+    const returned = renameAuthor('alice', 'carol', path);
+
+    expect(returned.name).toBe('carol');
+    expect(returned).toMatchObject({ safe: SAFE, safeSource: 'given', contracts });
+    expect(readAuthors(path)).toEqual(
+      store('carol', { carol: alice, bob: { privateKey: KEY_B, safe: null } }),
+    );
+  });
+});
 
 describe('author store file', () => {
   it('round-trips through the file at mode 0600', () => {

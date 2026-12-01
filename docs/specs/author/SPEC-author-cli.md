@@ -734,11 +734,23 @@ s2s author rename bob                # release 'alice' if held, register 'bob', 
 s2s author rename bob --check        # availability and reason; sends nothing
 ```
 
-**Validation, then reads, then writes.** `<new>` is validated against the handle byte rules before
-anything is written or sent: 3..32 bytes, `a-z`, `0-9` and `-` only, no leading, trailing or
-doubled hyphen. Uppercase is refused, never folded. An invalid name is a usage error and nothing is
-created, sent or renamed. Renaming to the name the author already carries writes nothing and sends
-nothing: the command says there is nothing to do and exits `0`.
+**Validation, then reads, then writes.** On the writing path `<new>` is validated against the
+handle byte rules before the store is read or anything is sent: 3..32 bytes, `a-z`, `0-9` and `-`
+only, no leading, trailing or doubled hyphen. Uppercase is refused, never folded. An invalid name
+is a usage error and nothing is created, sent or renamed. `--check` is the exception: it asks the
+registry about any spelling, including one the byte rules refuse, so `AB --check` prints the
+registry's reason instead of a usage error.
+
+**The registry already holding `<new>`.** When the store row already carries `<new>` too, there is
+nothing to do: the command sends nothing, writes nothing and exits `0`. When the registry holds
+`<new>` but the store row still says another name, the store catches up: the command moves the row
+to `<new>`, reports `changed: true` and sends nothing.
+
+**A rotation in flight refuses the rename.** A pending replacement row for the author's Safe means
+two rows share one Safe and only one of them holds a key that owns it; moving either would orphan
+the other. The command refuses before it reads the Safe's name or sends anything, naming the
+pending row and how to settle it (`s2s signer confirm`, or `s2s signer rotate` when the swap never
+queued). `--check` still answers, because it sends nothing.
 
 **Nothing is sent that a read did not clear.** The command reads `nameOf(safe)` and asks
 `check(<new>)`. A taken, cooling or reserved name is refused with the registry's sentence and sends
@@ -763,8 +775,8 @@ read-back that disagrees fails the command and says the transaction may have rev
 pending, and the report says the rename follows the Safe.
 
 **The store row moves.** The stored name is the key in the author store: a completed rename moves
-the row to the new name, keeping its position, the active slot, the Safe, keys, drafts and bio, and
-leaves no duplicate. `s2s author list` and `author info` show the new name.
+the row to the new name, keeping its position, the active slot, the Safe, keys and contracts
+record, and leaves no duplicate. `s2s author list` and `author info` show the new name.
 
 **Registry resolution.** `--registry` wins; then `contracts.registry`, which `S2S_REGISTRY_ADDRESS`
 sets; then the shipped default, which is the zero address until a registry is deployed. An address
