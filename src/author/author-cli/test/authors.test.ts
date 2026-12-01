@@ -970,7 +970,7 @@ describe('store command registry', () => {
       'list',
       'rm',
       'bio',
-      'handle',
+      'rename',
     ]);
     for (const command of authorStoreCommands) {
       expect(findAuthorStoreCommand(command.name)).toBe(command);

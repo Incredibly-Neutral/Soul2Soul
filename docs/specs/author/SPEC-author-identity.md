@@ -127,7 +127,7 @@ printing the addresses. The address it prints is the proxy, not the implementati
 handle byte rules before the first deploy, so one bad seed sends nothing; once the registry exists
 the list is reserved, signed by the deployer when it is governance and printed as a call
 otherwise, and a reverted reserve receipt fails the run. The registry address the CLI reads is not
-part of this deployment record; see [SPEC-author-cli](SPEC-author-cli.md#the-author-handle-s2s-author-handle).
+part of this deployment record; see [SPEC-author-cli](SPEC-author-cli.md#the-author-rename-s2s-author-rename).
 
 ### Non-goals
 

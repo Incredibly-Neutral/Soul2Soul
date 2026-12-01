@@ -1248,6 +1248,54 @@ export function removalHoldIn(data: AuthorsStore, name: string): string | undefi
 }
 
 /**
+ * Move a row to a new name, keeping its position in the file and the active
+ * slot. The name is the handle and therefore also the registry name, so a
+ * rename is the store half of `s2s author rename`: the private key, Safe,
+ * contracts and any pending marker move with the row, and no duplicate is left
+ * behind. `next` must not already be filed, case-insensitively.
+ */
+export function renameAuthorRow(data: AuthorsStore, name: string, next: string): AuthorsStore {
+  const key = findAuthorName(data, name);
+  if (key === undefined) {
+    throw new UsageError(`no author '${name}' — \`s2s author list\` shows the rows that exist`);
+  }
+  if (!isValidPetName(next)) {
+    throw new UsageError(`invalid author name '${next}'`);
+  }
+  if (key === next) return data;
+  const clash = findAuthorName(data, next);
+  if (clash !== undefined) {
+    throw new UsageError(
+      `author '${clash}' already exists — pick another name, or \`s2s author rm ${clash}\` first`,
+    );
+  }
+  const authors: Record<string, AuthorRecord> = {};
+  for (const [candidate, record] of Object.entries(data.authors)) {
+    authors[candidate === key ? next : candidate] = record;
+  }
+  return { active: data.active === key ? next : data.active, authors };
+}
+
+/**
+ * `renameAuthorRow` against the store on disk, under the store lock: every
+ * mutation is a read-modify-write of the whole file, and a rename must not
+ * race an `author new` that is filing the name it is moving to.
+ */
+export function renameAuthor(
+  name: string,
+  next: string,
+  path: string = authorsFilePath(),
+): ActiveAuthor {
+  return withStoreLock(path, () => {
+    const renamed = renameAuthorRow(readAuthors(path), name, next);
+    writeAuthors(renamed, path);
+    const row = findAuthor(renamed, next);
+    if (!row) throw new CliError(`could not read back the renamed author '${next}' from ${path}`);
+    return row;
+  });
+}
+
+/**
  * Remove an author. When it was the active one, `active` moves to the first
  * remaining author (insertion order), or null when the store is now empty.
  */

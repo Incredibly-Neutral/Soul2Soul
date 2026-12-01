@@ -34,9 +34,9 @@
 > See [Installing the author contracts](#installing-the-author-contracts).
 >
 > **The handle registry (2026-11-27):** an address can claim one unique handle in `S2SRegistry`
-> on Base, through `s2s author handle`. The handle is the identity and the name is the store key;
-> the records module holds the bio. `.s2s` is display only: no ENS, no DNS. See
-> [the author handle](#the-author-handle-s2s-author-handle) and
+> on Base; `s2s author rename` is the command that changes it. The handle is the identity and the
+> name is the store key; the records module holds the bio. `.s2s` is display only: no ENS, no DNS.
+> See [the author rename](#the-author-rename-s2s-author-rename) and
 > [SPEC-author-identity](SPEC-author-identity.md#the-handle-registry).
 >
 > **Blank-slate rule (SPEC-author-hosts):** this package reuses **only** what already lives in
@@ -78,7 +78,7 @@ s2s author address   [--json]                                                   
 s2s author init      [--json]                                                                     # deploy the Safe, install the author contracts, register the name (idempotent)
 s2s author migrate   [--json]                                                                     # move an installed Safe onto the modules the current factory predicts
 s2s author bio       [<text>] [--clear] [--json]                                                  # read the bio; write it, or clear it with --clear
-s2s author handle    [<handle>] [--check | --release] [--registry <addr>] [--records <addr>] [--json] # read, register or release the Safe's .s2s handle
+s2s author rename    <new> [--check] [--registry <addr>] [--records <addr>] [--json]            # rename the author and its .s2s handle; the store entry moves
 s2s author upload    <note> [--publication <ens>] [--allow-plaintext] [--json]                    # ipfs + pins + drafts append (no offer)
 s2s author offer     <note> [--cid <cid>] [--publication <ens>] [--allow-plaintext] [--json]      # drafts append + on-chain offer only
 s2s author preview   <note> [--publication <ens>] [--allow-plaintext] [--json]                    # ipfs + render of the publication's current version (Lit when admitted, else dev; no offer, no append)
@@ -160,10 +160,9 @@ silent no-op:
 | `--key <0x…>` | (author new) Private key to store. Without it the key is read from stdin when stdin is not a TTY (`echo 0x… \| s2s author new zomi`); with neither, a fresh phrase is generated (see below). |
 | `--mnemonic <words>` | (author new) BIP39 phrase to restore from — the key is derived at `m/44'/60'/0'/0/0`. A piped line that is not a single `0x…` word is read as a phrase too. |
 | `--clear` | (author bio) Delete the `bio` record instead of writing it; a `<text>` positional alongside it is a usage error. |
-| `--check` | (author handle) Report whether the name is available and why not; sends nothing. Needs a `<handle>` positional, and is a usage error with `--release`. Any spelling may be checked. |
-| `--release` | (author handle) Release the handle the Safe holds and start the 90-day cooldown. A Safe holding no handle sends nothing. |
-| `--registry <address>` | (author handle) Registry address to use instead of `contracts.registry`. |
-| `--records <address>` | (author handle) Records module to name at registration. It must have code; the registry writes it as given. A usage error with `--release`. |
+| `--check` | (author rename) Report whether `<new>` is available and why not; sends nothing. Any spelling may be checked. |
+| `--registry <address>` | (author rename) Registry address to use instead of `contracts.registry`. |
+| `--records <address>` | (author rename) Records module to name at registration. It must have code; the registry writes it as given. |
 
 ### Config file (bring-your-own infra)
 
@@ -721,58 +720,56 @@ read from the author row's `contracts` field. A factory with no code or no recor
 or an address the enabled list does not carry, fails with exit `1` and a message naming
 `s2s author init`. The name in the human block comes from the store, not from the module.
 
-### The author handle (`s2s author handle`)
+### The author rename (`s2s author rename`)
 
 A handle is a unique public name; the contract and its rules are in
-[SPEC-author-identity](SPEC-author-identity.md#the-handle-registry). The command is dispatched
-before `buildContext`, like the rest of the author store: it needs no Lit keys and no publication,
-but it does need the L2 RPC, the active author's Safe and, for a write, the Safe's key.
+[SPEC-author-identity](SPEC-author-identity.md#the-handle-registry). The author's name is the
+handle, so `s2s author rename <new>` is the one command that changes it: the registry entry and the
+store key move together. The command is dispatched before `buildContext`, like the rest of the
+author store: it needs no Lit keys and no publication, but it does need the L2 RPC, the active
+author's Safe and, for a write, the Safe's key.
 
 ```sh
-s2s author handle                          # status: handle, version, records location
-s2s author handle alice                    # register 'alice' (must be the active author's name)
-s2s author handle alice --check            # availability and reason; sends nothing
-s2s author handle --release                # release the handle the Safe holds
+s2s author rename bob                # release 'alice' if held, register 'bob', move the store row
+s2s author rename bob --check        # availability and reason; sends nothing
 ```
 
-**The positional is the author's name.** A registration names the active author, and the handle
-it takes is the string the author is filed under. Any other positional is a usage error saying the
-handle is the author's name. `--check` is exempt: it asks the registry about any spelling and sends
-nothing. `--release` is unchanged: it releases what the Safe holds, or names the one it does not.
+**Validation, then reads, then writes.** `<new>` is validated against the handle byte rules before
+anything is written or sent: 3..32 bytes, `a-z`, `0-9` and `-` only, no leading, trailing or
+doubled hyphen. Uppercase is refused, never folded. An invalid name is a usage error and nothing is
+created, sent or renamed. Renaming to the name the author already carries writes nothing and sends
+nothing: the command says there is nothing to do and exits `0`.
+
+**Nothing is sent that a read did not clear.** The command reads `nameOf(safe)` and asks
+`check(<new>)`. A taken, cooling or reserved name is refused with the registry's sentence and sends
+nothing, so an unavailable new name never costs the old one. Only then does it resolve the records
+module the way the install and `author bio` do; a missing factory, implementation, module or
+enabled entry fails before the release, with a message naming `s2s author init`. `--records`
+overrides the resolution, but only with an address that carries code; the registry writes it as
+given.
+
+**Release, then register.** A Safe that already holds a name releases it first, then registers the
+new one; a Safe holding no name registers only. Both writes are Safe self-calls through the same
+runner `author bio` uses, and the release starts the 90-day cooldown on the old name for everyone,
+this author included; the report says so. The read-back is the proof: after `register`, the command
+re-reads `nameOf(safe)` (it must be the new name), `resolve(<new>)` (it must be the Safe) and
+`entry(<new>)` (the version and records location); after `release` it requires the empty name. A
+read-back that disagrees fails the command and says the transaction may have reverted.
+
+**A multisig is one proposal.** A write from one key lands only on a Safe that key solely owns
+(threshold 1, one owner). On any other Safe nothing is sent: the result carries
+`state: 'pending-safe'`, a `note` naming the owners' threshold, and `safeTxs` with `release()` then
+`register(<new>, records)`, in that order. The store row keeps the old name while the writes are
+pending, and the report says the rename follows the Safe.
+
+**The store row moves.** The stored name is the key in the author store: a completed rename moves
+the row to the new name, keeping its position, the active slot, the Safe, keys, drafts and bio, and
+leaves no duplicate. `s2s author list` and `author info` show the new name.
 
 **Registry resolution.** `--registry` wins; then `contracts.registry`, which `S2S_REGISTRY_ADDRESS`
 sets; then the shipped default, which is the zero address until a registry is deployed. An address
 with no code is reported as not deployed yet, not as an RPC failure, and the zero default says so
-by name. Registration, release and the status read all refuse before reading state when the
-registry is not deployed.
-
-**Records location.** A registration names a records module. With no `--records` the command
-resolves it the way the install and `author bio` do: the configured author factory's
-`recordsImplementation()`, then `recordsModuleAddress(safe)`, then the Safe's enabled list as the
-proof the module is installed. A missing factory, implementation, module or enabled entry fails
-with a message naming `s2s author init`. `--records` overrides the resolution, but only with an
-address that carries code; the registry writes it as given.
-
-**Pre-flight, so nothing is sent that a read did not clear.** Registration first reads
-`nameOf(safe)`: a Safe that already holds a handle is refused by name, because `register` reverts
-`AlreadyRegistered` and `check(handle)` is caller-independent. It then asks `check(handle)` and
-refuses a taken name with the registry's sentence: invalid character, invalid length, invalid
-hyphen, reserved, skeleton taken by another spelling, cooling down, or already registered.
-`--check` is that read alone and never sends. A release reads `nameOf(safe)` first: no handle on
-the Safe sends nothing, and a positional naming a handle held by another Safe is an error naming
-the holder. A positional naming a name the Safe does not hold names the one it does.
-
-**Read-back is the proof.** A userOp hash can belong to a transaction that reverted, so after
-`register` the command re-reads `nameOf(safe)` (it must be the handle), `resolve(handle)` (it must
-be the Safe) and `entry(handle)` (the version and records location). After `release` it re-reads
-`nameOf(safe)` and requires the empty string. A read-back that disagrees fails the command and
-says the transaction may have reverted.
-
-**A multisig is a proposal.** A write from one key lands only on a Safe that key solely owns
-(threshold 1, one owner). On any other Safe the command sends nothing: the result carries
-`state: 'pending-safe'`, a `note` naming the owners' threshold, and `safeTxs` with the call the Safe
-must make on the registry (`register(handle, recordsLocation)` or `release()`), exactly as the
-install's pending calls do.
+by name. Every read and write refuses before reading state when the registry is not deployed.
 
 **The name is the handle.** `s2s author new <name>` validates `<name>` against the handle byte rules before it writes anything: 3..32 bytes, `a-z`, `0-9` and `-` only, no leading, trailing or doubled hyphen. Uppercase is refused, never folded. An invalid name is a usage error naming the rule, and nothing is created. There is no second spelling and no `--handle`.
 
@@ -980,17 +977,20 @@ Draft = { module: string;          // the drafts module the Safe sent append to
   records: string;                 // the records module address
   bio: string | null }             // null when the key is absent
 
-// s2s author handle [<handle>] [--check | --release] [--json] - read, register or release
-{ action: 'author.handle' | 'author.handle.check' | 'author.handle.register' | 'author.handle.release';
+// s2s author rename <new> [--check] [--json] — rename the author and its handle
+{ action: 'author.rename' | 'author.rename.check';
   safe: string;                    // the active author Safe
-  handle: string | null;           // bare name in JSON; the human block prints `<handle>.s2s`
+  name: string;                    // the name asked for
+  previous: string;                // the store row the rename started from
+  handle: string | null;           // what the Safe holds after the run; the old name while a proposal is pending
   version: number | null;          // the skeleton's last version, shared by every spelling
   records: string | null;          // the entry's recordsLocation; null when zero or absent
   available: boolean | null;       // --check: whether the name can be registered
   reason: number | null;           // --check: the registry's reason code, 0..7
+  changed: boolean;                // true only when the store row moved
   state?: 'pending-safe';          // the write is a proposal the Safe's owners must sign
   note?: string;                   // why pending-safe, or what the owners must do
-  safeTxs?: { to: string; data: string }[] }  // pending-safe: the call(s) the Safe must make
+  safeTxs?: { to: string; data: string }[] }  // pending-safe: release(), then register(new, records)
 
 // s2s author upload <note> [--publication <ens>] [--json]     — ipfs + pins + drafts append (no offer)
 { action: 'upload'; note: string; publication: string; subdomain: string;
@@ -1303,7 +1303,7 @@ lists the env names; every one is also settable in a config file as a dotted pat
 | `S2S_RPC_L1` / `S2S_RPC_L2` | — | fallback chain | Explicit comma-separated L1/L2 RPC lists. Set **both** ⇒ they replace the derived chains; one alone heads its own chain and keeps the failover behind it. |
 | `MAINNET_RPC_URL` / `BASE_RPC_URL` | — | fallback chain | Not aliases of the two above: they take the head of their own chain (the DRPC slot of shared `buildFallbackRpcs`), so an explicit endpoint never costs the Alchemy/Infura/public fallbacks. |
 | `S2S_ENS_REGISTRY` | — | protocolInfo | Override the ENS OpenSubdomainRegistry address. |
-| `S2S_REGISTRY_ADDRESS` | `author handle` | zero address | The handle registry (`contracts.registry`). The zero default is reported as not deployed yet. |
+| `S2S_REGISTRY_ADDRESS` | `author rename` | zero address | The handle registry (`contracts.registry`). The zero default is reported as not deployed yet. |
 | `S2S_FILECOIN_CHAIN` | filecoin | `mainnet` | `mainnet` or `calibration`. |
 | `S2S_FILECOIN_RPC` | filecoin | `https://api.node.glif.io/rpc/v1` | Filecoin JSON-RPC. |
 | `S2S_FILECOIN_SESSION_KEY` | filecoin (protocol-payer) | — | Path to a `session-key.json`. Mutually exclusive with private key. |

@@ -267,7 +267,7 @@ export const BUILTIN_FILE_CONFIG: FileConfig = {
   contracts: {
     authorFactory: '0xC70eEA1E873DDa4D260f080e3b1698fBC8BD9f2E',
     // The handle registry. The zero address is the honest floor: no code at it,
-    // so `s2s author handle` says the registry is not deployed yet.
+    // so `s2s author rename` says the registry is not deployed yet.
     registry: '0x0000000000000000000000000000000000000000',
   },
 };

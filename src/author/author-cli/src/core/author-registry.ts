@@ -384,7 +384,7 @@ export async function requireNoHandle(
   const held = await deps.nameOf(opts);
   if (held !== null) {
     throw new CliError(
-      `the Safe ${opts.safe} already holds '${held}' — a Safe holds one handle; release it first with \`s2s author handle --release\`; nothing was sent`,
+      `the Safe ${opts.safe} already holds '${held}' — a Safe holds one handle; \`s2s author rename <new>\` replaces it; nothing was sent`,
     );
   }
 }
@@ -546,6 +546,122 @@ export async function sendRelease(
     handle: current,
     version: before.version,
     records: retained,
+  };
+}
+
+export interface RenameHandleOptions {
+  registry: Address;
+  safe: Address;
+  /** What the Safe holds now, as the command read it; null when it holds none. */
+  current: string | null;
+  next: string;
+  records: Address;
+  config: CliConfig;
+  privateKey: string;
+  rpcUrl: string;
+  /** Set when `--records` supplied the location: the read-back cannot vouch for it. */
+  recordsSource?: 'flag';
+}
+
+export interface RenameHandleResult extends HandleSendResult {
+  /** The name released on the way, or null when the Safe held none. */
+  released: string | null;
+}
+
+/**
+ * `release()` then `register(next)`, or both as one proposal when the key is
+ * not the Safe's sole owner.
+ *
+ * The release is what starts the 90-day cooldown on the old name for everyone,
+ * this author included. When the Safe is a multisig nothing is sent and the two
+ * calls go out in order inside one `safeTxs`: the registry would refuse the
+ * register while the old name is still held, and the store is not renamed until
+ * the Safe has actually registered the new name.
+ */
+export async function sendRename(
+  opts: RenameHandleOptions,
+  deps: RegistryDeps,
+): Promise<RenameHandleResult> {
+  const owners = await deps.readOwners({ safe: opts.safe, rpcUrl: opts.rpcUrl });
+  if (!solelyOwned(owners, ownerOf(opts.privateKey))) {
+    const safeTxs: SafeCall[] = [];
+    if (opts.current !== null) safeTxs.push(releaseSafeTx(opts.registry));
+    safeTxs.push(registerSafeTx(opts.registry, opts.next, opts.records));
+    const what =
+      opts.current === null ? `register '${opts.next}'` : `rename '${opts.current}' to '${opts.next}'`;
+    return {
+      state: 'pending-safe',
+      handle: opts.current,
+      version: null,
+      records: opts.records,
+      safeTxs,
+      note: `the Safe needs owner signatures (${String(owners.threshold)}-of-${String(owners.owners.length)}) to ${what} — propose the Safe transactions in safeTxs in order; the author store is renamed once the Safe registers '${opts.next}'`,
+      released: null,
+    };
+  }
+
+  const write = {
+    registry: opts.registry,
+    safe: opts.safe,
+    config: opts.config,
+    privateKey: opts.privateKey,
+    rpcUrl: opts.rpcUrl,
+  };
+  let released: string | null = null;
+  if (opts.current !== null) {
+    const release = await sendRelease(write, deps);
+    if (release !== null && release.state !== 'sent') {
+      // The owner list changed between the first read and the release. Nothing
+      // was sent, so both calls still belong to the owners as one proposal.
+      return {
+        state: 'pending-safe',
+        handle: opts.current,
+        version: release.version,
+        records: opts.records,
+        safeTxs: [
+          releaseSafeTx(opts.registry),
+          registerSafeTx(opts.registry, opts.next, opts.records),
+        ],
+        note: `the Safe needs owner signatures (${String(owners.threshold)}-of-${String(owners.owners.length)}) to rename '${opts.current}' to '${opts.next}' — propose the Safe transactions in safeTxs in order; the author store is renamed once the Safe registers '${opts.next}'`,
+        released: null,
+      };
+    }
+    released = release?.handle ?? null;
+  }
+
+  const registered = await sendRegister(
+    {
+      registry: opts.registry,
+      safe: opts.safe,
+      handle: opts.next,
+      records: opts.records,
+      config: opts.config,
+      privateKey: opts.privateKey,
+      rpcUrl: opts.rpcUrl,
+      ...(opts.recordsSource === undefined ? {} : { recordsSource: opts.recordsSource }),
+    },
+    deps,
+  );
+  if (registered.state !== 'sent') {
+    return {
+      state: 'pending-safe',
+      handle: null,
+      version: null,
+      records: opts.records,
+      ...(registered.safeTxs === undefined ? {} : { safeTxs: registered.safeTxs }),
+      note:
+        released === null
+          ? registered.note
+          : `the old name '${released}' was released; the Safe still has to register '${opts.next}' — propose the Safe transaction in safeTxs; the author store is renamed once it lands`,
+      released,
+    };
+  }
+  return {
+    state: 'sent',
+    handle: registered.handle,
+    version: registered.version,
+    records: registered.records,
+    released,
   };
 }
 

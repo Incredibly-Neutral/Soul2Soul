@@ -28,7 +28,7 @@ What it costs: an author's account is a contract on one chain, and its owners ar
 
 A bio sits on the Safe as one string, in a records module the author factory deploys for it. It is free text of up to 1024 characters. The author sets and clears it with `s2s author bio`. The author's name is not written to the module: it is the store key and the registry handle. The bio is not a document on IPFS: it is a string the Safe writes itself, and only the Safe's owners can write it.
 
-An author can also claim a handle, one unique name per address, held in a registry contract on Base. Any address may claim a free name. The registry records the name against its owner, so anyone can look up which address holds a name. The handle is the identity. The name an author is filed under is that handle: `s2s author new alice` registers `alice`, and there is no second spelling. The bio stays free text in the records module; the name is the handle, and `.s2s` is only how the command prints it.
+An author can also claim a handle, one unique name per address, held in a registry contract on Base. Any address may claim a free name. The registry records the name against its owner, so anyone can look up which address holds a name. The handle is the identity. The name an author is filed under is that handle: `s2s author new alice` registers `alice`, and there is no second spelling. An author renames with `s2s author rename <new>`: the old name is released, the new one registered, and the store row moves with it; the old name is then cooling down for 90 days. The bio stays free text in the records module; the name is the handle, and `.s2s` is only how the command prints it.
 
 ## Writing tools: Neovim and Obsidian
 
