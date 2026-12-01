@@ -134,6 +134,25 @@ export function handleReasonSentence(handle: string, reason: number): string {
   }
 }
 
+/**
+ * The handle rule, as a sentence naming the rule broken — or null when the name
+ * is a handle. Local, so a name can be refused before anything is written or
+ * read; the registry's `check` states the same rules.
+ */
+export function handleRuleViolation(name: string): string | null {
+  const bytes = new TextEncoder().encode(name).length;
+  if (bytes < 3 || bytes > 32) {
+    return `'${name}' is ${String(bytes)} bytes — a handle is 3..32 bytes of a-z, 0-9 and '-'`;
+  }
+  if (/[^a-z0-9-]/.test(name)) {
+    return `'${name}' has a character outside a-z, 0-9 and '-' (uppercase is rejected, not folded)`;
+  }
+  if (name.startsWith('-') || name.endsWith('-') || name.includes('--')) {
+    return `'${name}' has a leading, trailing or doubled hyphen`;
+  }
+  return null;
+}
+
 /** The short label for a reason, for the one-line human block. */
 export function handleReasonLabel(reason: number): string {
   switch (reason) {
@@ -353,23 +372,6 @@ function releaseSafeTx(registry: Address): SafeCall {
   };
 }
 
-/**
- * A Safe holds one handle, and `register` reverts `AlreadyRegistered` without
- * saying which. Read the Safe's own name first so the refusal names it; this
- * is caller-dependent, which `check(handle)` is not.
- */
-export async function requireNoHandle(
-  opts: { registry: Address; safe: Address; rpcUrl: string },
-  deps: RegistrySeam,
-): Promise<void> {
-  const held = await deps.nameOf(opts);
-  if (held !== null) {
-    throw new CliError(
-      `the Safe ${opts.safe} already holds '${held}' — a Safe holds one handle; release it first with \`s2s author handle --release\`; nothing was sent`,
-    );
-  }
-}
-
 /** The owner EOA of the key that would sign a self-call. */
 function ownerOf(privateKey: string): Address {
   return privateKeyToAccount(privateKey as Hex).address;
@@ -451,28 +453,6 @@ export async function sendRegister(
   };
 }
 
-/** Check, then register. The pre-flight is what makes "nothing was sent" true. */
-export async function registerHandle(
-  opts: RegisterHandleOptions,
-  deps: RegistryDeps,
-): Promise<HandleSendResult> {
-  await requireNoHandle(
-    { registry: opts.registry, safe: opts.safe, rpcUrl: opts.rpcUrl },
-    deps,
-  );
-  const status = await deps.check({
-    registry: opts.registry,
-    handle: opts.handle,
-    rpcUrl: opts.rpcUrl,
-  });
-  if (!status.available) {
-    throw new CliError(
-      `cannot register '${opts.handle}': ${handleReasonSentence(opts.handle, status.reason)}; nothing was sent`,
-    );
-  }
-  return sendRegister(opts, deps);
-}
-
 export interface ReleaseHandleOptions {
   registry: Address;
   safe: Address;
@@ -530,6 +510,122 @@ export async function sendRelease(
   };
 }
 
+export interface RenameHandleOptions {
+  registry: Address;
+  safe: Address;
+  /** What the Safe holds now, as the command read it; null when it holds none. */
+  current: string | null;
+  next: string;
+  records: Address;
+  config: CliConfig;
+  privateKey: string;
+  rpcUrl: string;
+  /** Set when `--records` supplied the location: the read-back cannot vouch for it. */
+  recordsSource?: 'flag';
+}
+
+export interface RenameHandleResult extends HandleSendResult {
+  /** The name released on the way, or null when the Safe held none. */
+  released: string | null;
+}
+
+/**
+ * `release()` then `register(next)`, or both as one proposal when the key is
+ * not the Safe's sole owner.
+ *
+ * The release is what starts the 90-day cooldown on the old name for everyone,
+ * this author included. When the Safe is a multisig nothing is sent and the two
+ * calls go out in order inside one `safeTxs`: the registry would refuse the
+ * register while the old name is still held, and the store is not renamed until
+ * the Safe has actually registered the new name.
+ */
+export async function sendRename(
+  opts: RenameHandleOptions,
+  deps: RegistryDeps,
+): Promise<RenameHandleResult> {
+  const owners = await deps.readOwners({ safe: opts.safe, rpcUrl: opts.rpcUrl });
+  if (!solelyOwned(owners, ownerOf(opts.privateKey))) {
+    const safeTxs: SafeCall[] = [];
+    if (opts.current !== null) safeTxs.push(releaseSafeTx(opts.registry));
+    safeTxs.push(registerSafeTx(opts.registry, opts.next, opts.records));
+    const what =
+      opts.current === null ? `register '${opts.next}'` : `rename '${opts.current}' to '${opts.next}'`;
+    return {
+      state: 'pending-safe',
+      handle: opts.current,
+      version: null,
+      records: opts.records,
+      safeTxs,
+      note: `the Safe needs owner signatures (${String(owners.threshold)}-of-${String(owners.owners.length)}) to ${what} — propose the Safe transactions in safeTxs in order; the author store is renamed once the Safe registers '${opts.next}'`,
+      released: null,
+    };
+  }
+
+  const write = {
+    registry: opts.registry,
+    safe: opts.safe,
+    config: opts.config,
+    privateKey: opts.privateKey,
+    rpcUrl: opts.rpcUrl,
+  };
+  let released: string | null = null;
+  if (opts.current !== null) {
+    const release = await sendRelease(write, deps);
+    if (release !== null && release.state !== 'sent') {
+      // The owner list changed between the first read and the release. Nothing
+      // was sent, so both calls still belong to the owners as one proposal.
+      return {
+        state: 'pending-safe',
+        handle: opts.current,
+        version: release.version,
+        records: opts.records,
+        safeTxs: [
+          releaseSafeTx(opts.registry),
+          registerSafeTx(opts.registry, opts.next, opts.records),
+        ],
+        note: `the Safe needs owner signatures (${String(owners.threshold)}-of-${String(owners.owners.length)}) to rename '${opts.current}' to '${opts.next}' — propose the Safe transactions in safeTxs in order; the author store is renamed once the Safe registers '${opts.next}'`,
+        released: null,
+      };
+    }
+    released = release?.handle ?? null;
+  }
+
+  const registered = await sendRegister(
+    {
+      registry: opts.registry,
+      safe: opts.safe,
+      handle: opts.next,
+      records: opts.records,
+      config: opts.config,
+      privateKey: opts.privateKey,
+      rpcUrl: opts.rpcUrl,
+      ...(opts.recordsSource === undefined ? {} : { recordsSource: opts.recordsSource }),
+    },
+    deps,
+  );
+  if (registered.state !== 'sent') {
+    return {
+      state: 'pending-safe',
+      handle: null,
+      version: null,
+      records: opts.records,
+      ...(registered.safeTxs === undefined ? {} : { safeTxs: registered.safeTxs }),
+      note:
+        released === null
+          ? registered.note
+          : `the old name '${released}' was released; the Safe still has to register '${opts.next}' — propose the Safe transaction in safeTxs; the author store is renamed once it lands`,
+      released,
+    };
+  }
+  return {
+    state: 'sent',
+    handle: registered.handle,
+    version: registered.version,
+    records: registered.records,
+    released,
+  };
+}
+
 // ===========================================================================
 // The `author new` / `author init` extra
 // ===========================================================================
@@ -540,8 +636,11 @@ export interface InstallHandleOptions {
   records: Address | null;
   privateKey: string;
   rpcUrl: string;
-  /** `--handle`; absent means "report what the Safe holds, register nothing". */
-  handle?: string;
+  /**
+   * The author's name, which is the handle to register. Absent means "report
+   * what the Safe holds, register nothing".
+   */
+  name?: string;
 }
 
 export interface InstallHandleReport {
@@ -556,43 +655,52 @@ export interface InstallHandleReport {
  * are already filed, and a refused registration is a note, exactly as a records
  * module that did not install is.
  *
- * With no `--handle` it only reads what the Safe holds, and says nothing when
- * it holds nothing.
+ * With no name it only reads what the Safe holds, and says nothing when it
+ * holds nothing. With a name it registers only when the Safe holds no handle:
+ * a Safe already holding that name reports it, and one holding another says so
+ * in a note and sends nothing.
  */
 export async function registerOnInstall(
   opts: InstallHandleOptions,
   deps: RegistryDeps = { ...defaultRegistrySeam, ...defaultRegistryWriteSeam },
 ): Promise<InstallHandleReport> {
+  const name = opts.name;
+
+  if (name !== undefined) {
+    const violation = handleRuleViolation(name);
+    if (violation !== null) {
+      return { handle: null, handleNote: `the name '${name}' was not registered: ${violation}` };
+    }
+  }
+
   let registry: Address;
   try {
     registry = authorRegistryAddress(opts.config);
   } catch (err) {
-    return opts.handle === undefined
+    return name === undefined
       ? { handle: null }
-      : { handle: null, handleNote: `the handle was not registered: ${describeError(err)}` };
+      : { handle: null, handleNote: `the name '${name}' was not registered: ${describeError(err)}` };
   }
 
   let deployed: boolean;
   try {
     deployed = await deps.readHasCode({ address: registry, rpcUrl: opts.rpcUrl });
   } catch (err) {
-    return opts.handle === undefined
-      ? { handle: null, handleNote: `could not read the registry ${registry} (${describeError(err)})` }
-      : {
-          handle: null,
-          handleNote: `the handle was not registered: could not read the registry ${registry} (${describeError(err)})`,
-        };
+    const why = `could not read the registry ${registry} (${describeError(err)})`;
+    return name === undefined
+      ? { handle: null, handleNote: why }
+      : { handle: null, handleNote: `the name '${name}' was not registered: ${why}` };
   }
 
   if (!deployed) {
-    if (opts.handle === undefined) return { handle: null };
+    if (name === undefined) return { handle: null };
     return {
       handle: null,
-      handleNote: `the handle '${opts.handle}' was not registered: the registry ${registry} is not deployed yet`,
+      handleNote: `the name '${name}' was not registered: the registry ${registry} is not deployed yet`,
     };
   }
 
-  if (opts.handle === undefined) {
+  if (name === undefined) {
     try {
       return { handle: await deps.nameOf({ registry, safe: opts.safe, rpcUrl: opts.rpcUrl }) };
     } catch (err) {
@@ -600,19 +708,45 @@ export async function registerOnInstall(
     }
   }
 
+  let held: string | null;
+  try {
+    held = await deps.nameOf({ registry, safe: opts.safe, rpcUrl: opts.rpcUrl });
+  } catch (err) {
+    return {
+      handle: null,
+      handleNote: `the name '${name}' was not registered: could not read the registry ${registry} (${describeError(err)})`,
+    };
+  }
+
+  if (held !== null) {
+    return held === name
+      ? { handle: held }
+      : {
+          handle: held,
+          handleNote: `the name '${name}' was not registered: the Safe already holds '${held}'; nothing was sent`,
+        };
+  }
+
   if (opts.records === null) {
     return {
       handle: null,
-      handleNote: `the handle '${opts.handle}' was not registered: the Safe has no records module — run \`s2s author init\` first`,
+      handleNote: `the name '${name}' was not registered: the Safe has no records module — run \`s2s author init\` first`,
     };
   }
 
   try {
-    const result = await registerHandle(
+    const status = await deps.check({ registry, handle: name, rpcUrl: opts.rpcUrl });
+    if (!status.available) {
+      return {
+        handle: null,
+        handleNote: `the name '${name}' was not registered: ${handleReasonSentence(name, status.reason)}; nothing was sent`,
+      };
+    }
+    const result = await sendRegister(
       {
         registry,
         safe: opts.safe,
-        handle: opts.handle,
+        handle: name,
         records: opts.records,
         config: opts.config,
         privateKey: opts.privateKey,
@@ -631,7 +765,7 @@ export async function registerOnInstall(
   } catch (err) {
     return {
       handle: null,
-      handleNote: `the handle '${opts.handle}' was not registered: ${describeError(err)}`,
+      handleNote: `the name '${name}' was not registered: ${describeError(err)}`,
     };
   }
 }

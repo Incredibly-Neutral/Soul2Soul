@@ -15,8 +15,7 @@
 //                     be both sender and target of those userOps
 //   4. the guard      the Safe's own setGuard(guard) — `onlySelf` too
 //   5. records        the author records factory's createRecordsModule(safe),
-//                     the Safe's enableModule(records), then
-//                     setRecord('pen_name') through the Safe (see
+//                     then the Safe's enableModule(records) (see
 //                     `author-records.ts`). Its own step, its own report: a
 //                     records failure never changes the state the four steps
 //                     above reached.
@@ -1119,8 +1118,6 @@ export interface InstallAuthorContractsOptions {
   rpcUrl: string;
   privateKey: `0x${string}`;
   out: CliOut;
-  /** The pet name to write into the records module as `pen_name`. */
-  penName?: string;
 }
 
 /**
@@ -1335,10 +1332,7 @@ export async function installAuthorContracts(
     let recordsPlan: RecordsPlan = { records: null };
     if (sole !== null) {
       try {
-        recordsPlan = await planRecords(
-          { safe, rpcUrl, soleOwner: sole, penName: opts.penName },
-          recordsDeps,
-        );
+        recordsPlan = await planRecords({ safe, rpcUrl, soleOwner: sole }, recordsDeps);
       } catch (err) {
         recordsPlan = {
           records: null,
@@ -1376,7 +1370,6 @@ export async function installAuthorContracts(
             factory: recordsPlan.factory,
             module: recordsPlan.records,
             rpcUrl,
-            penName: opts.penName,
             create: recordsPlan.create === true,
           },
           recordsDeps,
@@ -1438,7 +1431,7 @@ export async function installAuthorContracts(
     // A multisig (or a Safe this key does not solely own) cannot take a self-call
     // from one signer: create what is permissionless (done above), then hand the
     // owners every call to propose — the enables, the guard if it is still to
-    // do, and the records calls (create, enable, pen_name), in that order.
+    // do, and the records calls (create, enable), in that order.
     if (!sole) {
       const calls: SafeCall[] = toEnable.map((module) => enableModuleSafeTx(safe, module));
       if (needsGuard) calls.push(guardSafeTx(safe, guard));

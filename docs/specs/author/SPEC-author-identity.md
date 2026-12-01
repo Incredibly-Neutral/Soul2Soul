@@ -36,9 +36,10 @@ exactly one address. On chain the handle is the bare name, `alice`; the CLI prin
 `alice.s2s`, and that suffix is a display convention only. There is no ENS name, no DNS record and
 no onchain suffix: the mapping is the storage of the `S2SRegistry` contract on Base.
 
-The pen name is not the identity. It is free text in the Safe's records module, set by the install
-and read by `s2s author bio` ([SPEC-author-cli](SPEC-author-cli.md#the-author-profile-records-s2s-author-bio)).
-A handle is unique and resolved by contract; a pen name is a string a page may show.
+A handle is the identity and the name the CLI files the author under. The Safe's records module
+holds the bio only, read and written by `s2s author bio`
+([SPEC-author-cli](SPEC-author-cli.md#the-author-profile-records-s2s-author-bio)). The name is
+resolved by contract; the bio is a string a page may show.
 
 `S2SRegistry` is an `ERC1967Proxy` in front of an `S2SRegistry` implementation. The proxy is the
 registry address and the CLI and readers use it; the implementation behind it holds the code.
@@ -126,7 +127,7 @@ printing the addresses. The address it prints is the proxy, not the implementati
 handle byte rules before the first deploy, so one bad seed sends nothing; once the registry exists
 the list is reserved, signed by the deployer when it is governance and printed as a call
 otherwise, and a reverted reserve receipt fails the run. The registry address the CLI reads is not
-part of this deployment record; see [SPEC-author-cli](SPEC-author-cli.md#the-author-handle-s2s-author-handle).
+part of this deployment record; see [SPEC-author-cli](SPEC-author-cli.md#the-author-rename-s2s-author-rename).
 
 ### Non-goals
 
