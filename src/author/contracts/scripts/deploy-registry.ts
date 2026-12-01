@@ -82,7 +82,7 @@ const artifactsRoot = resolve(__dirname, '../artifacts');
 const require = createRequire(import.meta.url);
 
 const REGISTRY_ABI = parseAbi([
-  'function initialize(address authorGate, address protocolSafe)',
+  'function initialize(address authorGate, address protocolSafe, address governance)',
   'function reserve(string[] handles)',
   'function authorGate() view returns (address)',
   'function protocolSafe() view returns (address)',
@@ -363,11 +363,13 @@ async function main() {
   );
   console.log(`   ✅ S2SRegistry implementation at ${implementation}\n`);
 
-  console.log('3/3 Deploying the ERC1967Proxy with initialize(authorGate, protocolSafe)...');
+  console.log(
+    '3/3 Deploying the ERC1967Proxy with initialize(authorGate, protocolSafe, governance)...',
+  );
   const initData = encodeFunctionData({
     abi: REGISTRY_ABI,
     functionName: 'initialize',
-    args: [gate as `0x${string}`, protocolSafe],
+    args: [gate as `0x${string}`, protocolSafe, governance],
   });
   const registry = await deployArtifact(
     client,

@@ -104,9 +104,10 @@ function that changes a registered entry's `safe`, `version` or `recordsLocation
 release on another Safe's behalf. `assignReserved` leaves the reservation set: a released assigned
 name returns to the reserved pool, not to public registration.
 
-Upgrade rights belong to `protocolSafe`, which starts as governance. `setProtocolSafe(address)` is
-`onlyProtocolSafe`; it moves upgrade rights and nothing else, so a new protocol Safe can take over
-without redeploying the registry. `transferGovernance` does not move upgrade rights.
+Upgrade rights belong to `protocolSafe`. `setProtocolSafe(address)` is `onlyProtocolSafe`; it
+moves upgrade rights and nothing else, so a new protocol Safe can take over without redeploying the
+registry. It refuses the registry's own address, which would leave no reachable upgrader.
+`transferGovernance` does not move upgrade rights.
 
 `check(handle)` returns `(available, reason)` and is caller-independent: it does not consider
 whether the caller already holds a handle, and `register` still reverts `AlreadyRegistered` in
@@ -156,8 +157,8 @@ proxy runtime code. Re-verify all four after any Safe or module release.
 
 `pnpm deploy:registry` deploys
 `S2SAuthorGate(singletons, proxyCodehashes, authorFactories, moduleProxyCodehash)`, then the
-`S2SRegistry` implementation, then an `ERC1967Proxy` with `initialize(gate, protocolSafe)` as the
-construction call. It waits for each receipt, reads `authorGate()`, `protocolSafe()` and
+`S2SRegistry` implementation, then an `ERC1967Proxy` with `initialize(gate, protocolSafe, governance)`
+as the construction call. It waits for each receipt, reads `authorGate()`, `protocolSafe()` and
 `governance()` back from the proxy, and prints both addresses. The proxy is the registry: that is
 the address the CLI and readers use. The implementation address is not.
 

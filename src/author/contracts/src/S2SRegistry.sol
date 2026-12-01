@@ -133,6 +133,7 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
     error ZeroAddress();
     error NotAContract();
     error NotProtocolSafe();
+    error NotSelf();
 
     modifier onlyGovernance() {
         if (msg.sender != governance) revert NotGovernance();
@@ -154,16 +155,29 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
      * @param authorGate_ The author gate. Must have code: it is called on every
      *        registration and assignment.
      * @param protocolSafe_ The protocol Safe. Must have code and be non-zero;
-     *        it is the only upgrader and starts as governance, because every
-     *        governance function is `msg.sender == governance`.
+     *        it is the only upgrader.
+     * @param governance_ The governance address. Must have code and be non-zero;
+     *        it must be able to send a transaction (a Safe or a governance
+     *        executor), because every governance function is
+     *        `msg.sender == governance`. It may be the protocol Safe.
      */
-    function initialize(address authorGate_, address protocolSafe_) external initializer {
-        if (authorGate_ == address(0) || protocolSafe_ == address(0)) revert ZeroAddress();
-        if (authorGate_.code.length == 0 || protocolSafe_.code.length == 0) revert NotAContract();
+    function initialize(
+        address authorGate_,
+        address protocolSafe_,
+        address governance_
+    ) external initializer {
+        if (
+            authorGate_ == address(0) || protocolSafe_ == address(0) || governance_ == address(0)
+        ) revert ZeroAddress();
+        if (
+            authorGate_.code.length == 0 ||
+            protocolSafe_.code.length == 0 ||
+            governance_.code.length == 0
+        ) revert NotAContract();
         __UUPSUpgradeable_init();
         authorGate = authorGate_;
         protocolSafe = protocolSafe_;
-        governance = protocolSafe_;
+        governance = governance_;
     }
 
     /// @dev Only the protocol Safe upgrades. It is read at the moment of the
@@ -303,9 +317,12 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
     }
 
     /// @notice Move upgrade rights to a new protocol Safe. Nothing else moves:
-    ///         governance keeps whatever address it has. Non-zero and with code.
+    ///         governance keeps whatever address it has. Non-zero, with code,
+    ///         and not this proxy: a registry that is its own upgrader could
+    ///         never be upgraded again.
     function setProtocolSafe(address newProtocolSafe) external onlyProtocolSafe {
         if (newProtocolSafe == address(0)) revert ZeroAddress();
+        if (newProtocolSafe == address(this)) revert NotSelf();
         if (newProtocolSafe.code.length == 0) revert NotAContract();
         protocolSafe = newProtocolSafe;
         emit ProtocolSafeSet(newProtocolSafe);

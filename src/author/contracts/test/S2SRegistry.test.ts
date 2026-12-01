@@ -81,12 +81,12 @@ function codehashOf(code: Hex | undefined, label: string): Hex {
 }
 
 /** Deploy the implementation and its proxy, initialized in the proxy's constructor call. */
-async function deployRegistry(authorGate: string, protocolSafe: string) {
+async function deployRegistry(authorGate: string, protocolSafe: string, governance = protocolSafe) {
   const implementation = await viem.deployContract('S2SRegistry');
   const initData = encodeFunctionData({
     abi: implementation.abi as never,
     functionName: 'initialize',
-    args: [authorGate, protocolSafe],
+    args: [authorGate, protocolSafe, governance],
   });
   const proxy = await viem.deployContract('RegistryProxy', [implementation.address, initData]);
   const registry = await viem.getContractAt('S2SRegistry', proxy.address);
@@ -125,7 +125,7 @@ async function deployWorld() {
     implementation: registryImplementation,
     proxy: registryProxy,
     registry,
-  } = await deployRegistry(gate.address, governance.address);
+  } = await deployRegistry(gate.address, governance.address, governance.address);
 
   return {
     singleton,
@@ -808,13 +808,17 @@ describe('S2SRegistry', () => {
     const initializeData = encodeFunctionData({
       abi: w.registry.abi as never,
       functionName: 'initialize',
-      args: [w.gate.address, w.governance.address],
+      args: [w.gate.address, w.governance.address, w.governance.address],
     });
 
     // The implementation's constructor called `_disableInitializers`.
     await assertErrorName(
       w.registry.abi as any[],
-      w.registryImplementation.write.initialize([w.gate.address, w.governance.address]),
+      w.registryImplementation.write.initialize([
+        w.gate.address,
+        w.governance.address,
+        w.governance.address,
+      ]),
       'Initializable: contract is already initialized',
     );
 
@@ -826,19 +830,32 @@ describe('S2SRegistry', () => {
     );
   });
 
-  it('initialize refuses a zero or code-less gate and protocol Safe', async () => {
-    const cases: Array<[string, string, string]> = [
-      [zeroAddress, w.governance.address, 'ZeroAddress'],
-      [w.gate.address, zeroAddress, 'ZeroAddress'],
-      [w.alice.account.address, w.governance.address, 'NotAContract'],
-      [w.gate.address, w.alice.account.address, 'NotAContract'],
+  it('initialize records a governance distinct from the protocol Safe', async () => {
+    const otherGovernance = await viem.deployContract('MockGovernance');
+    const { registry } = await deployRegistry(
+      w.gate.address,
+      w.governance.address,
+      otherGovernance.address,
+    );
+    same(await registry.read.protocolSafe(), w.governance.address);
+    same(await registry.read.governance(), otherGovernance.address);
+  });
+
+  it('initialize refuses a zero or code-less gate, protocol Safe and governance', async () => {
+    const cases: Array<[string, string, string, string]> = [
+      [zeroAddress, w.governance.address, w.governance.address, 'ZeroAddress'],
+      [w.gate.address, zeroAddress, w.governance.address, 'ZeroAddress'],
+      [w.gate.address, w.governance.address, zeroAddress, 'ZeroAddress'],
+      [w.alice.account.address, w.governance.address, w.governance.address, 'NotAContract'],
+      [w.gate.address, w.alice.account.address, w.governance.address, 'NotAContract'],
+      [w.gate.address, w.governance.address, w.alice.account.address, 'NotAContract'],
     ];
-    for (const [gate, protocolSafe, error] of cases) {
+    for (const [gate, protocolSafe, governance, error] of cases) {
       const implementation = await viem.deployContract('S2SRegistry');
       const initData = encodeFunctionData({
         abi: implementation.abi as never,
         functionName: 'initialize',
-        args: [gate, protocolSafe],
+        args: [gate, protocolSafe, governance],
       });
       await assertError(
         w.registry.abi as any[],
@@ -905,6 +922,11 @@ describe('S2SRegistry', () => {
       w.registry.abi as any[],
       asGovernor(w, 'setProtocolSafe', [w.alice.account.address]),
       'NotAContract',
+    );
+    await assertError(
+      w.registry.abi as any[],
+      asGovernor(w, 'setProtocolSafe', [w.registryProxy.address]),
+      'NotSelf',
     );
 
     await asGovernor(w, 'setProtocolSafe', [nextProtocolSafe.address]);

@@ -68,6 +68,11 @@ export type Abi_S2SRegistry = [
   },
   {
     "inputs": [],
+    "name": "NotSelf",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "Reserved",
     "type": "error"
   },
@@ -524,6 +529,11 @@ export type Abi_S2SRegistry = [
       {
         "internalType": "address",
         "name": "protocolSafe_",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "governance_",
         "type": "address"
       }
     ],
@@ -839,6 +849,11 @@ export const Abi_S2SRegistry: Abi_S2SRegistry = [
   },
   {
     "inputs": [],
+    "name": "NotSelf",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "Reserved",
     "type": "error"
   },
@@ -1295,6 +1310,11 @@ export const Abi_S2SRegistry: Abi_S2SRegistry = [
       {
         "internalType": "address",
         "name": "protocolSafe_",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "governance_",
         "type": "address"
       }
     ],
