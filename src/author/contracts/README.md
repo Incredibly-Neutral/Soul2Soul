@@ -62,9 +62,9 @@ the factory, and the records implementation, sets it, and prints the four addres
 
 ## Handles: `S2SRegistry`
 
-The pen name is free text; the handle is the unique name. `.s2s` is display only: no ENS, no DNS,
-no suffix onchain. `S2SRegistry` is upgradeable only by the protocol Safe. It has no owner and no
-pause, and holds one live entry per handle:
+The handle is the unique name. `.s2s` is display only: no ENS, no DNS, no suffix onchain. The
+author's records module holds the bio; the name is not written to it. `S2SRegistry` is upgradeable
+only by the protocol Safe. It has no owner and no pause, and holds one live entry per handle:
 
 | field             | meaning                                                                               |
 | ----------------- | ------------------------------------------------------------------------------------- |

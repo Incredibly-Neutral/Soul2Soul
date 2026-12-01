@@ -34,6 +34,7 @@ interface RegistryCall {
 }
 
 const state = vi.hoisted(() => ({
+  activeAuthor: { name: 'zomi' } as { name: string } | null,
   install: undefined as
     | (() => {
         factory: string;
@@ -66,7 +67,13 @@ vi.mock('../src/core/author-safe', () => ({
 
 vi.mock('../src/core/authors', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/core/authors')>();
-  return { ...actual, rememberAuthorSafe: () => undefined, rememberAuthorContracts: () => undefined };
+  return {
+    ...actual,
+    activeAuthorRecord: () => state.activeAuthor,
+    readAuthors: () => ({ active: state.activeAuthor?.name ?? null, authors: {} }),
+    rememberAuthorSafe: () => undefined,
+    rememberAuthorContracts: () => undefined,
+  };
 });
 
 vi.mock('../src/core/author-contracts', () => ({
@@ -154,19 +161,22 @@ function installResult(
 }
 
 function reset(): void {
+  state.activeAuthor = { name: 'zomi' };
   state.install = undefined;
   state.registryCalls.length = 0;
   state.registryAnswer = undefined;
 }
 
 describe('author init registers the author name', () => {
-  it('passes the active name and the installed records module to the registry step', async () => {
+  it('passes the active stored name and the installed records module to the registry step', async () => {
     reset();
     state.install = () => installResult();
     state.registryAnswer = () => ({ handle: 'zomi' });
     const sink = recorder();
 
-    await authorInit.run(context(sink), { flags: {}, positionals: [] });
+    // The key can come from the env or a project file, where config.author is
+    // absent; the store's active author still supplies the name.
+    await authorInit.run(context(sink, null), { flags: {}, positionals: [] });
 
     expect(state.registryCalls).toHaveLength(1);
     expect(state.registryCalls[0]).toEqual({
@@ -183,6 +193,7 @@ describe('author init registers the author name', () => {
 
   it('leaves a refused registration as a note', async () => {
     reset();
+    state.activeAuthor = { name: 'taken' };
     state.install = () => installResult();
     state.registryAnswer = () => ({
       handle: null,
@@ -190,7 +201,7 @@ describe('author init registers the author name', () => {
     });
     const sink = recorder();
 
-    await authorInit.run(context(sink, 'taken'), { flags: {}, positionals: [] });
+    await authorInit.run(context(sink, null), { flags: {}, positionals: [] });
 
     const contracts = sink.data.contracts as Record<string, unknown>;
     expect(contracts.handle).toBeNull();
@@ -217,6 +228,7 @@ describe('author init registers the author name', () => {
 
   it('notes an invalid stored name without failing the init', async () => {
     reset();
+    state.activeAuthor = { name: 'Zomi' };
     state.install = () => installResult();
     state.registryAnswer = () => ({
       handle: null,
@@ -225,7 +237,7 @@ describe('author init registers the author name', () => {
     });
     const sink = recorder();
 
-    await authorInit.run(context(sink, 'Zomi'), { flags: {}, positionals: [] });
+    await authorInit.run(context(sink, null), { flags: {}, positionals: [] });
 
     const contracts = sink.data.contracts as Record<string, unknown>;
     expect(contracts.handle).toBeNull();
@@ -250,16 +262,31 @@ describe('author init registers the author name', () => {
     expect(contracts.handleNote).toContain("the name 'zomi' was not registered");
   });
 
-  it('reports what the Safe holds when there is no active author name', async () => {
+  it('notes that nothing was registered when the store has no active author', async () => {
     reset();
+    state.activeAuthor = null;
     state.install = () => installResult({ state: 'already' });
     state.registryAnswer = () => ({ handle: 'zomi' });
     const sink = recorder();
 
     await authorInit.run(context(sink, null), { flags: {}, positionals: [] });
 
-    expect(state.registryCalls).toHaveLength(1);
-    expect(state.registryCalls[0]?.name).toBeUndefined();
-    expect((sink.data.contracts as Record<string, unknown>).handle).toBe('zomi');
+    expect(state.registryCalls).toHaveLength(0);
+    const contracts = sink.data.contracts as Record<string, unknown>;
+    expect(contracts.handle).toBeNull();
+    expect(contracts.handleNote).toContain('the author store has no active author');
+  });
+
+  it('notes an active author with no name', async () => {
+    reset();
+    state.activeAuthor = { name: '' };
+    state.install = () => installResult({ state: 'already' });
+    const sink = recorder();
+
+    await authorInit.run(context(sink, null), { flags: {}, positionals: [] });
+
+    expect(state.registryCalls).toHaveLength(0);
+    const contracts = sink.data.contracts as Record<string, unknown>;
+    expect(contracts.handleNote).toContain('the active author has no name');
   });
 });
