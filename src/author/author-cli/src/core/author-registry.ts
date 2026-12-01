@@ -13,11 +13,10 @@
 //   register(handle, records)    the owning Safe claims the name
 //   release()                    the owning Safe gives it up; the cooldown starts
 //
-// `register` is gated: `S2SAuthorGate` accepts a records module only when that
-// module answers `safe()` with the registering Safe, so the pointer written at
-// registration is a module this Safe actually has. The CLI resolves that module
-// the way `author bio` and the install do, and `--records` overrides it — the
-// gate still decides, and a refusal is named as such.
+// `register` stores the records pointer as given: the registry does not check
+// that the module belongs to the registering Safe. The CLI resolves that module
+// the way `author bio` and the install do, so a registration names a module the
+// Safe actually carries; `--records` overrides it with the address asked for.
 //
 // A userOp hash is not proof: `genericTx` resolves with the hash of a
 // transaction that may have reverted. Every send here is followed by a re-read
@@ -314,7 +313,7 @@ export interface RegisterHandleOptions {
   config: CliConfig;
   privateKey: string;
   rpcUrl: string;
-  /** Set when `--records` supplied the location: the gate is what decides. */
+  /** Set when `--records` supplied the location: the read-back cannot vouch for it. */
   recordsSource?: 'flag';
 }
 
@@ -424,22 +423,22 @@ export async function sendRegister(
   );
 
   const read = { registry: opts.registry, rpcUrl: opts.rpcUrl };
-  const gateNote =
+  const recordsNote =
     opts.recordsSource === 'flag'
-      ? ` — the registry gate accepts only a records module that answers safe() with this Safe, so it may have refused ${opts.records}`
+      ? ` — ${opts.records} was passed with --records; the registry stores it as given, so the write may have reverted for another reason`
       : '';
 
   const name = await deps.nameOf({ ...read, safe: opts.safe });
   if (name !== opts.handle) {
     throw new CliError(
-      `the register transaction did not register '${opts.handle}' on ${opts.registry} — the Safe ${opts.safe} holds ${name === null ? 'no handle' : `'${name}'`}; it may have reverted${gateNote}`,
+      `the register transaction did not register '${opts.handle}' on ${opts.registry} — the Safe ${opts.safe} holds ${name === null ? 'no handle' : `'${name}'`}; it may have reverted${recordsNote}`,
     );
   }
 
   const holder = await deps.resolve({ ...read, handle: opts.handle });
   if (!sameAddress(holder, opts.safe)) {
     throw new CliError(
-      `the registry resolves '${opts.handle}' to ${holder ?? 'no address'}, not the Safe ${opts.safe} — it may have reverted${gateNote}`,
+      `the registry resolves '${opts.handle}' to ${holder ?? 'no address'}, not the Safe ${opts.safe} — it may have reverted${recordsNote}`,
     );
   }
 

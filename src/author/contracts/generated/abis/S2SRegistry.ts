@@ -53,11 +53,6 @@ export type Abi_S2SRegistry = [
   },
   {
     "inputs": [],
-    "name": "NotAuthor",
-    "type": "error"
-  },
-  {
-    "inputs": [],
     "name": "NotGovernance",
     "type": "error"
   },
@@ -103,19 +98,6 @@ export type Abi_S2SRegistry = [
       }
     ],
     "name": "AdminChanged",
-    "type": "event"
-  },
-  {
-    "anonymous": false,
-    "inputs": [
-      {
-        "indexed": false,
-        "internalType": "address",
-        "name": "gate",
-        "type": "address"
-      }
-    ],
-    "name": "AuthorGateSet",
     "type": "event"
   },
   {
@@ -409,7 +391,7 @@ export type Abi_S2SRegistry = [
       },
       {
         "internalType": "address",
-        "name": "safe",
+        "name": "owner",
         "type": "address"
       },
       {
@@ -421,19 +403,6 @@ export type Abi_S2SRegistry = [
     "name": "assignReserved",
     "outputs": [],
     "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "authorGate",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -523,11 +492,6 @@ export type Abi_S2SRegistry = [
     "inputs": [
       {
         "internalType": "address",
-        "name": "authorGate_",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
         "name": "protocolSafe_",
         "type": "address"
       },
@@ -540,6 +504,25 @@ export type Abi_S2SRegistry = [
     "name": "initialize",
     "outputs": [],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "string",
+        "name": "handle",
+        "type": "string"
+      }
+    ],
+    "name": "isAvailable",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -642,19 +625,6 @@ export type Abi_S2SRegistry = [
       }
     ],
     "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "gate",
-        "type": "address"
-      }
-    ],
-    "name": "setAuthorGate",
-    "outputs": [],
-    "stateMutability": "nonpayable",
     "type": "function"
   },
   {
@@ -834,11 +804,6 @@ export const Abi_S2SRegistry: Abi_S2SRegistry = [
   },
   {
     "inputs": [],
-    "name": "NotAuthor",
-    "type": "error"
-  },
-  {
-    "inputs": [],
     "name": "NotGovernance",
     "type": "error"
   },
@@ -884,19 +849,6 @@ export const Abi_S2SRegistry: Abi_S2SRegistry = [
       }
     ],
     "name": "AdminChanged",
-    "type": "event"
-  },
-  {
-    "anonymous": false,
-    "inputs": [
-      {
-        "indexed": false,
-        "internalType": "address",
-        "name": "gate",
-        "type": "address"
-      }
-    ],
-    "name": "AuthorGateSet",
     "type": "event"
   },
   {
@@ -1190,7 +1142,7 @@ export const Abi_S2SRegistry: Abi_S2SRegistry = [
       },
       {
         "internalType": "address",
-        "name": "safe",
+        "name": "owner",
         "type": "address"
       },
       {
@@ -1202,19 +1154,6 @@ export const Abi_S2SRegistry: Abi_S2SRegistry = [
     "name": "assignReserved",
     "outputs": [],
     "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "authorGate",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -1304,11 +1243,6 @@ export const Abi_S2SRegistry: Abi_S2SRegistry = [
     "inputs": [
       {
         "internalType": "address",
-        "name": "authorGate_",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
         "name": "protocolSafe_",
         "type": "address"
       },
@@ -1321,6 +1255,25 @@ export const Abi_S2SRegistry: Abi_S2SRegistry = [
     "name": "initialize",
     "outputs": [],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "string",
+        "name": "handle",
+        "type": "string"
+      }
+    ],
+    "name": "isAvailable",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -1423,19 +1376,6 @@ export const Abi_S2SRegistry: Abi_S2SRegistry = [
       }
     ],
     "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "gate",
-        "type": "address"
-      }
-    ],
-    "name": "setAuthorGate",
-    "outputs": [],
-    "stateMutability": "nonpayable",
     "type": "function"
   },
   {

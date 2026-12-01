@@ -3,18 +3,17 @@ pragma solidity ^0.8.19;
 
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
-import {IAuthorGate} from "./S2SAuthorGate.sol";
 
 /**
  * @title S2SRegistry
- * @notice Author handles on Base. A handle is the unique name; the pen name the
- *         CLI writes is free text and `.s2s` is display only. Nothing here is
- *         ENS or DNS: the mapping is this contract's storage.
+ * @notice Names on Base. A handle is the unique name; the pen name the CLI
+ *         writes is free text and `.s2s` is display only. Nothing here is ENS
+ *         or DNS: the mapping is this contract's storage.
  *
- *         The registered owner of a handle is a Safe (`msg.sender`), and a Safe
- *         is accepted only when `S2SAuthorGate` says it is an author holding the
- *         records module named at registration. The gate's allowlists are
- *         constructor arguments of the gate, not of this contract.
+ *         There is no authorship check. Anyone may register a free name, and
+ *         the caller is its owner. Governance can reserve names and assign a
+ *         reserved name to an address, and the protocol Safe is the only
+ *         upgrader.
  *
  *         The registry is deployed behind an `ERC1967Proxy` and upgraded only
  *         by the protocol Safe. The implementation's constructor disables
@@ -37,11 +36,11 @@ import {IAuthorGate} from "./S2SAuthorGate.sol";
  *         `corn` and `c0rn` all fold to `com` — a hyphen cannot stop the `rn`
  *         pair from collapsing.
  *
- *         Governance can reserve names and assign a reserved name to a Safe. It
- *         has no path to change a registered entry's owner, version or records
- *         location, and no way to release on someone else's behalf: there is
- *         deliberately no such function. The only writer of an entry after
- *         `register` is the owning Safe (`setRecordsLocation`, `release`).
+ *         Governance can reserve names and assign a reserved name to an
+ *         address. It has no path to change a registered entry's owner, version
+ *         or records location, and no way to release on someone else's behalf:
+ *         there is deliberately no such function. The only writer of an entry
+ *         after `register` is the owner (`setRecordsLocation`, `release`).
  *
  *         State transitions (see the functions): `register` writes an entry;
  *         `release` deletes it and starts the cooldown for every spelling; a
@@ -51,7 +50,7 @@ import {IAuthorGate} from "./S2SAuthorGate.sol";
  */
 contract S2SRegistry is Initializable, UUPSUpgradeable {
 
-    /// @notice How a Safe's records module proves it belongs to that Safe.
+    /// @notice One registered name: its owner, spelling, version and pointer.
     struct Entry {
         address safe;
         string handle;
@@ -71,13 +70,10 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
     uint8 public constant REASON_REGISTERED = 7;
 
     /// @notice Release cooldown. The name is unavailable to everyone, including
-    ///         the Safe that released it, for 90 days.
+    ///         the address that released it, for 90 days.
     uint64 public constant COOLDOWN = 90 days;
 
-    /// @notice The gate asked about `msg.sender` at registration time.
-    address public authorGate;
-
-    /// @notice The only address allowed to reserve, assign and move the gate.
+    /// @notice The only address allowed to reserve and assign names.
     address public governance;
 
     /// @notice The only address allowed to upgrade this implementation.
@@ -86,7 +82,7 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
     /// @dev Keyed `keccak256(bytes(handle))`. Deleted on release.
     mapping(bytes32 => Entry) private entries;
 
-    /// @dev The handle a Safe currently holds, or zero.
+    /// @dev The handle an address currently holds, or zero.
     mapping(address => bytes32) private handleOf;
 
     /// @dev Skeleton hash → the handle hash that claimed it. Cleared on release,
@@ -116,7 +112,6 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
     /// @dev `handle` is carried so an indexer can recover the reserved spelling,
     ///      not just the skeleton it folds to.
     event ReservedSet(bytes32 indexed skeletonHash, bool reserved, string handle);
-    event AuthorGateSet(address gate);
     event GovernanceTransferred(address governance);
     event ProtocolSafeSet(address protocolSafe);
 
@@ -128,7 +123,6 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
     error CoolingDown(uint64 until);
     error AlreadyRegistered();
     error NoHandle();
-    error NotAuthor();
     error NotGovernance();
     error ZeroAddress();
     error NotAContract();
@@ -152,8 +146,6 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
 
     /**
      * @notice Configure the proxy once.
-     * @param authorGate_ The author gate. Must have code: it is called on every
-     *        registration and assignment.
      * @param protocolSafe_ The protocol Safe. Must have code and be non-zero;
      *        it is the only upgrader.
      * @param governance_ The governance address. Must have code and be non-zero;
@@ -161,21 +153,12 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
      *        executor), because every governance function is
      *        `msg.sender == governance`. It may be the protocol Safe.
      */
-    function initialize(
-        address authorGate_,
-        address protocolSafe_,
-        address governance_
-    ) external initializer {
-        if (
-            authorGate_ == address(0) || protocolSafe_ == address(0) || governance_ == address(0)
-        ) revert ZeroAddress();
-        if (
-            authorGate_.code.length == 0 ||
-            protocolSafe_.code.length == 0 ||
-            governance_.code.length == 0
-        ) revert NotAContract();
+    function initialize(address protocolSafe_, address governance_) external initializer {
+        if (protocolSafe_ == address(0) || governance_ == address(0)) revert ZeroAddress();
+        if (protocolSafe_.code.length == 0 || governance_.code.length == 0) {
+            revert NotAContract();
+        }
         __UUPSUpgradeable_init();
-        authorGate = authorGate_;
         protocolSafe = protocolSafe_;
         governance = governance_;
     }
@@ -185,18 +168,15 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
     ///      the only one that can move the implementation.
     function _authorizeUpgrade(address) internal view override onlyProtocolSafe {}
 
-    // ── The owning Safe writes ─────────────────────────────────────
+    // ── The owner writes ───────────────────────────────────────────
 
     /**
      * @notice Claim `handle` for `msg.sender`, pointing at `recordsLocation`.
-     * @dev Order is fixed: one handle per Safe, then the gate, then the name
-     *      rules. `recordsLocation` must be the Safe's own enabled records
-     *      module — the gate checks that it answers `safe()` with `msg.sender` —
-     *      so a registration cannot point at another author's module.
+     * @dev One handle per caller, then the name rules. There is no authorship
+     *      check: the caller is the owner.
      */
     function register(string calldata handle, address recordsLocation) external {
         if (handleOf[msg.sender] != bytes32(0)) revert AlreadyRegistered();
-        if (!IAuthorGate(authorGate).isAuthor(msg.sender, recordsLocation)) revert NotAuthor();
 
         bytes32 skeletonHash = _requireName(handle);
         bytes32 handleHash = keccak256(bytes(handle));
@@ -211,9 +191,9 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
     /**
      * @notice Give up `msg.sender`'s handle. The entry is deleted, the skeleton
      *         is freed, and the cooldown starts: for 90 days the name is
-     *         unavailable to everyone, including the releasing Safe. The version
-     *         stays in `lastVersion`, so the next registration of any spelling
-     *         continues the sequence instead of reusing one.
+     *         unavailable to everyone, including the releasing address. The
+     *         version stays in `lastVersion`, so the next registration of any
+     *         spelling continues the sequence instead of reusing one.
      */
     function release() external {
         bytes32 handleHash = handleOf[msg.sender];
@@ -228,14 +208,11 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
         emit Released(handleHash, msg.sender, skeletonHash);
     }
 
-    /// @notice Move the owning Safe's records pointer, e.g. after the Safe
-    ///         installs a new records module. `location` must pass the gate
-    ///         exactly as at registration, so the entry never points at a
-    ///         contract the gate would refuse.
+    /// @notice Move the owner's records pointer, e.g. after installing a new
+    ///         records module. The caller must hold a handle.
     function setRecordsLocation(address location) external {
         bytes32 handleHash = handleOf[msg.sender];
         if (handleHash == bytes32(0)) revert NoHandle();
-        if (!IAuthorGate(authorGate).isAuthor(msg.sender, location)) revert NotAuthor();
         entries[handleHash].recordsLocation = location;
         emit RecordsLocationSet(handleHash, location);
     }
@@ -245,12 +222,12 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
     // Read this before adding a governance function: governance has no path to
     // change a registered entry's `safe`, `version` or `recordsLocation`, and no
     // way to release another address's handle. `assignReserved` writes only a
-    // free handle, with the Safe's own module passed and gate-checked, so it can
-    // give away an unclaimed reserved name but can never move one that exists.
+    // free handle, so it can give away an unclaimed reserved name but can never
+    // move one that exists.
 
     /// @notice Reserve the skeletons of `handles` so public registration refuses
     ///         them. Each handle must pass the same structure check `register`
-    ///         applies; a spelling no author could register is refused rather
+    ///         applies; a spelling no owner could register is refused rather
     ///         than reserved as an unmatchable skeleton.
     function reserve(string[] calldata handles) external onlyGovernance {
         for (uint256 i = 0; i < handles.length; i++) {
@@ -262,7 +239,7 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
 
     /// @notice Return `handles`' skeletons to public registration. Validated for
     ///         the same reason `reserve` is: an invalid spelling names no
-    ///         skeleton an author could hold.
+    ///         skeleton anyone could hold.
     function unreserve(string[] calldata handles) external onlyGovernance {
         for (uint256 i = 0; i < handles.length; i++) {
             bytes32 skeletonHash = _requireName(handles[i]);
@@ -272,7 +249,7 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
     }
 
     /**
-     * @notice Assign a reserved `handle` to `safe`, at `recordsLocation`.
+     * @notice Assign a reserved `handle` to `owner`, at `recordsLocation`.
      * @dev The `recordsLocation` argument exists because the pointer must be
      *      written at registration and governance cannot read it later. The
      *      reserved flag is left set: a released name returns to the pool, not
@@ -284,7 +261,7 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
      */
     function assignReserved(
         string calldata handle,
-        address safe,
+        address owner,
         address recordsLocation
     ) external onlyGovernance {
         bytes32 skeletonHash = _requireName(handle);
@@ -295,19 +272,9 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
         if (skeletonOwner[skeletonHash] != bytes32(0)) revert SkeletonTaken();
         uint64 until = coolingUntil[skeletonHash];
         if (until > block.timestamp) revert CoolingDown(until);
-        if (handleOf[safe] != bytes32(0)) revert AlreadyRegistered();
-        if (!IAuthorGate(authorGate).isAuthor(safe, recordsLocation)) revert NotAuthor();
+        if (handleOf[owner] != bytes32(0)) revert AlreadyRegistered();
 
-        _writeEntry(handleHash, skeletonHash, handle, safe, recordsLocation);
-    }
-
-    /// @notice Point the registry at a new author gate. Non-zero and with code:
-    ///         this is the contract every registration trusts.
-    function setAuthorGate(address gate) external onlyGovernance {
-        if (gate == address(0)) revert ZeroAddress();
-        if (gate.code.length == 0) revert NotAContract();
-        authorGate = gate;
-        emit AuthorGateSet(gate);
+        _writeEntry(handleHash, skeletonHash, handle, owner, recordsLocation);
     }
 
     function transferGovernance(address newGovernance) external onlyGovernance {
@@ -330,7 +297,7 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
 
     // ── Reads ──────────────────────────────────────────────────────
 
-    /// @notice The Safe holding `handle`, or zero. A released name resolves to
+    /// @notice The owner of `handle`, or zero. A released name resolves to
     ///         zero even though its version is retained.
     function resolve(string calldata handle) external view returns (address) {
         return entries[keccak256(bytes(handle))].safe;
@@ -366,15 +333,18 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
      *      structure rules returns that reason even when it is also reserved.
      */
     function check(string calldata handle) external view returns (bool available, uint8 reason) {
-        (uint8 nameReason, , bytes32 skeletonHash) = _nameReason(handle);
-        if (nameReason != REASON_FREE) return (false, nameReason);
+        return _check(handle);
+    }
 
-        bytes32 handleHash = keccak256(bytes(handle));
-        if (reserved[skeletonHash]) return (false, REASON_RESERVED);
-        if (entries[handleHash].safe != address(0)) return (false, REASON_REGISTERED);
-        if (skeletonOwner[skeletonHash] != bytes32(0)) return (false, REASON_SKELETON_TAKEN);
-        if (coolingUntil[skeletonHash] > block.timestamp) return (false, REASON_COOLING);
-        return (true, REASON_FREE);
+    /**
+     * @notice The boolean form of `check(handle)`: true exactly when it returns
+     *         `available == true` (reason `REASON_FREE`). Carries no reason; use
+     *         `check` when the caller needs to know why a name is unavailable.
+     * @dev Shares `_check` with `check`, so the two cannot disagree.
+     */
+    function isAvailable(string calldata handle) external view returns (bool) {
+        (bool available, ) = _check(handle);
+        return available;
     }
 
     /// @notice The skeleton of `handle`: lowercased, `-` removed, then `0→o`,
@@ -389,6 +359,19 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
     }
 
     // ── Internal ───────────────────────────────────────────────────
+
+    /// @dev The one availability path shared by `check` and `isAvailable`.
+    function _check(string calldata handle) private view returns (bool available, uint8 reason) {
+        (uint8 nameReason, , bytes32 skeletonHash) = _nameReason(handle);
+        if (nameReason != REASON_FREE) return (false, nameReason);
+
+        bytes32 handleHash = keccak256(bytes(handle));
+        if (reserved[skeletonHash]) return (false, REASON_RESERVED);
+        if (entries[handleHash].safe != address(0)) return (false, REASON_REGISTERED);
+        if (skeletonOwner[skeletonHash] != bytes32(0)) return (false, REASON_SKELETON_TAKEN);
+        if (coolingUntil[skeletonHash] > block.timestamp) return (false, REASON_COOLING);
+        return (true, REASON_FREE);
+    }
 
     /// @dev The one write path shared by `register` and `assignReserved`.
     function _writeEntry(
@@ -442,7 +425,7 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
 
     /// @dev Structure check for the three governance writers: `register`'s
     ///      reason codes raise the same errors here, so a name governance can
-    ///      reserve or assign is exactly a name an author could register.
+    ///      reserve or assign is exactly a name anyone could register.
     function _requireName(string calldata handle) private pure returns (bytes32 skeletonHash) {
         (uint8 reason, uint256 index, bytes32 validSkeleton) = _nameReason(handle);
         if (reason == REASON_INVALID_LENGTH) revert InvalidLength();
