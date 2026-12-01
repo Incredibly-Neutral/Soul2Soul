@@ -8,8 +8,8 @@
 //     nothing;
 //   * a register asks `check` first and sends nothing when the name is taken;
 //   * the records pointer is the module `resolveRecords` returned AND the Safe
-//     has enabled; `--records` overrides it only with code, and the gate note
-//     rides on a refusal;
+//     has enabled; `--records` overrides it only with code, and a reverted
+//     --records write says the registry stored the pointer as given;
 //   * a release reads what the Safe holds first, sends `release()` only then,
 //     and reads the empty name back;
 //   * a registry address with no code is "not deployed yet", never an RPC
@@ -484,14 +484,14 @@ describe('s2s author handle <name> (register)', () => {
     expect(String(sink.results[0]?.records).toLowerCase()).toBe(OTHER_RECORDS.toLowerCase());
   });
 
-  it('refuses --records without code and names the gate', async () => {
+  it('refuses --records without code and names the has-code check', async () => {
     const { deps, sent } = fakeDeps({ code: [REGISTRY, RECORDS] });
     const sink = capture();
     const bare = '0x00000000000000000000000000000000000000ee' as Address;
 
     await expect(
       runAuthorHandle(sink.out, parseArgs(['alice', '--records', bare], BOOLEANS), deps),
-    ).rejects.toThrow(/has no code.*gate accepts only the records module/);
+    ).rejects.toThrow(/has no code.*records module this Safe has enabled/);
     expect(sent).toHaveLength(0);
   });
 
@@ -550,13 +550,13 @@ describe('s2s author handle <name> (register)', () => {
     );
   });
 
-  it('names the gate in a reverted --records read-back', async () => {
+  it('does not blame the registry for a reverted --records read-back', async () => {
     const { deps } = fakeDeps({ revertWrites: true });
     const sink = capture();
 
     await expect(
       runAuthorHandle(sink.out, parseArgs(['alice', '--records', OTHER_RECORDS], BOOLEANS), deps),
-    ).rejects.toThrow(/gate accepts only a records module.*refused/);
+    ).rejects.toThrow(/stores it as given.*another reason/);
   });
 });
 
