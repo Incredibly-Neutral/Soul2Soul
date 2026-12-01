@@ -81,7 +81,7 @@ s2s author init      [--json]                                                   
 s2s author migrate   [--json]                                                                     # move an installed Safe onto the modules the current factory predicts
 s2s author bio       [<text>] [--clear] [--json]                                                  # read the bio; write it, or clear it with --clear
 s2s works            [--json]                                                                     # the active author Safe's curated list of published works
-s2s works append     <note> [--publication <ens>] [--path <path>] [--json]                        # render a note and record it (no offer, no draft)
+s2s works append     <note> [--publication <ens>] [--path <path>] [--allow-plaintext] [--json]   # render a note and record it (no offer, no draft)
 s2s works remove     <genesis> [--publication <address>] [--json]                                 # drop a work, or one publication pair, from the list
 s2s author rename    <new> [--check] [--registry <addr>] [--records <addr>] [--json]            # rename the author and its .s2s handle; the store entry moves
 s2s author upload    <note> [--publication <ens>] [--allow-plaintext] [--json]                    # ipfs + pins + drafts append (no offer)
@@ -154,7 +154,7 @@ silent no-op:
 |---|---|---|
 | `--publication <ens>` | Target publication ENS (`name.soul2soul.eth`). Defaults to the first `--s2s` publication tag in the note's frontmatter. | upload, offer, preview, publish, revoke |
 | `--cid <cid>` | Explicit content CID. Defaults to the `cid` the last `upload` wrote to the note's frontmatter; a usage error if neither is present. | offer |
-| `--allow-plaintext` | Accept a plaintext write the encryption downgrade guard refuses: the note says `encrypted: false` while the previous revision of the same identity (`genesis`, else `content_id`) was encrypted, could not be read to check, or cannot even be located because the frontmatter records no `cid`. It skips only that guard — offer's "note says `encrypted: true`, anchored item is plaintext" refusal and its refusal of a stored body that is not JSON ciphertext still apply. | upload, offer, preview, publish |
+| `--allow-plaintext` | Accept a plaintext write the encryption downgrade guard refuses: the note says `encrypted: false` while the previous revision of the same identity (`genesis`, else `content_id`) was encrypted, could not be read to check, or cannot even be located because the frontmatter records no `cid`. It skips only that guard — offer's "note says `encrypted: true`, anchored item is plaintext" refusal and its refusal of a stored body that is not JSON ciphertext still apply. | upload, offer, preview, publish, works append |
 | `--repo <owner/repo>` | Dev repository of the publication — required. | publication new |
 | `--branch <b>` | Default render branch; empty string when omitted. | publication new |
 | `--author <addr>,...` | Initial author whitelist; defaults to the **author Safe** (`s2s author info`) — never the EOA. Repeatable (or comma-separated). | publication new |
@@ -756,10 +756,12 @@ it resolves the records module on every run, and a module the Safe does not carr
 same `s2s author init` guidance.
 
 **`s2s works append <note>`** runs the same render as `s2s author preview` — `authorWrite` with
-`render: true`, `publish: false`, `offer: false` — and records the result: the rendered
+`render: true`, `publish: false`, `offer: false`, plus `--allow-plaintext` when given — and records
+the result: the rendered
 `objectId` normalised as the genesis, the resolved publication module, and the render path. `--path`
 records a different path, and `--path ''` records none; a path that does not start with `/` or is
-over 256 bytes is a usage error. The write is `setRecord('works', <whole value>)`, so two devices
+over 256 bytes is a usage error, raised before the render so nothing is uploaded and no frontmatter
+is rewritten. The write is `setRecord('works', <whole value>)`, so two devices
 appending at once do not merge: the last write wins and the read-back is what the command reports.
 The result names the entry that was read back, and the count is the read-back list's length.
 
@@ -1121,7 +1123,7 @@ is one constant (`IPFS_GATEWAY_BASE`) — serving them from the configured `ipfs
   records: string;                 // the records module address
   works: { genesis: string; publication: string; path?: string }[] }
 
-// s2s works append <note> [--path <path>] [--json]
+// s2s works append <note> [--path <path>] [--allow-plaintext] [--json]
 { action: 'works.append';
   genesis: string;                 // 0x and 64 hex digits
   publication: string;             // the publication module address

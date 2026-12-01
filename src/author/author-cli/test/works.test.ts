@@ -12,8 +12,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { getAddress, type Address } from 'viem';
+import { decodeFunctionData, getAddress, type Address, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
+import { S2SRecordsModuleV0_1 } from '@s2s/publication-contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -240,7 +241,12 @@ describe('s2s works append', () => {
     await runWorksAppend(ctx(sink.out), args, deps);
 
     expect(writes).toHaveLength(1);
-    expect(writes[0]?.opts).toEqual({ render: true, publish: false, offer: false });
+    expect(writes[0]?.opts).toEqual({
+      render: true,
+      publish: false,
+      offer: false,
+      allowPlaintext: false,
+    });
     expect(sent).toHaveLength(1);
     expect(sent[0]?.method).toBe('setRecord');
     expect(JSON.parse(state.records[WORKS_KEY] ?? '')).toEqual({
@@ -281,6 +287,27 @@ describe('s2s works append', () => {
     expect(sink.results[0]).toMatchObject({ count: 2 });
   });
 
+  it('passes --allow-plaintext through to the render', async () => {
+    const { deps, writes } = fakeDeps();
+    const sink = capture();
+    const args = parseArgs([NOTE, '--publication', 'test.soul2soul.eth', '--allow-plaintext']);
+
+    await runWorksAppend(ctx(sink.out), args, deps);
+
+    expect(writes[0]?.opts).toMatchObject({ render: true, publish: false, allowPlaintext: true });
+  });
+
+  it('records --path instead of the render path', async () => {
+    const { deps, state } = fakeDeps();
+    const sink = capture();
+    const args = parseArgs([NOTE, '--publication', 'test.soul2soul.eth', '--path', '/x/']);
+
+    await runWorksAppend(ctx(sink.out), args, deps);
+
+    expect(parseWorks(state.records[WORKS_KEY] ?? null).works[0]?.path).toBe('/x/');
+    expect(sink.results[0]).toMatchObject({ path: '/x/', entry: { path: '/x/' } });
+  });
+
   it('does not duplicate a work appended twice', async () => {
     const { deps, sent, state } = fakeDeps();
     const sink = capture();
@@ -305,12 +332,13 @@ describe('s2s works append', () => {
     expect(sink.results[0]).not.toHaveProperty('path');
   });
 
-  it('refuses a path that is not root-absolute', async () => {
-    const { deps, sent } = fakeDeps();
+  it('refuses a path that is not root-absolute before the render', async () => {
+    const { deps, sent, writes } = fakeDeps();
     const sink = capture();
     const args = parseArgs([NOTE, '--publication', 'test.soul2soul.eth', '--path', 'a-note/']);
 
     await expect(runWorksAppend(ctx(sink.out), args, deps)).rejects.toBeInstanceOf(UsageError);
+    expect(writes).toHaveLength(0);
     expect(sent).toHaveLength(0);
   });
 
@@ -350,7 +378,21 @@ describe('s2s works append', () => {
 
     expect(sent).toHaveLength(0);
     expect(sink.results[0]).toMatchObject({ state: 'pending-safe', count: 1 });
-    expect(sink.results[0]?.safeTxs).toHaveLength(1);
+
+    const safeTxs = sink.results[0]?.safeTxs as { to: Address; data: Hex }[] | undefined;
+    expect(safeTxs).toHaveLength(1);
+    const call = safeTxs?.[0];
+    if (!call) throw new Error('expected the proposed Safe call');
+    expect(call.to).toBe(RECORDS);
+    const decoded = decodeFunctionData({ abi: S2SRecordsModuleV0_1, data: call.data });
+    expect(decoded.functionName).toBe('setRecord');
+    expect(decoded.args).toEqual([
+      WORKS_KEY,
+      serialiseWorks({
+        v: 1,
+        works: [{ genesis: GENESIS, publication: PUBLICATION, path: '/a-note/' }],
+      }),
+    ]);
   });
 
   it('fails when the read-back does not list the new work', async () => {
@@ -417,9 +459,7 @@ describe('s2s works remove', () => {
     const { deps, sent } = fakeDeps({ records: { [WORKS_KEY]: 'not json' } });
     const sink = capture();
 
-    await expect(
-      runWorksRemove(sink.out, parseArgs([GENESIS]), deps),
-    ).rejects.toThrow(/not JSON/);
+    await expect(runWorksRemove(sink.out, parseArgs([GENESIS]), deps)).rejects.toThrow(/not JSON/);
     expect(sent).toHaveLength(0);
   });
 

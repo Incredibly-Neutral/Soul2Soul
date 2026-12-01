@@ -18,7 +18,7 @@
 import { getAddress, isAddress, type Address, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
-import { flagString } from '../lib/args';
+import { flagBool, flagString } from '../lib/args';
 import type { ParsedArgs } from '../lib/args';
 import type { CommandSpec, StoreCommandSpec } from '../lib/command';
 import { CliError, UsageError } from '../lib/errors';
@@ -226,10 +226,17 @@ export async function runWorksAppend(
   const notePath = requireNotePath(args);
   const publication = await resolvePublication(ctx, args, notePath);
 
+  // A bad `--path` must fail before the render: the render uploads the note and
+  // rewrites its frontmatter, so validating afterwards would leave both behind.
+  const pathFlag = flagString(args.flags, 'path');
+  const pathOverride =
+    pathFlag === undefined ? undefined : pathFlag === '' ? undefined : normalisePath(pathFlag);
+
   const write = await deps.write(ctx, notePath, publication, {
     render: true,
     publish: false,
     offer: false,
+    allowPlaintext: flagBool(args.flags, 'allow-plaintext'),
   });
   if (!write.module) {
     throw new CliError(
@@ -238,12 +245,9 @@ export async function runWorksAppend(
   }
 
   const genesis = normaliseGenesis(write.objectId);
-  const pathFlag = flagString(args.flags, 'path');
   const path =
     pathFlag !== undefined
-      ? pathFlag === ''
-        ? undefined
-        : normalisePath(pathFlag)
+      ? pathOverride
       : write.render
         ? normalisePath(write.render.path)
         : undefined;
