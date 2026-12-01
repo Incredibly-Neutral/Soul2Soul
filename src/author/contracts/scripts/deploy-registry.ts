@@ -1,24 +1,13 @@
 /**
- * Deploy `S2SAuthorGate` and `S2SRegistry` on Base. The registry is an
- * `ERC1967Proxy` over an `S2SRegistry` implementation; the proxy is the address
- * the CLI and readers use.
- *
- * The gate's four constructor values have no setter, so this script refuses to
- * run with an empty list or hash and refuses any chain that is not Base. The
- * values must be verified against the deployments on the chain this registry is
- * for — a wrong proxy code hash rejects every real Safe, a wrong singleton
- * accepts a proxy pointed at a fake implementation, and a wrong module proxy
- * hash rejects every real records module.
+ * Deploy `S2SRegistry` on Base. The registry is an `ERC1967Proxy` over an
+ * `S2SRegistry` implementation; the proxy is the address the CLI and readers
+ * use. It is a name registry, upgradeable only by the protocol Safe.
  *
  * Usage:
  *   cd src/author/contracts && pnpm deploy:registry
  *
  * Requires in .env:
  *   PROTOCOL_PRIVATE_KEY    deployer key, pays gas
- *   SAFE_SINGLETONS         comma-separated Safe singleton addresses
- *   SAFE_PROXY_CODEHASHES   comma-separated keccak256 of Safe's proxy runtime code
- *   AUTHOR_FACTORIES        comma-separated factories allowed to have made the module
- *   MODULE_PROXY_CODEHASH   keccak256 of the module proxy's runtime code
  *   PROTOCOL_SAFE_ADDRESS   the only upgrader of the proxy; must have code
  *
  * Optional:
@@ -28,33 +17,7 @@
  *                           cannot call `reserve` unless it is the governance
  *                           address, so the script prints the exact `to`/`data`
  *                           to execute from governance.
- *
- * ── How to obtain the allowlists ────────────────────────────────────────────
- *
- * `SAFE_SINGLETONS`: the Safe singleton implementation(s) used on Base. Read
- * `masterCopy()` from a Safe proxy you trust on Base (the protocol Safe, for
- * example), or take the singleton for chain 8453 from Safe's own deployments.
- * If the deployment uses more than one Safe version, list every singleton those
- * proxies point at.
- *
- * `SAFE_PROXY_CODEHASHES`: `keccak256` of the runtime code of a Safe proxy on
- * Base, i.e. `keccak256(eth_getCode(<a known Safe proxy>))`. Do not hash the
- * creation code, and do not copy a hash from another chain: Safe deploys
- * different proxy bytecode per chain and per release.
- *
- * `AUTHOR_FACTORIES`: the `AuthorFactory` address(es) whose records modules this
- * gate accepts, plus any other factory the deployment uses for the records
- * kind. A module naming a factory outside this list is refused even when its
- * code and kind are correct.
- *
- * `MODULE_PROXY_CODEHASH`: `keccak256(eth_getCode(<records module>))` for a
- * module `AuthorFactory` created. The factory deploys OpenZeppelin's
- * `ERC1967Proxy`, so every records module it deploys shares that proxy runtime
- * code, and that is the value the gate compares. Do not use a creation-code
- * hash or `S2SModuleProxy`: those are different values.
- *
- * Re-verify all four after every Safe or module release. They are immutable in
- * the gate; a change needs a new gate and `setAuthorGate` on the registry.
+ *   VITE_DRPC_API_KEY       falls back to https://mainnet.base.org
  */
 
 import {
@@ -82,9 +45,8 @@ const artifactsRoot = resolve(__dirname, '../artifacts');
 const require = createRequire(import.meta.url);
 
 const REGISTRY_ABI = parseAbi([
-  'function initialize(address authorGate, address protocolSafe, address governance)',
+  'function initialize(address protocolSafe, address governance)',
   'function reserve(string[] handles)',
-  'function authorGate() view returns (address)',
   'function protocolSafe() view returns (address)',
   'function governance() view returns (address)',
 ]);
@@ -214,55 +176,19 @@ async function main() {
     process.exit(1);
   }
 
-  const singletonInputs = listFromEnv('SAFE_SINGLETONS');
-  if (singletonInputs.length === 0) {
-    console.error(
-      '❌ SAFE_SINGLETONS is empty. The gate has no admin: list the Safe singletons now.',
-    );
+  const protocolSafeInput = process.env.PROTOCOL_SAFE_ADDRESS;
+  if (!protocolSafeInput || !isAddress(protocolSafeInput)) {
+    console.error('❌ PROTOCOL_SAFE_ADDRESS not set or not an address (there is no default)');
     process.exit(1);
   }
-  const codehashInputs = listFromEnv('SAFE_PROXY_CODEHASHES');
-  if (codehashInputs.length === 0) {
-    console.error(
-      '❌ SAFE_PROXY_CODEHASHES is empty. The gate has no admin: list the proxy code hashes now.',
-    );
-    process.exit(1);
-  }
+  const protocolSafe = getAddress(protocolSafeInput);
 
-  const invalidSingleton = singletonInputs.find((value) => !isAddress(value));
-  if (invalidSingleton) {
-    console.error(`❌ SAFE_SINGLETONS contains a non-address: ${invalidSingleton}`);
+  const governanceInput = process.env.GOVERNANCE_ADDRESS;
+  if (governanceInput && !isAddress(governanceInput)) {
+    console.error(`❌ GOVERNANCE_ADDRESS is not an address: ${governanceInput}`);
     process.exit(1);
   }
-  const singletons = singletonInputs.map((value) => getAddress(value)) as `0x${string}`[];
-
-  const invalidCodehash = codehashInputs.find((value) => !/^0x[0-9a-fA-F]{64}$/.test(value));
-  if (invalidCodehash) {
-    console.error(`❌ SAFE_PROXY_CODEHASHES contains a non-bytes32 value: ${invalidCodehash}`);
-    process.exit(1);
-  }
-  const codehashes = codehashInputs.map((value) => value.toLowerCase()) as `0x${string}`[];
-
-  const factoryInputs = listFromEnv('AUTHOR_FACTORIES');
-  if (factoryInputs.length === 0) {
-    console.error(
-      '❌ AUTHOR_FACTORIES is empty. The gate has no admin: list the allowed factories now.',
-    );
-    process.exit(1);
-  }
-  const invalidFactory = factoryInputs.find((value) => !isAddress(value));
-  if (invalidFactory) {
-    console.error(`❌ AUTHOR_FACTORIES contains a non-address: ${invalidFactory}`);
-    process.exit(1);
-  }
-  const authorFactories = factoryInputs.map((value) => getAddress(value)) as `0x${string}`[];
-
-  const moduleProxyInput = process.env.MODULE_PROXY_CODEHASH;
-  if (!moduleProxyInput || !/^0x[0-9a-fA-F]{64}$/.test(moduleProxyInput)) {
-    console.error('❌ MODULE_PROXY_CODEHASH not set or not a bytes32 (there is no default)');
-    process.exit(1);
-  }
-  const moduleProxyCodehash = moduleProxyInput.toLowerCase() as `0x${string}`;
+  const governance = governanceInput ? getAddress(governanceInput) : protocolSafe;
 
   const seeds = listFromEnv('RESERVED_HANDLES');
   const badSeed = seeds
@@ -272,20 +198,6 @@ async function main() {
     console.error(`❌ RESERVED_HANDLES entry "${badSeed[0]}" ${badSeed[1]}. Nothing was deployed.`);
     process.exit(1);
   }
-
-  const governanceInput = process.env.GOVERNANCE_ADDRESS;
-  if (governanceInput && !isAddress(governanceInput)) {
-    console.error(`❌ GOVERNANCE_ADDRESS is not an address: ${governanceInput}`);
-    process.exit(1);
-  }
-
-  const protocolSafeInput = process.env.PROTOCOL_SAFE_ADDRESS;
-  if (!protocolSafeInput || !isAddress(protocolSafeInput)) {
-    console.error('❌ PROTOCOL_SAFE_ADDRESS not set or not an address (there is no default)');
-    process.exit(1);
-  }
-  const protocolSafe = getAddress(protocolSafeInput);
-  const governance = governanceInput ? getAddress(governanceInput) : protocolSafe;
 
   const rpcUrl = process.env.VITE_DRPC_API_KEY
     ? `https://lb.drpc.live/base/${process.env.VITE_DRPC_API_KEY}`
@@ -316,43 +228,12 @@ async function main() {
     process.exit(1);
   }
 
-  for (const singleton of singletons) {
-    const code = await publicClient.getCode({ address: singleton });
-    if (!code || code === '0x') {
-      console.error(`❌ SAFE_SINGLETONS entry ${singleton} has no code on Base`);
-      process.exit(1);
-    }
-  }
-
-  for (const factory of authorFactories) {
-    const code = await publicClient.getCode({ address: factory });
-    if (!code || code === '0x') {
-      console.error(`❌ AUTHOR_FACTORIES entry ${factory} has no code on Base`);
-      process.exit(1);
-    }
-  }
-
   console.log(`Deploying from ${account.address}`);
   console.log(`   Network: ${rpcUrl} (chainId ${chainId})`);
   console.log(`   Protocol Safe (upgrader): ${protocolSafe}`);
-  console.log(`   Governance: ${governance}`);
-  console.log(`   Singletons: ${singletons.join(', ')}`);
-  console.log(`   Proxy code hashes: ${codehashes.join(', ')}\n`);
+  console.log(`   Governance: ${governance}\n`);
 
-  console.log(
-    '1/3 Deploying S2SAuthorGate(singletons, proxyCodehashes, authorFactories, moduleProxyCodehash)...',
-  );
-  const gate = await deployArtifact(
-    client,
-    account,
-    'S2SAuthorGate',
-    loadArtifact('S2SAuthorGate'),
-    [singletons, codehashes, authorFactories, moduleProxyCodehash],
-    rpcUrl,
-  );
-  console.log(`   ✅ S2SAuthorGate at ${gate}\n`);
-
-  console.log('2/3 Deploying the S2SRegistry implementation...');
+  console.log('1/2 Deploying the S2SRegistry implementation...');
   const implementation = await deployArtifact(
     client,
     account,
@@ -363,13 +244,11 @@ async function main() {
   );
   console.log(`   ✅ S2SRegistry implementation at ${implementation}\n`);
 
-  console.log(
-    '3/3 Deploying the ERC1967Proxy with initialize(authorGate, protocolSafe, governance)...',
-  );
+  console.log('2/2 Deploying the ERC1967Proxy with initialize(protocolSafe, governance)...');
   const initData = encodeFunctionData({
     abi: REGISTRY_ABI,
     functionName: 'initialize',
-    args: [gate as `0x${string}`, protocolSafe, governance],
+    args: [protocolSafe, governance],
   });
   const registry = await deployArtifact(
     client,
@@ -381,11 +260,6 @@ async function main() {
   );
   console.log(`   ✅ S2SRegistry proxy at ${registry}\n`);
 
-  const recordedGate = await publicClient.readContract({
-    address: registry as `0x${string}`,
-    abi: REGISTRY_ABI,
-    functionName: 'authorGate',
-  });
   const recordedProtocolSafe = await publicClient.readContract({
     address: registry as `0x${string}`,
     abi: REGISTRY_ABI,
@@ -396,10 +270,6 @@ async function main() {
     abi: REGISTRY_ABI,
     functionName: 'governance',
   });
-  if (getAddress(recordedGate) !== getAddress(gate)) {
-    console.error(`❌ Registry ${registry} answers authorGate ${recordedGate}, not ${gate}`);
-    process.exit(1);
-  }
   if (getAddress(recordedProtocolSafe) !== protocolSafe) {
     console.error(
       `❌ Registry ${registry} answers protocolSafe ${recordedProtocolSafe}, not ${protocolSafe}`,
@@ -440,16 +310,11 @@ async function main() {
   }
 
   console.log('Deployed on Base:\n');
-  console.log(`  S2SAuthorGate               ${gate}`);
   console.log(`  S2SRegistry implementation  ${implementation}`);
   console.log(`  S2SRegistry proxy           ${registry}\n`);
   console.log('The proxy is the registry. The CLI and readers use the proxy address.');
   console.log('The implementation address is not the registry and must not be configured.');
   console.log(`The proxy is upgradeable only by the protocol Safe ${protocolSafe}.`);
-  console.log('Nothing else is installed. The gate values are immutable: re-verify them');
-  console.log('after any Safe or module release and deploy a new gate plus setAuthorGate');
-  console.log('if the Safe proxy, a singleton, an author factory or the module proxy code');
-  console.log('changes.');
 }
 
 main().catch((err) => {
