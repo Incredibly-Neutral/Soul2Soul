@@ -15,8 +15,8 @@
 // The records pointer is resolved the way the install and `author bio` resolve
 // it (factory → implementation → predicted module → the Safe's enabled list), so
 // a registration names the module the Safe actually carries. `--records`
-// overrides it, but only with an address that has code; the registry gate still
-// decides whether that module belongs to this Safe, and a refusal says so.
+// overrides it, but only with an address that has code; the registry then stores
+// that pointer as given, so the has-code check is the CLI's own.
 //
 // Runs without `buildContext` (no Lit keys, no publication), but it does need
 // the L2 RPC and the store's active author: the entries live on chain.
@@ -130,7 +130,7 @@ function requireRpc(config: CliConfig): string {
 /**
  * The records pointer for a registration: the same resolution the install and
  * `author bio` perform, including the enabled-list proof. `--records` replaces
- * it only with an address that carries code; the gate makes the final call.
+ * it only with an address that carries code; the registry then stores it as given.
  */
 async function recordsForRegister(
   safe: Address,
@@ -142,7 +142,7 @@ async function recordsForRegister(
     const records = asRegistryAddress(override, '--records');
     if (!(await deps.readHasCode({ address: records, rpcUrl }))) {
       throw new CliError(
-        `--records ${records} has no code — the registry gate accepts only the records module the Safe has enabled`,
+        `--records ${records} has no code — pass the records module this Safe has enabled`,
       );
     }
     return { records, source: 'flag' };
@@ -467,7 +467,7 @@ export const authorHandle: StoreCommandSpec = {
     },
     records: {
       type: 'string',
-      summary: 'records module to register (must have code; the gate decides)',
+      summary: 'records module to register (must have code; stored as given)',
       value: '<address>',
     },
     check: { type: 'boolean', summary: 'report availability only; send nothing' },
