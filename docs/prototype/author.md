@@ -28,7 +28,7 @@ What it costs: an author's account is a contract on one chain, and its owners ar
 
 A pen name and a bio sit on the Safe as two strings, in a records module the author factory deploys for it. The pen name is the pet name the author is filed under; the bio is free text of up to 1024 characters. The author sets and clears the bio with `s2s author bio`, which reads both. Neither is a document on IPFS: each is a string the Safe writes itself, and only the Safe's owners can write it.
 
-An author can also claim a handle, one unique name per Safe, held in a registry contract on Base. The registry records the handle against the Safe and against the records module the Safe has enabled, so anyone can look up which Safe holds a name and what a Safe calls itself. The handle is the identity. The pen name and the bio stay free text in the records module, and `.s2s` is only how the command prints the name.
+An author can also claim a handle, one unique name per address, held in a registry contract on Base. Any address may claim a free name. The registry records the name against its owner, so anyone can look up which address holds a name. The handle is the identity. The pen name and the bio stay free text in the records module, and `.s2s` is only how the command prints the name.
 
 ## Writing tools: Neovim and Obsidian
 

@@ -3,8 +3,8 @@
 > **Parent:** [SPEC-author](SPEC-author.md) — the authoring front door. Sibling:
 > [SPEC-author-publishing](SPEC-author-publishing.md), which runtime-depends on this package.
 >
-> **Audited against live code:** 2026-08-03. Handle registry read against `S2SRegistry.sol`,
-> `S2SAuthorGate.sol` and `scripts/deploy-registry.ts` on 2026-12-01.
+> **Audited against live code:** 2026-08-03. Handle registry read against `S2SRegistry.sol`
+> and `scripts/deploy-registry.ts` on 2026-12-01.
 >
 > Component spec for `0xobsidian/` — Obsidian plugin id **`oxo-core`**, the **author identity &
 > account** layer. Read **SPEC-00** first; types from **SPEC-shared**. It is the runtime dependency
@@ -31,8 +31,8 @@ layering smell worth watching.
 
 ## The handle registry
 
-A handle is the author Safe's unique public name. One Safe holds at most one handle, and one
-handle names exactly one Safe. On chain the handle is the bare name, `alice`; the CLI prints it as
+A handle is a unique public name. One address holds at most one handle, and one handle names
+exactly one address. On chain the handle is the bare name, `alice`; the CLI prints it as
 `alice.s2s`, and that suffix is a display convention only. There is no ENS name, no DNS record and
 no onchain suffix: the mapping is the storage of the `S2SRegistry` contract on Base.
 
@@ -46,17 +46,15 @@ registry address and the CLI and readers use it; the implementation behind it ho
 proxy's construction call, and storage is append-only across upgrades: no slot is reordered or
 deleted, and a new address is appended to the address block. There is no owner and no pause.
 
-It keeps one live entry per handle, with the fields `safe`, `handle` (the exact registered
-spelling), `version`, `registeredAt` and `recordsLocation`. The two reads are the mapping in
-both directions: `resolve(handle)` returns the owning Safe or the zero address, and
-`nameOf(safe)` returns the handle or the empty string. `entry(handle)` returns the whole live record.
+It keeps one live entry per handle, with the fields `safe` (the owner), `handle` (the exact
+registered spelling), `version`, `registeredAt` and `recordsLocation`. The two reads are the
+mapping in both directions: `resolve(handle)` returns the owning address or the zero address, and
+`nameOf(owner)` returns the handle or the empty string. `entry(handle)` returns the whole live record.
 
-`recordsLocation` is the records module the Safe named at registration. The gate requires that
-module to be enabled on the Safe and to answer `safe()` with the registering Safe, so the pointer
-names the Safe's own module rather than another author's. The owning Safe may move it later with
-`setRecordsLocation`, e.g. after installing a new records module; that call runs the same gate on
-the new location, and an address the gate refuses reverts `NotAuthor` with the old pointer still
-in place.
+`recordsLocation` is the records module the owner named at registration. It is written as given;
+the registry does not check that it belongs to the owner. The owner may move it later with
+`setRecordsLocation`, which requires only a live handle, e.g. after installing a new records
+module.
 
 ### Handle name rules
 
@@ -80,26 +78,25 @@ disagree with `register`.
 ### Reserved names and governance
 
 Governance can `reserve(handles)` and `unreserve(handles)` the skeletons of a list of names, and
-`assignReserved(handle, safe, recordsLocation)` a reserved name to a free, gate-checked Safe. It
-can also `setAuthorGate` and `transferGovernance`. Governance is its own `initialize` argument and
-the deploy script defaults it to the protocol Safe, so the two start as one address unless the
-operator names another. `transferGovernance` changes governance only and does not move upgrade
+`assignReserved(handle, owner, recordsLocation)` a reserved name to a free address. It can also
+`transferGovernance`. `initialize(protocolSafe, governance)` fixes the protocol Safe and
+governance; the deploy script defaults governance to the protocol Safe, so the two start as one
+address unless the operator names another. `transferGovernance` changes governance only and does not move upgrade
 rights; `setProtocolSafe` is the reverse, moving upgrade rights and nothing else, and refuses the
 proxy's own address with `NotSelf`, which would leave no reachable upgrader. Its governance
 limits are explicit: governance cannot change a live entry's `safe`, `version` or
-`recordsLocation`; only the owning Safe can move `recordsLocation`, through
-`setRecordsLocation`, which runs the same gate on the new location, and no function moves the
-other two. There is also no way to release a handle on another Safe's behalf. `assignReserved` refuses an entry that already
-exists, so it can give away an unclaimed reserved name but never move one that is live. It leaves
-the reservation set, so a released assigned name returns to the reserved pool, not to public
-registration.
+`recordsLocation`; only the owner can move `recordsLocation`, through `setRecordsLocation`, and
+no function moves the other two. There is also no way to release a handle on another address's
+behalf. `assignReserved` refuses an entry that already exists, so it can give away an unclaimed
+reserved name but never move one that is live. It leaves the reservation set, so a released
+assigned name returns to the reserved pool, not to public registration.
 
 ### Release, cooldown and versions
 
-`register(handle, recordsLocation)` is called by the Safe itself and reverts `AlreadyRegistered`
+`register(handle, recordsLocation)` is called by the owner itself and reverts `AlreadyRegistered`
 before it looks at the name; `release()` deletes the entry and frees every spelling of its
 skeleton. A release starts a 90-day cooldown on that skeleton, during which no one may register
-it, including the Safe that released it. Versions are keyed to the skeleton, not to the spelling:
+it, including the address that released it. Versions are keyed to the skeleton, not to the spelling:
 `lastVersion[skeletonHash]` survives the release, so after `alice` is released and the cooldown
 passes, `al-ice` registers at version 2, not 1. `versionOf(handle)` reads the same slot for every
 spelling of the skeleton, and the next registration gets the previous version plus one, so a
@@ -111,58 +108,33 @@ case. The reasons are 0 free, 1 invalid character, 2 invalid length, 3 invalid h
 5 skeleton taken by another spelling, 6 cooling down, 7 this exact handle already registered.
 Structure reasons precede the storage checks.
 
-### The author gate
+### Registration and deployment
 
-Registration reaches the gate from the registry: `register` and `assignReserved` both call
-`IAuthorGate(authorGate).isAuthor(...)`, and only a true answer is written. So a Safe that is not
-an author Safe cannot register a handle. Uniqueness is not the gate's job: the registry owns the
-mapping, the skeleton claim, the cooldown and the version, and the gate only answers whether the
-Safe and the records module are the pair they claim to be.
+There is no authorship check. Any address may claim a free name: `register(handle,
+recordsLocation)` writes the caller as the owner, and `check(handle)` is the only preflight. The
+name rules, skeleton, reservation, cooldown and version are the registry's only refusals. The
+registry is an `ERC1967Proxy`; `initialize(protocolSafe, governance)` runs once through the
+proxy's construction call and fixes the protocol Safe and governance, both of which must have
+code. The protocol Safe is the only upgrader.
 
-`S2SAuthorGate.isAuthor(safe, recordsModule)` answers in this order: the Safe has code; its
-`codehash` is one of the allowed Safe proxy runtime hashes; its `masterCopy()` is an allowed Safe
-singleton; the records module has code; its `codehash` is the allowed module proxy runtime hash;
-its `moduleKind()` is `keccak256("s2s.module.records")`; its `factory()` is in the allowed author
-factory list; that factory's own `recordsModule(safe)` returns this module; the Safe's
-`isModuleEnabled(recordsModule)` is true; and `recordsModule.safe()` returns the Safe. There is no
-try/catch: a module call that reverts fails the registration rather than reading as a no.
-
-The Safe proxy code hash proves the bytecode is Safe's proxy runtime code, not who deployed it; a
-Safe proxy built outside the canonical factory is accepted, because the registry registers author
-Safes, not provenance. Provenance is enforced on the module: a Safe can deploy a stub and enable
-it, and a stub can answer `safe()`, `moduleKind()` and `factory()`, but it cannot carry the module
-proxy's runtime code, and a proxy from an unlisted factory is refused after the code and kind
-match. Copying the proxy code and naming an allowlisted factory is still only a claim, because
-`factory()` is answered by the implementation behind the proxy; the gate closes that by asking the
-named factory for `recordsModule(safe)` and requiring this module. Only `createRecordsModule`
-writes that mapping, so a proxy over an implementation that merely names the factory fails.
-
-The gate's four values are constructor arguments with no setter: the allowed Safe singletons
-(`SAFE_SINGLETONS`), the allowed Safe proxy code hashes (`SAFE_PROXY_CODEHASHES`), the allowed
-author factories (`AUTHOR_FACTORIES`) and the module proxy code hash (`MODULE_PROXY_CODEHASH`).
-Each allowed factory must answer `recordsModule(safe)` with the module being registered.
-`initialize(gate, protocolSafe, governance)` fixes the gate, the protocol Safe and governance, all
-of which must have code. `PROTOCOL_SAFE_ADDRESS` is required and must have code;
-`GOVERNANCE_ADDRESS` is optional and defaults to the protocol Safe, and must have code when set.
-A wrong gate value is permanent in that gate and needs a new gate plus `setAuthorGate` on the
-registry. `pnpm deploy:registry` reads `PROTOCOL_PRIVATE_KEY`, refuses
-a chain that is not Base, requires the four gate envs and `PROTOCOL_SAFE_ADDRESS`, and reads
-`authorGate()`, `protocolSafe()` and `governance()` back from the proxy before printing the
-addresses. The address it prints is the proxy, not the implementation. `RESERVED_HANDLES` is
-an optional comma-separated seed list: every name is checked against the handle byte rules before
-the first deploy, so one bad seed sends nothing; once the registry exists the list is reserved,
-signed by the deployer when it is governance and printed as a call otherwise, and a reverted
-reserve receipt fails the run. The registry address the CLI reads is not part of this deployment
-record; see [SPEC-author-cli](SPEC-author-cli.md#the-author-handle-s2s-author-handle).
+`pnpm deploy:registry` reads `PROTOCOL_PRIVATE_KEY`, refuses a chain that is not Base, requires
+`PROTOCOL_SAFE_ADDRESS`, and accepts `GOVERNANCE_ADDRESS`, which defaults to the protocol Safe and
+must have code when set. It reads `protocolSafe()` and `governance()` back from the proxy before
+printing the addresses. The address it prints is the proxy, not the implementation.
+`RESERVED_HANDLES` is an optional comma-separated seed list: every name is checked against the
+handle byte rules before the first deploy, so one bad seed sends nothing; once the registry exists
+the list is reserved, signed by the deployer when it is governance and printed as a call
+otherwise, and a reverted reserve receipt fails the run. The registry address the CLI reads is not
+part of this deployment record; see [SPEC-author-cli](SPEC-author-cli.md#the-author-handle-s2s-author-handle).
 
 ### Non-goals
 
 A handle is not an NFT and not transferable. There is no token, no transfer function and no market:
-the owning Safe claims the name and only that Safe can release it.
+the owner claims the name and only the owner can release it.
 
 A handle is not recoverable by governance. Governance can reserve a free name and assign it to a
-Safe the gate accepts, but it cannot reassign a live handle. If the Safe's keys are lost, the
-handle stays with the Safe; the registry is not a recovery mechanism.
+free address, but it cannot reassign a live handle. If the owner's keys are lost, the handle stays
+with the address; the registry is not a recovery mechanism.
 
 A handle is not an ENS name or a DNS name. It is not a subdomain, it has no resolver outside this
 contract, and `.s2s` is not stored on chain.

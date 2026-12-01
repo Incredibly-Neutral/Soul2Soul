@@ -32,7 +32,7 @@
 > pet name; the bio is `s2s author bio` ([the profile records](#the-author-profile-records-s2s-author-bio)).
 > See [Installing the author contracts](#installing-the-author-contracts).
 >
-> **The handle registry (2026-11-27):** an author Safe can claim one unique handle in `S2SRegistry`
+> **The handle registry (2026-11-27):** an address can claim one unique handle in `S2SRegistry`
 > on Base, through `s2s author handle`. The handle is the identity; the pen name and the bio stay
 > free text in the records module. `.s2s` is display only: no ENS, no DNS. See
 > [the author handle](#the-author-handle-s2s-author-handle) and
@@ -163,7 +163,7 @@ silent no-op:
 | `--check` | (author handle) Report whether the name is available and why not; sends nothing. Needs a `<handle>` positional, and is a usage error with `--release`. |
 | `--release` | (author handle) Release the handle the Safe holds and start the 90-day cooldown. A Safe holding no handle sends nothing. |
 | `--registry <address>` | (author handle) Registry address to use instead of `contracts.registry`. |
-| `--records <address>` | (author handle) Records module to name at registration. It must have code; the registry gate still decides whether it belongs to this Safe. A usage error with `--release`. |
+| `--records <address>` | (author handle) Records module to name at registration. It must have code; the registry writes it as given. A usage error with `--release`. |
 
 ### Config file (bring-your-own infra)
 
@@ -727,7 +727,7 @@ on the Safe is the statement.
 
 ### The author handle (`s2s author handle`)
 
-A handle is the author Safe's unique public name; the contract and its rules are in
+A handle is a unique public name; the contract and its rules are in
 [SPEC-author-identity](SPEC-author-identity.md#the-handle-registry). The command is dispatched
 before `buildContext`, like the rest of the author store: it needs no Lit keys and no publication,
 but it does need the L2 RPC, the active author's Safe and, for a write, the Safe's key.
@@ -750,7 +750,7 @@ resolves it the way the install and `author bio` do: the configured author facto
 `recordsImplementation()`, then `recordsModuleAddress(safe)`, then the Safe's enabled list as the
 proof the module is installed. A missing factory, implementation, module or enabled entry fails
 with a message naming `s2s author init`. `--records` overrides the resolution, but only with an
-address that carries code; the gate makes the final call, and a refusal is named as the gate's.
+address that carries code; the registry writes it as given.
 
 **Pre-flight, so nothing is sent that a read did not clear.** Registration first reads
 `nameOf(safe)`: a Safe that already holds a handle is refused by name, because `register` reverts
