@@ -79,11 +79,13 @@ would name the owner of the module rather than the ledger the work is written on
 checking the claim would have to guess which module was meant. The module address is the only value
 that resolves to exactly one append log.
 
-**The path is authored.** The render path is a presentation decision — the publication's template
-and `createPath` derive it, and the author may move a page without changing the genesis or the
-publication. Recording it beside the genesis lets a reader link the work without re-rendering the
-publication, and omitting it keeps the record valid when no path was produced. It is a path, never
-a URL: the host that shows it chooses the origin.
+**The path is the preview's.** The render path is a presentation decision — the publication's
+template and `createPath` derive it, and the author may move a page without changing the genesis or
+the publication. Recording it beside the genesis lets a reader link the work without re-rendering
+the publication, so `works append` always runs the render and records the path it returned; a
+render that produces no root-absolute path is refused rather than recorded without one. An entry
+read from an older record without a path is shown without one and left as it is. It is a path,
+never a URL: the host that shows it chooses the origin.
 
 **No agreement list.** AUTHOR-9 also names agreements, and this record does not carry them. They
 are read from the publication's own log (`getDeals` / `getOffers`), which is the ledger that can

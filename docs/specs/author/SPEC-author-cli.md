@@ -81,7 +81,7 @@ s2s author init      [--json]                                                   
 s2s author migrate   [--json]                                                                     # move an installed Safe onto the modules the current factory predicts
 s2s author bio       [<text>] [--clear] [--json]                                                  # read the bio; write it, or clear it with --clear
 s2s works            [--json]                                                                     # the active author Safe's curated list of published works
-s2s works append     <note> [--publication <ens>] [--path <path>] [--allow-plaintext] [--json]   # render a note and record it (no offer, no draft)
+s2s works append     <note> [--publication <ens>] [--allow-plaintext] [--json]                  # render a note and record it (no offer, no draft)
 s2s works remove     <genesis> [--publication <address>] [--json]                                 # drop a work, or one publication pair, from the list
 s2s author rename    <new> [--check] [--registry <addr>] [--records <addr>] [--json]            # rename the author and its .s2s handle; the store entry moves
 s2s author upload    <note> [--publication <ens>] [--allow-plaintext] [--json]                    # ipfs + pins + drafts append (no offer)
@@ -165,7 +165,6 @@ silent no-op:
 | `--key <0x…>` | (author new) Private key to store. Without it the key is read from stdin when stdin is not a TTY (`echo 0x… \| s2s author new zomi`); with neither, a fresh phrase is generated (see below). |
 | `--mnemonic <words>` | (author new) BIP39 phrase to restore from — the key is derived at `m/44'/60'/0'/0/0`. A piped line that is not a single `0x…` word is read as a phrase too. |
 | `--clear` | (author bio) Delete the `bio` record instead of writing it; a `<text>` positional alongside it is a usage error. |
-| `--path <path>` | (works append) Record this root-absolute page path instead of the render path; an empty value records no path. |
 | `--check` | (author rename) Report whether `<new>` is available and why not; sends nothing. Any spelling may be checked. |
 | `--registry <address>` | (author rename) Registry address to use instead of `contracts.registry`. |
 | `--records <address>` | (author rename) Records module to name at registration. It must have code; the registry writes it as given. |
@@ -742,7 +741,7 @@ value {"v":1,"works":[{"genesis":"0x<64 hex>","publication":"0x<module>","path":
 | `v` | `1`. Any other value is refused, not rewritten. |
 | `genesis` | The content id normalised by shared `toBytes32Id`, stored as `0x` and 64 hex digits. |
 | `publication` | The publication **module** address, never the publication Safe. |
-| `path` | Optional root-absolute render path, at most 256 bytes. Absent when the path is not recorded. |
+| `path` | Root-absolute page path the preview returned, at most 256 bytes. Every entry this build writes carries one; an entry read from an older record without a path is shown without one and left as it is. |
 
 Entries are unique by `(genesis, publication)`. An append that repeats a pair replaces its path in
 place and keeps its position; a new pair goes last. The order is the author's; the CLI never sorts.
@@ -755,15 +754,16 @@ check is refused with a message naming what was found; the command never overwri
 it resolves the records module on every run, and a module the Safe does not carry fails with the
 same `s2s author init` guidance.
 
-**`s2s works append <note>`** runs the same render as `s2s author preview` — `authorWrite` with
-`render: true`, `publish: false`, `offer: false`, plus `--allow-plaintext` when given — and records
-the result: the rendered
-`objectId` normalised as the genesis, the resolved publication module, and the render path. `--path`
-records a different path, and `--path ''` records none; a path that does not start with `/` or is
-over 256 bytes is a usage error, raised before the render so nothing is uploaded and no frontmatter
-is rewritten. The write is `setRecord('works', <whole value>)`, so two devices
-appending at once do not merge: the last write wins and the read-back is what the command reports.
-The result names the entry that was read back, and the count is the read-back list's length.
+**`s2s works append <note>`** always runs the same render as `s2s author preview` — `authorWrite`
+with `render: true`, `publish: false`, `offer: false`, plus `--allow-plaintext` when given — and
+records the result: the rendered `objectId` normalised as the genesis, the resolved publication
+module, and the page path the render returned. The path is part of the entry, not an option: there
+is no `--path`. When the render returns no descriptor, no path, or a path that does not start with
+`/`, the command refuses with an `ActionError` naming the render result and writes nothing to the
+records module. A path over 256 bytes is a usage error, raised after the render because the path
+only exists then. The write is `setRecord('works', <whole value>)`, so two devices appending at
+once do not merge: the last write wins and the read-back is what the command reports. The result
+names the entry that was read back, and the count is the read-back list's length.
 
 **`s2s works remove <genesis>`** drops every entry for that genesis. `--publication <address>`
 narrows it to one pair. Removing a pair that is not listed reports `removed: 0` and writes nothing.
@@ -1121,15 +1121,16 @@ is one constant (`IPFS_GATEWAY_BASE`) — serving them from the configured `ipfs
 { action: 'works';
   safe: string;                    // the author Safe the records belong to
   records: string;                 // the records module address
-  works: { genesis: string; publication: string; path?: string }[] }
+  works: { genesis: string; publication: string; path: string }[] }
+                                  // path is '' only for an entry from an older record
 
-// s2s works append <note> [--path <path>] [--allow-plaintext] [--json]
+// s2s works append <note> [--allow-plaintext] [--json]
 { action: 'works.append';
   genesis: string;                 // 0x and 64 hex digits
   publication: string;             // the publication module address
-  path?: string;                   // absent when no path was recorded
+  path: string;                    // the page path the render returned
   count: number;                   // entries in the list after the write
-  entry: { genesis: string; publication: string; path?: string };
+  entry: { genesis: string; publication: string; path: string };
                                   // the read-back entry; the intended one on a multisig
   state?: 'pending-safe';          // nothing was sent; the owners must propose safeTxs
   safeTxs?: { to: string; data: string }[] }

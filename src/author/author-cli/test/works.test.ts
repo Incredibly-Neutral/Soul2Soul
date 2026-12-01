@@ -33,7 +33,7 @@ import type { AuthorsStore } from '../src/core/authors';
 import type { CliConfig } from '../src/core/config';
 import type { CliContext } from '../src/core/context';
 import { parseArgs } from '../src/lib/args';
-import { CliError, UsageError } from '../src/lib/errors';
+import { ActionError, CliError, UsageError } from '../src/lib/errors';
 import type { CliOut } from '../src/lib/out';
 import { normaliseGenesis, normalisePath, parseWorks, serialiseWorks } from '../src/core/works';
 
@@ -270,7 +270,7 @@ describe('s2s works append', () => {
           v: 1,
           works: [
             { genesis: GENESIS, publication: PUBLICATION, path: '/' + 'old'.repeat(20) + '/' },
-            { genesis: `0x${'cd'.repeat(32)}`, publication: OTHER_PUBLICATION },
+            { genesis: `0x${'cd'.repeat(32)}`, publication: OTHER_PUBLICATION, path: '/other/' },
           ],
         }),
       },
@@ -284,6 +284,7 @@ describe('s2s works append', () => {
     expect(stored.works).toHaveLength(2);
     expect(stored.works[0]?.path).toBe('/a-note/');
     expect(stored.works[1]?.genesis).toBe(`0x${'cd'.repeat(32)}`);
+    expect(stored.works[1]?.path).toBe('/other/');
     expect(sink.results[0]).toMatchObject({ count: 2 });
   });
 
@@ -295,17 +296,6 @@ describe('s2s works append', () => {
     await runWorksAppend(ctx(sink.out), args, deps);
 
     expect(writes[0]?.opts).toMatchObject({ render: true, publish: false, allowPlaintext: true });
-  });
-
-  it('records --path instead of the render path', async () => {
-    const { deps, state } = fakeDeps();
-    const sink = capture();
-    const args = parseArgs([NOTE, '--publication', 'test.soul2soul.eth', '--path', '/x/']);
-
-    await runWorksAppend(ctx(sink.out), args, deps);
-
-    expect(parseWorks(state.records[WORKS_KEY] ?? null).works[0]?.path).toBe('/x/');
-    expect(sink.results[0]).toMatchObject({ path: '/x/', entry: { path: '/x/' } });
   });
 
   it('does not duplicate a work appended twice', async () => {
@@ -321,24 +311,29 @@ describe('s2s works append', () => {
     expect(sink.results[1]).toMatchObject({ count: 1, entry: { genesis: GENESIS } });
   });
 
-  it('records no path when --path is empty', async () => {
-    const { deps, state } = fakeDeps();
+  it('refuses before any write when the render yields no path', async () => {
+    const { deps, sent, writes, state } = fakeDeps({
+      write: writeResult({ render: undefined }),
+    });
     const sink = capture();
-    const args = parseArgs([NOTE, '--publication', 'test.soul2soul.eth', '--path', '']);
+    const args = parseArgs([NOTE, '--publication', 'test.soul2soul.eth']);
 
-    await runWorksAppend(ctx(sink.out), args, deps);
-
-    expect(parseWorks(state.records[WORKS_KEY] ?? null).works[0]?.path).toBeUndefined();
-    expect(sink.results[0]).not.toHaveProperty('path');
+    await expect(runWorksAppend(ctx(sink.out), args, deps)).rejects.toBeInstanceOf(ActionError);
+    expect(writes).toHaveLength(1);
+    expect(sent).toHaveLength(0);
+    expect(state.records[WORKS_KEY]).toBeUndefined();
   });
 
-  it('refuses a path that is not root-absolute before the render', async () => {
-    const { deps, sent, writes } = fakeDeps();
+  it('refuses a render path that is not root-absolute', async () => {
+    const render = writeResult().render;
+    if (render === undefined) throw new Error('expected a render descriptor');
+    const { deps, sent } = fakeDeps({
+      write: writeResult({ render: { ...render, path: 'a-note/' } }),
+    });
     const sink = capture();
-    const args = parseArgs([NOTE, '--publication', 'test.soul2soul.eth', '--path', 'a-note/']);
+    const args = parseArgs([NOTE, '--publication', 'test.soul2soul.eth']);
 
-    await expect(runWorksAppend(ctx(sink.out), args, deps)).rejects.toBeInstanceOf(UsageError);
-    expect(writes).toHaveLength(0);
+    await expect(runWorksAppend(ctx(sink.out), args, deps)).rejects.toThrow(/root-absolute/);
     expect(sent).toHaveLength(0);
   });
 
@@ -418,9 +413,9 @@ describe('s2s works remove', () => {
   const record = {
     v: 1 as const,
     works: [
-      { genesis: GENESIS, publication: PUBLICATION },
-      { genesis: GENESIS, publication: OTHER_PUBLICATION },
-      { genesis: `0x${'cd'.repeat(32)}`, publication: PUBLICATION },
+      { genesis: GENESIS, publication: PUBLICATION, path: '/one/' },
+      { genesis: GENESIS, publication: OTHER_PUBLICATION, path: '/two/' },
+      { genesis: `0x${'cd'.repeat(32)}`, publication: PUBLICATION, path: '/three/' },
     ],
   };
 
@@ -490,6 +485,16 @@ describe('the works record', () => {
     expect(parseWorks(null)).toEqual({ v: 1, works: [] });
   });
 
+  it('reads an older entry without a path and writes it back unchanged', () => {
+    const older = JSON.stringify({
+      v: 1,
+      works: [{ genesis: GENESIS, publication: PUBLICATION }],
+    });
+    const parsed = parseWorks(older);
+    expect(parsed.works[0]?.path).toBe('');
+    expect(serialiseWorks(parsed)).toBe(older);
+  });
+
   it('normalises a genesis to 0x and 64 lowercase hex digits', () => {
     expect(normaliseGenesis(`0x${'AB'.repeat(32)}`)).toBe(GENESIS);
   });
@@ -508,8 +513,8 @@ describe('the works record', () => {
         JSON.stringify({
           v: 1,
           works: [
-            { genesis: GENESIS, publication: PUBLICATION },
-            { genesis: GENESIS, publication: PUBLICATION },
+            { genesis: GENESIS, publication: PUBLICATION, path: '/one/' },
+            { genesis: GENESIS, publication: PUBLICATION, path: '/two/' },
           ],
         }),
       ),
@@ -532,12 +537,12 @@ describe('the works record', () => {
 });
 
 describe('registration', () => {
-  it('exposes the three actions and the path flag', () => {
+  it('exposes the three actions without a path flag', () => {
     // The registry stays the single declaration of names; this just reads it.
     expect(worksRead.name).toBe('works');
     expect(worksAppend.name).toBe('append');
     expect(worksAppend.params).toBe('<note>');
-    expect(worksAppend.flags.path?.type).toBe('string');
+    expect(worksAppend.flags).not.toHaveProperty('path');
     expect(worksRemove.name).toBe('remove');
     expect(worksRemove.params).toBe('<genesis>');
   });

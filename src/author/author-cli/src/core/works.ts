@@ -6,9 +6,12 @@
 //
 // `genesis` is the content identity normalised by shared `toBytes32Id`; the
 // publication is the publication module's address, never the publication Safe.
-// `path` is optional: a work whose page path is not known (or is not wanted) is
-// still a work. Entries are unique by (genesis, publication) and keep their
-// order; an append replaces a pair's path in place and a new pair goes last.
+// `path` is the page path the preview returned, so every entry this build writes
+// carries one. An entry read from an older record without a path keeps the empty
+// string and is serialised back without a `path` field, so reading or rewriting
+// the list never repairs it in place. Entries are unique by (genesis,
+// publication) and keep their order; an append replaces a pair's path in place
+// and a new pair goes last.
 //
 // Everything here is pure except the cap: the command does the reads and writes,
 // this module decides what the bytes are allowed to be.
@@ -28,8 +31,12 @@ export interface WorkEntry {
   genesis: string;
   /** The publication module that carries the work, not the publication Safe. */
   publication: Address;
-  /** Root-absolute render path, absent when the path is not recorded. */
-  path?: string;
+  /**
+   * Root-absolute page path the preview returned. The empty string is an entry
+   * read from a record written before the path was required; it is not a value
+   * this build writes.
+   */
+  path: string;
 }
 
 export interface WorksRecord {
@@ -84,6 +91,7 @@ function entryFrom(value: unknown, index: number): WorkEntry {
   const entry: WorkEntry = {
     genesis: row.genesis.toLowerCase(),
     publication: getAddress(row.publication),
+    path: '',
   };
   if (row.path !== undefined) {
     if (typeof row.path !== 'string') {
@@ -161,7 +169,17 @@ export function parseWorks(raw: string | null): WorksRecord {
  * written when it throws.
  */
 export function serialiseWorks(record: WorksRecord): string {
-  const text = JSON.stringify(record);
+  // An entry from an older record carries no path; write it back without one
+  // instead of turning the absence into a value it never had.
+  const wire = {
+    v: 1 as const,
+    works: record.works.map((entry) => ({
+      genesis: entry.genesis,
+      publication: entry.publication,
+      ...(entry.path === '' ? {} : { path: entry.path }),
+    })),
+  };
+  const text = JSON.stringify(wire);
   const bytes = Buffer.byteLength(text, 'utf8');
   if (bytes > WORKS_MAX_BYTES) {
     throw new UsageError(

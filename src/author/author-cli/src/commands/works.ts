@@ -2,13 +2,13 @@
 // s2s works — the author's curated list of published works.
 //
 //   s2s works [--json]                         read the record
-//   s2s works append <note> [--path <path>]    render a note and record it
+//   s2s works append <note>                    render a note and record it
 //   s2s works remove <genesis> [--publication <address>]
 //
 // The list is one JSON record on the author Safe's records module under `works`.
-// `append` renders through `authorWrite` with the same options as `preview`, so
-// the record names the same genesis, publication module and page path the
-// preview produced; it does not offer, publish or append a draft.
+// `append` renders through `authorWrite` with the same options as `preview` and
+// records the path that render returns; the path is part of the entry, not an
+// option. It does not offer, publish or append a draft.
 //
 // The write is a Safe self-call. A key that solely owns the Safe sends it; on a
 // multisig the call is returned in `safeTxs` and nothing is sent (`pending-safe`).
@@ -21,7 +21,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { flagBool, flagString } from '../lib/args';
 import type { ParsedArgs } from '../lib/args';
 import type { CommandSpec, StoreCommandSpec } from '../lib/command';
-import { CliError, UsageError } from '../lib/errors';
+import { ActionError, CliError, UsageError } from '../lib/errors';
 import type { CliOut } from '../lib/out';
 import { buildRpcEndpoints } from '../adapters/rpc';
 import type { SafeRunnerHandle } from '../adapters/tx-runner';
@@ -189,8 +189,18 @@ async function writeWorks(
   return { state: 'written' };
 }
 
-function pathOf(entry: WorkEntry): string {
-  return entry.path ?? '(none)';
+/** The render's page path, or a refusal that names what the render returned. */
+function requireRenderPath(write: AuthorWriteResult): string {
+  const path = write.render?.path;
+  if (typeof path !== 'string' || !path.startsWith('/')) {
+    const found =
+      write.render === undefined ? 'no render descriptor' : `path ${JSON.stringify(path)}`;
+    throw new ActionError(
+      `the preview returned ${found}; \`works append\` records the root-absolute page path the preview returns, and nothing was written`,
+      write.render?.trace ?? [],
+    );
+  }
+  return normalisePath(path);
 }
 
 /** `s2s works` — read the record. */
@@ -209,7 +219,7 @@ export async function runWorksRead(out: CliOut, deps: WorksDeps = worksDeps()): 
     { action: 'works', safe: author.safe, records: module, works: record.works },
     [
       `${String(record.works.length)} work${record.works.length === 1 ? '' : 's'} on ${author.safe}`,
-      ...record.works.map((entry) => `  ${entry.genesis}  ${entry.publication}  ${pathOf(entry)}`),
+      ...record.works.map((entry) => `  ${entry.genesis}  ${entry.publication}  ${entry.path}`),
     ].join('\n'),
   );
 }
@@ -226,12 +236,6 @@ export async function runWorksAppend(
   const notePath = requireNotePath(args);
   const publication = await resolvePublication(ctx, args, notePath);
 
-  // A bad `--path` must fail before the render: the render uploads the note and
-  // rewrites its frontmatter, so validating afterwards would leave both behind.
-  const pathFlag = flagString(args.flags, 'path');
-  const pathOverride =
-    pathFlag === undefined ? undefined : pathFlag === '' ? undefined : normalisePath(pathFlag);
-
   const write = await deps.write(ctx, notePath, publication, {
     render: true,
     publish: false,
@@ -245,15 +249,8 @@ export async function runWorksAppend(
   }
 
   const genesis = normaliseGenesis(write.objectId);
-  const path =
-    pathFlag !== undefined
-      ? pathOverride
-      : write.render
-        ? normalisePath(write.render.path)
-        : undefined;
-
-  const entry: WorkEntry = { genesis, publication: getAddress(write.module) };
-  if (path !== undefined) entry.path = path;
+  const path = requireRenderPath(write);
+  const entry: WorkEntry = { genesis, publication: getAddress(write.module), path };
 
   const { address: safe, privateKey } = await deps.safe(ctx);
   const rpcUrl = requireRpc(deps.config());
@@ -272,7 +269,7 @@ export async function runWorksAppend(
         action: 'works.append',
         genesis,
         publication: entry.publication,
-        ...(path !== undefined ? { path } : {}),
+        path,
         count: next.works.length,
         entry,
         state: 'pending-safe',
@@ -280,7 +277,7 @@ export async function runWorksAppend(
       },
       [
         `Proposed ${genesis} for ${entry.publication}`,
-        `  path  : ${pathOf(entry)}`,
+        `  path  : ${entry.path}`,
         `  works : ${String(next.works.length)}`,
         "  state : pending-safe — the Safe's owners must propose the call above",
       ].join('\n'),
@@ -292,7 +289,7 @@ export async function runWorksAppend(
   const stored = findWork(readBack, genesis, entry.publication);
   if (stored.path !== entry.path) {
     throw new CliError(
-      `the works record read back path ${pathOf(stored)} for ${genesis}, not ${pathOf(entry)} — the write may not have landed`,
+      `the works record read back path ${stored.path} for ${genesis}, not ${entry.path} — the write may not have landed`,
     );
   }
   ctx.out.result(
@@ -300,13 +297,13 @@ export async function runWorksAppend(
       action: 'works.append',
       genesis,
       publication: stored.publication,
-      ...(stored.path !== undefined ? { path: stored.path } : {}),
+      path: stored.path,
       count: readBack.works.length,
       entry: stored,
     },
     [
       `Recorded ${genesis} for ${stored.publication}`,
-      `  path  : ${pathOf(stored)}`,
+      `  path  : ${stored.path}`,
       `  works : ${String(readBack.works.length)}`,
     ].join('\n'),
   );
@@ -409,14 +406,9 @@ export const worksAppend: CommandSpec = {
   summary: 'Render a note and record it in the works list.',
   params: '<note>',
   detail:
-    "Renders the publication's current version with this note, like `s2s author preview`, then writes the genesis, publication module and render path as one entry. Makes no offer and appends no draft.",
+    "Renders the publication's current version with this note, like `s2s author preview`, then writes the genesis, publication module and the page path that preview returned as one entry. Refuses and writes nothing when the preview returns no root-absolute path. Makes no offer and appends no draft.",
   flags: {
     ...NOTE_FLAGS,
-    path: {
-      type: 'string',
-      value: '<path>',
-      summary: 'record this page path instead of the render path; an empty value records none',
-    },
   },
   run: (ctx, args) => runWorksAppend(ctx, args),
 };
