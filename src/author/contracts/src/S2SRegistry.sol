@@ -333,15 +333,18 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
      *      structure rules returns that reason even when it is also reserved.
      */
     function check(string calldata handle) external view returns (bool available, uint8 reason) {
-        (uint8 nameReason, , bytes32 skeletonHash) = _nameReason(handle);
-        if (nameReason != REASON_FREE) return (false, nameReason);
+        return _check(handle);
+    }
 
-        bytes32 handleHash = keccak256(bytes(handle));
-        if (reserved[skeletonHash]) return (false, REASON_RESERVED);
-        if (entries[handleHash].safe != address(0)) return (false, REASON_REGISTERED);
-        if (skeletonOwner[skeletonHash] != bytes32(0)) return (false, REASON_SKELETON_TAKEN);
-        if (coolingUntil[skeletonHash] > block.timestamp) return (false, REASON_COOLING);
-        return (true, REASON_FREE);
+    /**
+     * @notice The boolean form of `check(handle)`: true exactly when it returns
+     *         `available == true` (reason `REASON_FREE`). Carries no reason; use
+     *         `check` when the caller needs to know why a name is unavailable.
+     * @dev Shares `_check` with `check`, so the two cannot disagree.
+     */
+    function isAvailable(string calldata handle) external view returns (bool) {
+        (bool available, ) = _check(handle);
+        return available;
     }
 
     /// @notice The skeleton of `handle`: lowercased, `-` removed, then `0→o`,
@@ -356,6 +359,19 @@ contract S2SRegistry is Initializable, UUPSUpgradeable {
     }
 
     // ── Internal ───────────────────────────────────────────────────
+
+    /// @dev The one availability path shared by `check` and `isAvailable`.
+    function _check(string calldata handle) private view returns (bool available, uint8 reason) {
+        (uint8 nameReason, , bytes32 skeletonHash) = _nameReason(handle);
+        if (nameReason != REASON_FREE) return (false, nameReason);
+
+        bytes32 handleHash = keccak256(bytes(handle));
+        if (reserved[skeletonHash]) return (false, REASON_RESERVED);
+        if (entries[handleHash].safe != address(0)) return (false, REASON_REGISTERED);
+        if (skeletonOwner[skeletonHash] != bytes32(0)) return (false, REASON_SKELETON_TAKEN);
+        if (coolingUntil[skeletonHash] > block.timestamp) return (false, REASON_COOLING);
+        return (true, REASON_FREE);
+    }
 
     /// @dev The one write path shared by `register` and `assignReserved`.
     function _writeEntry(

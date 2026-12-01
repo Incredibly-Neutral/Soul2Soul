@@ -107,7 +107,8 @@ registry. It refuses the registry's own address, which would leave no reachable 
 
 `check(handle)` returns `(available, reason)` and is caller-independent: it does not consider
 whether the caller already holds a handle, and `register` still reverts `AlreadyRegistered` in
-that case.
+that case. `isAvailable(handle)` is the boolean form of `check`: it is true exactly when `check`
+returns reason 0, carries no reason, and shares the same internal path.
 
 | reason | constant                | meaning                                         |
 | ------ | ----------------------- | ----------------------------------------------- |
