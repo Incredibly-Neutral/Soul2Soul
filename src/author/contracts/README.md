@@ -4,14 +4,14 @@ The author-side Safe contracts for Polyphony, on Base.
 
 One factory, `AuthorFactory`, deploys every per-author proxy: the drafts log, the owner history, and the records module.
 
-| contract                 | what it is                                                                                                                                                                                                      |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AuthorFactory`          | the deploy path: one UUPS proxy per author Safe for the drafts log, one for the owner history **plus the guard wired to it**, one for the records module, and the implementation pointers everything proxies onto |
-| `DraftsModuleV1`         | the author's draft log                                                                                                                                                                                          |
-| `OwnerHistoryModuleV1`   | who was an owner of the author Safe, and from which block                                                                                                                                                       |
-| `OwnerHistoryGuard`      | a Safe transaction guard that keeps the owner history current; installed with `setGuard`, which checks ERC-165 first — a guard that does not answer `0xe6d7a83a` reverts `GS300` and cannot be installed at all |
-| `S2SAuthorGate`          | the author check the registry asks: is this address Safe's proxy, onto an allowed singleton, with a records module from an allowed factory enabled and bound to it. All four values are constructor arguments, with no admin |
-| `S2SRegistry`            | handles: one unique name per author Safe, one Safe per name. Non-upgradeable, 90-day cooldown after release, versions never reused |
+| contract               | what it is                                                                                                                                                                                                                   |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AuthorFactory`        | the deploy path: one UUPS proxy per author Safe for the drafts log, one for the owner history **plus the guard wired to it**, one for the records module, and the implementation pointers everything proxies onto            |
+| `DraftsModuleV1`       | the author's draft log                                                                                                                                                                                                       |
+| `OwnerHistoryModuleV1` | who was an owner of the author Safe, and from which block                                                                                                                                                                    |
+| `OwnerHistoryGuard`    | a Safe transaction guard that keeps the owner history current; installed with `setGuard`, which checks ERC-165 first — a guard that does not answer `0xe6d7a83a` reverts `GS300` and cannot be installed at all              |
+| `S2SAuthorGate`        | the author check the registry asks: is this address Safe's proxy, onto an allowed singleton, with a records module from an allowed factory enabled and bound to it. All four values are constructor arguments, with no admin |
+| `S2SRegistry`          | handles: one unique name per author Safe, one Safe per name. Upgradeable by the protocol Safe, 90-day cooldown after release, versions never reused                                                                          |
 
 ## Deployed on Base
 
@@ -64,15 +64,15 @@ the factory, and the records implementation, sets it, and prints the four addres
 ## Handles: `S2SRegistry` and `S2SAuthorGate`
 
 The pen name is free text; the handle is the unique name. `.s2s` is display only: no ENS, no DNS,
-no suffix onchain. `S2SRegistry` is non-upgradeable, has no owner, no pause and no upgrade path, and
-holds one live entry per handle:
+no suffix onchain. `S2SRegistry` is upgradeable only by the protocol Safe. It has no owner and no
+pause, and holds one live entry per handle:
 
-| field             | meaning                                                        |
-| ----------------- | -------------------------------------------------------------- |
-| `safe`            | the owning Safe; `resolve(handle)` returns it, or zero         |
-| `handle`          | the exact registered spelling, not the stripped one            |
-| `version`         | 1 for a first registration, +1 per registration of this skeleton |
-| `registeredAt`    | block timestamp of the live registration                        |
+| field             | meaning                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------- |
+| `safe`            | the owning Safe; `resolve(handle)` returns it, or zero                                |
+| `handle`          | the exact registered spelling, not the stripped one                                   |
+| `version`         | 1 for a first registration, +1 per registration of this skeleton                      |
+| `registeredAt`    | block timestamp of the live registration                                              |
 | `recordsLocation` | the module named at registration; the Safe can move it to a location the gate accepts |
 
 Every rule is a byte rule on the raw UTF-8, checked in this order: 3–32 bytes, then `a-z 0-9 -`
@@ -104,20 +104,24 @@ function that changes a registered entry's `safe`, `version` or `recordsLocation
 release on another Safe's behalf. `assignReserved` leaves the reservation set: a released assigned
 name returns to the reserved pool, not to public registration.
 
+Upgrade rights belong to `protocolSafe`, which starts as governance. `setProtocolSafe(address)` is
+`onlyProtocolSafe`; it moves upgrade rights and nothing else, so a new protocol Safe can take over
+without redeploying the registry. `transferGovernance` does not move upgrade rights.
+
 `check(handle)` returns `(available, reason)` and is caller-independent: it does not consider
 whether the caller already holds a handle, and `register` still reverts `AlreadyRegistered` in
 that case.
 
-| reason | constant                | meaning                                             |
-| ------ | ----------------------- | --------------------------------------------------- |
-| 0      | `REASON_FREE`           | registrable now                                     |
-| 1      | `REASON_INVALID_CHAR`   | a byte outside `a-z 0-9 -`                          |
-| 2      | `REASON_INVALID_LENGTH` | under 3 or over 32 bytes                            |
-| 3      | `REASON_INVALID_HYPHEN` | leading, trailing or doubled hyphen                 |
-| 4      | `REASON_RESERVED`       | governance keeps the skeleton out of `register`     |
-| 5      | `REASON_SKELETON_TAKEN` | another handle with this skeleton is live           |
-| 6      | `REASON_COOLING`        | released, still inside the 90 days                  |
-| 7      | `REASON_REGISTERED`     | this exact handle is live                           |
+| reason | constant                | meaning                                         |
+| ------ | ----------------------- | ----------------------------------------------- |
+| 0      | `REASON_FREE`           | registrable now                                 |
+| 1      | `REASON_INVALID_CHAR`   | a byte outside `a-z 0-9 -`                      |
+| 2      | `REASON_INVALID_LENGTH` | under 3 or over 32 bytes                        |
+| 3      | `REASON_INVALID_HYPHEN` | leading, trailing or doubled hyphen             |
+| 4      | `REASON_RESERVED`       | governance keeps the skeleton out of `register` |
+| 5      | `REASON_SKELETON_TAKEN` | another handle with this skeleton is live       |
+| 6      | `REASON_COOLING`        | released, still inside the 90 days              |
+| 7      | `REASON_REGISTERED`     | this exact handle is live                       |
 
 `S2SAuthorGate.isAuthor(safe, recordsModule)` answers in this order: `safe` has code; its
 `codehash` is one of the allowed Safe proxy runtime hashes; `safe.masterCopy()` is an allowed
@@ -151,28 +155,34 @@ proxy runtime code. Re-verify all four after any Safe or module release.
 ## Deploying the registry
 
 `pnpm deploy:registry` deploys
-`S2SAuthorGate(singletons, proxyCodehashes, authorFactories, moduleProxyCodehash)` then
-`S2SRegistry(gate, governance)`, waits for both receipts, reads back `authorGate()` and
-`governance()`, and prints both addresses. It refuses to run when the RPC's chain id is not Base
-(8453), when a list or the module hash is missing, when any entry is malformed, when a singleton or
-factory has no code, or when governance is zero or has no code. There is no default governance
-address. `RESERVED_HANDLES` is checked against the handle byte rules before anything is sent, and a
-`reserve` receipt that is not a success aborts instead of printing `Reserved`.
+`S2SAuthorGate(singletons, proxyCodehashes, authorFactories, moduleProxyCodehash)`, then the
+`S2SRegistry` implementation, then an `ERC1967Proxy` with `initialize(gate, protocolSafe)` as the
+construction call. It waits for each receipt, reads `authorGate()`, `protocolSafe()` and
+`governance()` back from the proxy, and prints both addresses. The proxy is the registry: that is
+the address the CLI and readers use. The implementation address is not.
 
-| env var                 | required | meaning                                                    |
-| ----------------------- | -------- | ---------------------------------------------------------- |
-| `PROTOCOL_PRIVATE_KEY`  | yes      | deployer key, pays gas                                     |
-| `SAFE_SINGLETONS`       | yes      | comma-separated Safe singleton addresses                   |
-| `SAFE_PROXY_CODEHASHES` | yes      | comma-separated `bytes32` proxy runtime code hashes        |
-| `AUTHOR_FACTORIES`      | yes      | comma-separated factories that must index the module for the Safe |
-| `MODULE_PROXY_CODEHASH` | yes      | `bytes32` runtime code hash of the module proxy            |
-| `GOVERNANCE_ADDRESS`    | yes      | registry governance; must have code, no default            |
+The proxy is upgradeable only by the protocol Safe. The script refuses to run when the RPC's chain
+id is not Base (8453), when a list or the module hash is missing, when any entry is malformed, when a
+singleton, factory or the protocol Safe has no code. `GOVERNANCE_ADDRESS` is optional and defaults
+to `PROTOCOL_SAFE_ADDRESS`; when set it must have code. There is no default protocol Safe.
+`RESERVED_HANDLES` is checked against the handle byte rules before anything is sent, and a `reserve`
+receipt that is not a success aborts instead of printing `Reserved`.
+
+| env var                 | required | meaning                                                                                                                                      |
+| ----------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PROTOCOL_PRIVATE_KEY`  | yes      | deployer key, pays gas                                                                                                                       |
+| `SAFE_SINGLETONS`       | yes      | comma-separated Safe singleton addresses                                                                                                     |
+| `SAFE_PROXY_CODEHASHES` | yes      | comma-separated `bytes32` proxy runtime code hashes                                                                                          |
+| `AUTHOR_FACTORIES`      | yes      | comma-separated factories that must index the module for the Safe                                                                            |
+| `MODULE_PROXY_CODEHASH` | yes      | `bytes32` runtime code hash of the module proxy                                                                                              |
+| `PROTOCOL_SAFE_ADDRESS` | yes      | the only upgrader of the registry proxy; must have code                                                                                      |
+| `GOVERNANCE_ADDRESS`    | no       | registry governance; defaults to the protocol Safe, must have code when set                                                                  |
 | `RESERVED_HANDLES`      | no       | seed names to reserve. Only governance can send `reserve`, so unless the deployer is governance the script prints the `to`/`data` to execute |
-| `VITE_DRPC_API_KEY`     | no       | falls back to `https://mainnet.base.org`                   |
+| `VITE_DRPC_API_KEY`     | no       | falls back to `https://mainnet.base.org`                                                                                                     |
 
-The gate and registry are not in the `Deployed on Base` table above: use the addresses the script
-prints, and record them where the CLI reads its contract address from. Nothing is installed on any
-Safe by this deployment.
+The gate and the proxy are not in the `Deployed on Base` table above: use the addresses the script
+prints, and record the proxy where the CLI reads its contract address from. Nothing is installed on
+any Safe by this deployment.
 
 ## Per author Safe — the CLI does this
 

@@ -2,6 +2,7 @@
 pragma solidity ^0.8.19;
 
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {S2SRegistry} from "../src/S2SRegistry.sol";
 
 /**
  * NOTE ON THE FILE NAME: `.t.sol`, not `.sol`. `hardhat-deploy`'s
@@ -67,6 +68,20 @@ contract MockSafeProxy {
             }
         }
         return ret;
+    }
+}
+
+/// @notice The proxy the registry is deployed behind, named so the suite can
+///         deploy it without publishing a new contract in `src/`.
+contract RegistryProxy is ERC1967Proxy {
+    constructor(address logic, bytes memory data) ERC1967Proxy(logic, data) {}
+}
+
+/// @notice The second implementation for the upgrade test: the same storage and
+///         rules, plus a function the first implementation does not have.
+contract S2SRegistryV2 is S2SRegistry {
+    function implementationVersion() external pure returns (uint256) {
+        return 2;
     }
 }
 

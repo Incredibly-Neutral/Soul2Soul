@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.19;
 
+import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
+import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 import {IAuthorGate} from "./S2SAuthorGate.sol";
 
 /**
@@ -13,6 +15,12 @@ import {IAuthorGate} from "./S2SAuthorGate.sol";
  *         is accepted only when `S2SAuthorGate` says it is an author holding the
  *         records module named at registration. The gate's allowlists are
  *         constructor arguments of the gate, not of this contract.
+ *
+ *         The registry is deployed behind an `ERC1967Proxy` and upgraded only
+ *         by the protocol Safe. The implementation's constructor disables
+ *         initializers; `initialize` runs once, through the proxy. Storage is
+ *         append-only across upgrades: no existing slot is reordered or
+ *         deleted, and a new address joins the address block.
  *
  *         Handle rules are byte rules on the raw UTF-8 bytes, checked in this
  *         order: length 3..32 bytes, then `a-z 0-9 -` only (uppercase is
@@ -41,7 +49,7 @@ import {IAuthorGate} from "./S2SAuthorGate.sol";
  *         re-registration of any spelling after the cooldown gets version + 1
  *         and a version is never reused.
  */
-contract S2SRegistry {
+contract S2SRegistry is Initializable, UUPSUpgradeable {
 
     /// @notice How a Safe's records module proves it belongs to that Safe.
     struct Entry {
@@ -71,6 +79,9 @@ contract S2SRegistry {
 
     /// @notice The only address allowed to reserve, assign and move the gate.
     address public governance;
+
+    /// @notice The only address allowed to upgrade this implementation.
+    address public protocolSafe;
 
     /// @dev Keyed `keccak256(bytes(handle))`. Deleted on release.
     mapping(bytes32 => Entry) private entries;
@@ -107,6 +118,7 @@ contract S2SRegistry {
     event ReservedSet(bytes32 indexed skeletonHash, bool reserved, string handle);
     event AuthorGateSet(address gate);
     event GovernanceTransferred(address governance);
+    event ProtocolSafeSet(address protocolSafe);
 
     error InvalidChar(uint256 index);
     error InvalidLength();
@@ -120,26 +132,44 @@ contract S2SRegistry {
     error NotGovernance();
     error ZeroAddress();
     error NotAContract();
+    error NotProtocolSafe();
 
     modifier onlyGovernance() {
         if (msg.sender != governance) revert NotGovernance();
         _;
     }
 
-    /**
-     * @param _authorGate The author gate. Must have code: it is called on every
-     *        registration and assignment.
-     * @param _governance The governance address. Must have code and be non-zero;
-     *        governance must be able to send a transaction (a Safe or a
-     *        governance executor), because every governance function is
-     *        `msg.sender == governance`.
-     */
-    constructor(address _authorGate, address _governance) {
-        if (_authorGate == address(0) || _governance == address(0)) revert ZeroAddress();
-        if (_authorGate.code.length == 0 || _governance.code.length == 0) revert NotAContract();
-        authorGate = _authorGate;
-        governance = _governance;
+    modifier onlyProtocolSafe() {
+        if (msg.sender != protocolSafe) revert NotProtocolSafe();
+        _;
     }
+
+    /// @custom:oz-upgrades-unsafe-allow constructor
+    constructor() {
+        _disableInitializers();
+    }
+
+    /**
+     * @notice Configure the proxy once.
+     * @param authorGate_ The author gate. Must have code: it is called on every
+     *        registration and assignment.
+     * @param protocolSafe_ The protocol Safe. Must have code and be non-zero;
+     *        it is the only upgrader and starts as governance, because every
+     *        governance function is `msg.sender == governance`.
+     */
+    function initialize(address authorGate_, address protocolSafe_) external initializer {
+        if (authorGate_ == address(0) || protocolSafe_ == address(0)) revert ZeroAddress();
+        if (authorGate_.code.length == 0 || protocolSafe_.code.length == 0) revert NotAContract();
+        __UUPSUpgradeable_init();
+        authorGate = authorGate_;
+        protocolSafe = protocolSafe_;
+        governance = protocolSafe_;
+    }
+
+    /// @dev Only the protocol Safe upgrades. It is read at the moment of the
+    ///      upgrade, so a protocol Safe handed over with `setProtocolSafe` is
+    ///      the only one that can move the implementation.
+    function _authorizeUpgrade(address) internal view override onlyProtocolSafe {}
 
     // ── The owning Safe writes ─────────────────────────────────────
 
@@ -270,6 +300,15 @@ contract S2SRegistry {
         if (newGovernance == address(0)) revert ZeroAddress();
         governance = newGovernance;
         emit GovernanceTransferred(newGovernance);
+    }
+
+    /// @notice Move upgrade rights to a new protocol Safe. Nothing else moves:
+    ///         governance keeps whatever address it has. Non-zero and with code.
+    function setProtocolSafe(address newProtocolSafe) external onlyProtocolSafe {
+        if (newProtocolSafe == address(0)) revert ZeroAddress();
+        if (newProtocolSafe.code.length == 0) revert NotAContract();
+        protocolSafe = newProtocolSafe;
+        emit ProtocolSafeSet(newProtocolSafe);
     }
 
     // ── Reads ──────────────────────────────────────────────────────

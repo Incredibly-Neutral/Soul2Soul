@@ -1,17 +1,6 @@
 export type Abi_S2SRegistry = [
   {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "_authorGate",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "_governance",
-        "type": "address"
-      }
-    ],
+    "inputs": [],
     "stateMutability": "nonpayable",
     "type": "constructor"
   },
@@ -74,6 +63,11 @@ export type Abi_S2SRegistry = [
   },
   {
     "inputs": [],
+    "name": "NotProtocolSafe",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "Reserved",
     "type": "error"
   },
@@ -93,11 +87,43 @@ export type Abi_S2SRegistry = [
       {
         "indexed": false,
         "internalType": "address",
+        "name": "previousAdmin",
+        "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "address",
+        "name": "newAdmin",
+        "type": "address"
+      }
+    ],
+    "name": "AdminChanged",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "address",
         "name": "gate",
         "type": "address"
       }
     ],
     "name": "AuthorGateSet",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "beacon",
+        "type": "address"
+      }
+    ],
+    "name": "BeaconUpgraded",
     "type": "event"
   },
   {
@@ -111,6 +137,32 @@ export type Abi_S2SRegistry = [
       }
     ],
     "name": "GovernanceTransferred",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "uint8",
+        "name": "version",
+        "type": "uint8"
+      }
+    ],
+    "name": "Initialized",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "address",
+        "name": "protocolSafe",
+        "type": "address"
+      }
+    ],
+    "name": "ProtocolSafeSet",
     "type": "event"
   },
   {
@@ -211,6 +263,19 @@ export type Abi_S2SRegistry = [
       }
     ],
     "name": "ReservedSet",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "implementation",
+        "type": "address"
+      }
+    ],
+    "name": "Upgraded",
     "type": "event"
   },
   {
@@ -453,6 +518,24 @@ export type Abi_S2SRegistry = [
     "inputs": [
       {
         "internalType": "address",
+        "name": "authorGate_",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "protocolSafe_",
+        "type": "address"
+      }
+    ],
+    "name": "initialize",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
         "name": "who",
         "type": "address"
       }
@@ -463,6 +546,32 @@ export type Abi_S2SRegistry = [
         "internalType": "string",
         "name": "",
         "type": "string"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "protocolSafe",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "proxiableUUID",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
       }
     ],
     "stateMutability": "view",
@@ -542,6 +651,19 @@ export type Abi_S2SRegistry = [
     "inputs": [
       {
         "internalType": "address",
+        "name": "newProtocolSafe",
+        "type": "address"
+      }
+    ],
+    "name": "setProtocolSafe",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
         "name": "location",
         "type": "address"
       }
@@ -594,6 +716,37 @@ export type Abi_S2SRegistry = [
     "name": "unreserve",
     "outputs": [],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "newImplementation",
+        "type": "address"
+      }
+    ],
+    "name": "upgradeTo",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "newImplementation",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes",
+        "name": "data",
+        "type": "bytes"
+      }
+    ],
+    "name": "upgradeToAndCall",
+    "outputs": [],
+    "stateMutability": "payable",
     "type": "function"
   },
   {
@@ -618,18 +771,7 @@ export type Abi_S2SRegistry = [
 ];
 export const Abi_S2SRegistry: Abi_S2SRegistry = [
   {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "_authorGate",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "_governance",
-        "type": "address"
-      }
-    ],
+    "inputs": [],
     "stateMutability": "nonpayable",
     "type": "constructor"
   },
@@ -692,6 +834,11 @@ export const Abi_S2SRegistry: Abi_S2SRegistry = [
   },
   {
     "inputs": [],
+    "name": "NotProtocolSafe",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "Reserved",
     "type": "error"
   },
@@ -711,11 +858,43 @@ export const Abi_S2SRegistry: Abi_S2SRegistry = [
       {
         "indexed": false,
         "internalType": "address",
+        "name": "previousAdmin",
+        "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "address",
+        "name": "newAdmin",
+        "type": "address"
+      }
+    ],
+    "name": "AdminChanged",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "address",
         "name": "gate",
         "type": "address"
       }
     ],
     "name": "AuthorGateSet",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "beacon",
+        "type": "address"
+      }
+    ],
+    "name": "BeaconUpgraded",
     "type": "event"
   },
   {
@@ -729,6 +908,32 @@ export const Abi_S2SRegistry: Abi_S2SRegistry = [
       }
     ],
     "name": "GovernanceTransferred",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "uint8",
+        "name": "version",
+        "type": "uint8"
+      }
+    ],
+    "name": "Initialized",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "address",
+        "name": "protocolSafe",
+        "type": "address"
+      }
+    ],
+    "name": "ProtocolSafeSet",
     "type": "event"
   },
   {
@@ -829,6 +1034,19 @@ export const Abi_S2SRegistry: Abi_S2SRegistry = [
       }
     ],
     "name": "ReservedSet",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "implementation",
+        "type": "address"
+      }
+    ],
+    "name": "Upgraded",
     "type": "event"
   },
   {
@@ -1071,6 +1289,24 @@ export const Abi_S2SRegistry: Abi_S2SRegistry = [
     "inputs": [
       {
         "internalType": "address",
+        "name": "authorGate_",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "protocolSafe_",
+        "type": "address"
+      }
+    ],
+    "name": "initialize",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
         "name": "who",
         "type": "address"
       }
@@ -1081,6 +1317,32 @@ export const Abi_S2SRegistry: Abi_S2SRegistry = [
         "internalType": "string",
         "name": "",
         "type": "string"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "protocolSafe",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "proxiableUUID",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
       }
     ],
     "stateMutability": "view",
@@ -1160,6 +1422,19 @@ export const Abi_S2SRegistry: Abi_S2SRegistry = [
     "inputs": [
       {
         "internalType": "address",
+        "name": "newProtocolSafe",
+        "type": "address"
+      }
+    ],
+    "name": "setProtocolSafe",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
         "name": "location",
         "type": "address"
       }
@@ -1212,6 +1487,37 @@ export const Abi_S2SRegistry: Abi_S2SRegistry = [
     "name": "unreserve",
     "outputs": [],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "newImplementation",
+        "type": "address"
+      }
+    ],
+    "name": "upgradeTo",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "newImplementation",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes",
+        "name": "data",
+        "type": "bytes"
+      }
+    ],
+    "name": "upgradeToAndCall",
+    "outputs": [],
+    "stateMutability": "payable",
     "type": "function"
   },
   {

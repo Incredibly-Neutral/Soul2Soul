@@ -1,13 +1,7 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { network } from 'hardhat';
-import {
-  encodeErrorResult,
-  encodeFunctionData,
-  getAddress,
-  keccak256,
-  zeroAddress,
-} from 'viem';
+import { encodeErrorResult, encodeFunctionData, getAddress, keccak256, zeroAddress } from 'viem';
 
 /**
  * Registry suite: `S2SAuthorGate` and `S2SRegistry`, hardhat 3 + `node:test` +
@@ -86,6 +80,19 @@ function codehashOf(code: Hex | undefined, label: string): Hex {
   return keccak256(code);
 }
 
+/** Deploy the implementation and its proxy, initialized in the proxy's constructor call. */
+async function deployRegistry(authorGate: string, protocolSafe: string) {
+  const implementation = await viem.deployContract('S2SRegistry');
+  const initData = encodeFunctionData({
+    abi: implementation.abi as never,
+    functionName: 'initialize',
+    args: [authorGate, protocolSafe],
+  });
+  const proxy = await viem.deployContract('RegistryProxy', [implementation.address, initData]);
+  const registry = await viem.getContractAt('S2SRegistry', proxy.address);
+  return { implementation, proxy, registry };
+}
+
 async function deployWorld() {
   const [deployer, alice, bob, stranger] = await viem.getWalletClients();
 
@@ -114,10 +121,11 @@ async function deployWorld() {
     moduleProxyCodehash,
   ]);
   const governance = await viem.deployContract('MockGovernance');
-  const registry = await viem.deployContract('S2SRegistry', [
-    gate.address,
-    governance.address,
-  ]);
+  const {
+    implementation: registryImplementation,
+    proxy: registryProxy,
+    registry,
+  } = await deployRegistry(gate.address, governance.address);
 
   return {
     singleton,
@@ -131,6 +139,8 @@ async function deployWorld() {
     gate,
     governance,
     registry,
+    registryImplementation,
+    registryProxy,
     deployer,
     alice,
     bob,
@@ -181,10 +191,7 @@ const setLocation = (w: World, author: { safe: any }, location: string) =>
 
 /** Governance acts through the mock: msg.sender at the registry is the governor. */
 function asGovernor(w: World, functionName: string, args: readonly unknown[]) {
-  return w.governance.write.execute([
-    w.registry.address,
-    registryCall(w, functionName, args),
-  ]);
+  return w.governance.write.execute([w.registry.address, registryCall(w, functionName, args)]);
 }
 
 const reserve = (w: World, handles: string[]) => asGovernor(w, 'reserve', [handles]);
@@ -203,15 +210,15 @@ describe('S2SAuthorGate', () => {
 
   it('accepts a Safe proxy with the allowed hashes, singleton and module factory, enabled and bound', async () => {
     const author = await newAuthor(w);
-    assert.equal(
-      await w.gate.read.isAuthor([author.safe.address, author.module.address]),
-      true,
-    );
+    assert.equal(await w.gate.read.isAuthor([author.safe.address, author.module.address]), true);
   });
 
   it('rejects an EOA', async () => {
     const author = await newAuthor(w);
-    assert.equal(await w.gate.read.isAuthor([w.stranger.account.address, author.module.address]), false);
+    assert.equal(
+      await w.gate.read.isAuthor([w.stranger.account.address, author.module.address]),
+      false,
+    );
     assert.equal(await w.gate.read.isAuthor([zeroAddress, author.module.address]), false);
   });
 
@@ -325,9 +332,17 @@ describe('S2SRegistry', () => {
 
     // Fresh Safes for the refusals: a Safe that already holds a handle reverts
     // AlreadyRegistered before the name rules are reached.
-    await assertError(w.registry.abi as any[], register(w, await newAuthor(w), 'ab'), 'InvalidLength');
+    await assertError(
+      w.registry.abi as any[],
+      register(w, await newAuthor(w), 'ab'),
+      'InvalidLength',
+    );
     const over = 'b'.repeat(33);
-    await assertError(w.registry.abi as any[], register(w, await newAuthor(w), over), 'InvalidLength');
+    await assertError(
+      w.registry.abi as any[],
+      register(w, await newAuthor(w), over),
+      'InvalidLength',
+    );
   });
 
   it('rejects uppercase, space, underscore, dot, Cyrillic, and zero-width space at the byte index', async () => {
@@ -342,7 +357,9 @@ describe('S2SRegistry', () => {
       ['ab\u200B', 2n],
     ];
     for (const [handle, index] of cases) {
-      await assertError(w.registry.abi as any[], register(w, safeA, handle), 'InvalidChar', [index]);
+      await assertError(w.registry.abi as any[], register(w, safeA, handle), 'InvalidChar', [
+        index,
+      ]);
     }
     // Nothing registered: every one of them was refused before a write.
     assert.equal(await w.registry.read.nameOf([safeA.safe.address]), '');
@@ -554,10 +571,7 @@ describe('S2SRegistry', () => {
     same(releasedLogs[0]!.args.safe!, safeA.safe.address);
     // The event carries the skeleton, so a released name's freed spellings are
     // readable without recomputing them offchain.
-    assert.equal(
-      releasedLogs[0]!.args.skeletonHash,
-      keccak256(new TextEncoder().encode('allce')),
-    );
+    assert.equal(releasedLogs[0]!.args.skeletonHash, keccak256(new TextEncoder().encode('allce')));
 
     await assertErrorName(w.registry.abi as any[], register(w, safeB, 'alice'), 'CoolingDown');
     await networkHelpers.time.increase(COOLDOWN_SECONDS);
@@ -590,11 +604,7 @@ describe('S2SRegistry', () => {
 
   it('release with no handle reverts NoHandle; setRecordsLocation too', async () => {
     await assertError(w.registry.abi as any[], release(w, safeA), 'NoHandle');
-    await assertError(
-      w.registry.abi as any[],
-      setLocation(w, safeA, w.gate.address),
-      'NoHandle',
-    );
+    await assertError(w.registry.abi as any[], setLocation(w, safeA, w.gate.address), 'NoHandle');
   });
 
   it('setRecordsLocation accepts a location the gate accepts and emits the handle hash', async () => {
@@ -650,7 +660,10 @@ describe('S2SRegistry', () => {
     const module = await deployModule(w, bare.address);
     await assertError(
       w.registry.abi as any[],
-      bare.write.execCall([w.registry.address, registryCall(w, 'register', ['alice', module.address])]),
+      bare.write.execCall([
+        w.registry.address,
+        registryCall(w, 'register', ['alice', module.address]),
+      ]),
       'NotAuthor',
     );
 
@@ -791,27 +804,135 @@ describe('S2SRegistry', () => {
     await assertError(w.registry.abi as any[], register(w, safeA, 'gold'), 'Reserved');
   });
 
-  it('the constructor refuses zero and code-less gate and governance', async () => {
+  it('the implementation cannot be initialized, and the proxy only once', async () => {
+    const initializeData = encodeFunctionData({
+      abi: w.registry.abi as never,
+      functionName: 'initialize',
+      args: [w.gate.address, w.governance.address],
+    });
+
+    // The implementation's constructor called `_disableInitializers`.
+    await assertErrorName(
+      w.registry.abi as any[],
+      w.registryImplementation.write.initialize([w.gate.address, w.governance.address]),
+      'Initializable: contract is already initialized',
+    );
+
+    // The proxy is already initialized by its constructor call data.
+    await assertErrorName(
+      w.registry.abi as any[],
+      w.governance.write.execute([w.registryProxy.address, initializeData]),
+      'Initializable: contract is already initialized',
+    );
+  });
+
+  it('initialize refuses a zero or code-less gate and protocol Safe', async () => {
+    const cases: Array<[string, string, string]> = [
+      [zeroAddress, w.governance.address, 'ZeroAddress'],
+      [w.gate.address, zeroAddress, 'ZeroAddress'],
+      [w.alice.account.address, w.governance.address, 'NotAContract'],
+      [w.gate.address, w.alice.account.address, 'NotAContract'],
+    ];
+    for (const [gate, protocolSafe, error] of cases) {
+      const implementation = await viem.deployContract('S2SRegistry');
+      const initData = encodeFunctionData({
+        abi: implementation.abi as never,
+        functionName: 'initialize',
+        args: [gate, protocolSafe],
+      });
+      await assertError(
+        w.registry.abi as any[],
+        viem.deployContract('RegistryProxy', [implementation.address, initData]),
+        error,
+      );
+    }
+  });
+
+  // ── Upgrade ────────────────────────────────────────────────────
+
+  it('a stranger cannot upgrade; the protocol Safe upgrades and all state survives', async () => {
+    await register(w, safeA, 'alice');
+    await reserve(w, ['gold']);
+    const cooled = await newAuthor(w);
+    await register(w, cooled, 'cobalt');
+    await release(w, cooled);
+
+    const before = await w.registry.read.entry(['alice']);
+    const implementationV2 = await viem.deployContract('S2SRegistryV2');
+
     await assertError(
       w.registry.abi as any[],
-      viem.deployContract('S2SRegistry', [zeroAddress, w.governance.address]),
+      w.registry.write.upgradeToAndCall([implementationV2.address, '0x'], {
+        account: w.stranger.account,
+      }),
+      'NotProtocolSafe',
+    );
+
+    await asGovernor(w, 'upgradeTo', [implementationV2.address]);
+    const upgraded = await viem.getContractAt('S2SRegistryV2', w.registryProxy.address);
+    assert.equal(await upgraded.read.implementationVersion(), 2n);
+
+    // Every entry, version, reservation and cooldown is where it was.
+    same(await upgraded.read.resolve(['alice']), safeA.safe.address);
+    assert.equal(await upgraded.read.nameOf([safeA.safe.address]), 'alice');
+    const after = await upgraded.read.entry(['alice']);
+    assert.equal(after.handle, before.handle);
+    assert.equal(after.version, before.version);
+    assert.equal(after.registeredAt, before.registeredAt);
+    same(after.recordsLocation, before.recordsLocation);
+    assert.equal(await upgraded.read.versionOf(['alice']), 1);
+    assert.deepEqual([...(await upgraded.read.check(['gold']))], [false, 4]);
+    assert.deepEqual([...(await upgraded.read.check(['cobalt']))], [false, 6]);
+    same(await upgraded.read.protocolSafe(), w.governance.address);
+  });
+
+  it('setProtocolSafe is protocol-Safe-only, moves upgrade rights and nothing else', async () => {
+    const nextProtocolSafe = await viem.deployContract('MockGovernance');
+
+    await assertError(
+      w.registry.abi as any[],
+      w.registry.write.setProtocolSafe([nextProtocolSafe.address], {
+        account: w.stranger.account,
+      }),
+      'NotProtocolSafe',
+    );
+    await assertError(
+      w.registry.abi as any[],
+      asGovernor(w, 'setProtocolSafe', [zeroAddress]),
       'ZeroAddress',
     );
     await assertError(
       w.registry.abi as any[],
-      viem.deployContract('S2SRegistry', [w.gate.address, zeroAddress]),
-      'ZeroAddress',
-    );
-    await assertError(
-      w.registry.abi as any[],
-      viem.deployContract('S2SRegistry', [w.alice.account.address, w.governance.address]),
+      asGovernor(w, 'setProtocolSafe', [w.alice.account.address]),
       'NotAContract',
     );
+
+    await asGovernor(w, 'setProtocolSafe', [nextProtocolSafe.address]);
+    same(await w.registry.read.protocolSafe(), nextProtocolSafe.address);
+    // Governance did not move with it.
+    same(await w.registry.read.governance(), w.governance.address);
+
+    const logs = await publicClient.getContractEvents({
+      address: w.registry.address,
+      abi: w.registry.abi,
+      eventName: 'ProtocolSafeSet',
+      fromBlock: 0n,
+    });
+    assert.equal(logs.length, 1);
+    same(logs[0]!.args.protocolSafe!, nextProtocolSafe.address);
+
+    const implementationV2 = await viem.deployContract('S2SRegistryV2');
     await assertError(
       w.registry.abi as any[],
-      viem.deployContract('S2SRegistry', [w.gate.address, w.alice.account.address]),
-      'NotAContract',
+      asGovernor(w, 'upgradeTo', [implementationV2.address]),
+      'NotProtocolSafe',
     );
+    await nextProtocolSafe.write.execute([
+      w.registry.address,
+      registryCall(w, 'upgradeTo', [implementationV2.address]),
+    ]);
+    const upgraded = await viem.getContractAt('S2SRegistryV2', w.registryProxy.address);
+    assert.equal(await upgraded.read.implementationVersion(), 2n);
   });
 
   it('Registered carries the handle, Safe and version, and check events line up', async () => {
@@ -860,8 +981,10 @@ describe('S2SRegistry', () => {
         if (c === 'i') variants.push(base.slice(0, i) + 'l' + base.slice(i + 1));
         if (c === 'o') variants.push(base.slice(0, i) + '0' + base.slice(i + 1));
         if (c === 's') variants.push(base.slice(0, i) + '5' + base.slice(i + 1));
-        if (c === 'r' && base[i + 1] === 'n') variants.push(base.slice(0, i) + 'm' + base.slice(i + 2));
-        if (c === 'v' && base[i + 1] === 'v') variants.push(base.slice(0, i) + 'w' + base.slice(i + 2));
+        if (c === 'r' && base[i + 1] === 'n')
+          variants.push(base.slice(0, i) + 'm' + base.slice(i + 2));
+        if (c === 'v' && base[i + 1] === 'v')
+          variants.push(base.slice(0, i) + 'w' + base.slice(i + 2));
         if (i > 0 && i < base.length - 1 && base[i - 1] !== '-' && base[i + 1] !== '-') {
           // Insert a hyphen before the character: same bytes minus the hyphen,
           // so the same skeleton, and it must not become a second name.
