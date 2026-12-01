@@ -218,6 +218,32 @@ describe('S2SRegistry', () => {
     await assertError(w.registry.abi as any[], register(w, w.bob, 'corn'), 'SkeletonTaken');
   });
 
+  it('two spellings of one skeleton cannot both register, in either order', async () => {
+    // A non-canonical spelling registered first blocks the canonical one.
+    await register(w, w.alice, 'cor-n');
+    await assertError(w.registry.abi as any[], register(w, w.bob, 'corn'), 'SkeletonTaken');
+    await assertError(w.registry.abi as any[], register(w, w.stranger, 'c0rn'), 'SkeletonTaken');
+
+    // The same pair the other way round, on a fresh registry.
+    const reversed = await deployWorld();
+    await register(reversed, reversed.alice, 'c0rn');
+    await assertError(
+      reversed.registry.abi as any[],
+      register(reversed, reversed.bob, 'corn'),
+      'SkeletonTaken',
+    );
+    await assertError(
+      reversed.registry.abi as any[],
+      register(reversed, reversed.bob, 'cor-n'),
+      'SkeletonTaken',
+    );
+
+    // The `vv` pair folds the same way: dvvx and dwx share one skeleton.
+    const vv = await deployWorld();
+    await register(vv, vv.alice, 'dvvx');
+    await assertError(vv.registry.abi as any[], register(vv, vv.bob, 'dwx'), 'SkeletonTaken');
+  });
+
   it('one handle per address: a second register reverts AlreadyRegistered', async () => {
     await register(w, w.alice, 'alice');
     await assertError(w.registry.abi as any[], register(w, w.alice, 'bobcat'), 'AlreadyRegistered');
@@ -672,6 +698,72 @@ describe('S2SRegistry', () => {
   });
 
   // ── Invariant ──────────────────────────────────────────────────
+
+  it('fuzz: no two registered handles share a skeleton', async () => {
+    // A deterministic generator, so a failure reproduces. Each base word is
+    // registered once, then two generated variants that collapse to the same
+    // skeleton must read as skeleton-taken.
+    let seed = 0x5eed;
+    const random = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+
+    const wallets = await viem.getWalletClients();
+    const bases = ['alice', 'bison', 'corn', 'ember', 'raven', 'silver', 'otter', 'wolves'];
+    const registered: string[] = [];
+    const skeletons = new Set<string>();
+
+    for (let b = 0; b < bases.length; b++) {
+      const base = bases[b]!;
+      await register(w, wallets[b]!, base);
+      registered.push(base);
+      const baseSkeleton = await w.registry.read.skeletonOf([base]);
+
+      const variants: string[] = [];
+      for (let i = 0; i < base.length; i++) {
+        const c = base[i]!;
+        if (c === 'i') variants.push(base.slice(0, i) + '1' + base.slice(i + 1));
+        if (c === 'i') variants.push(base.slice(0, i) + 'l' + base.slice(i + 1));
+        if (c === 'o') variants.push(base.slice(0, i) + '0' + base.slice(i + 1));
+        if (c === 's') variants.push(base.slice(0, i) + '5' + base.slice(i + 1));
+        if (c === 'r' && base[i + 1] === 'n')
+          variants.push(base.slice(0, i) + 'm' + base.slice(i + 2));
+        if (c === 'v' && base[i + 1] === 'v')
+          variants.push(base.slice(0, i) + 'w' + base.slice(i + 2));
+        if (i > 0 && i < base.length - 1 && base[i - 1] !== '-' && base[i + 1] !== '-') {
+          variants.push(base.slice(0, i) + '-' + base.slice(i));
+        }
+      }
+      assert.ok(variants.length > 0, `no variant generated for ${base}`);
+
+      const picked = new Set<number>();
+      while (picked.size < Math.min(2, variants.length)) {
+        picked.add(Math.floor(random() * variants.length));
+      }
+      for (const index of picked) {
+        const variant = variants[index]!;
+        assert.equal(
+          await w.registry.read.skeletonOf([variant]),
+          baseSkeleton,
+          `${variant} must fold to ${base}'s skeleton`,
+        );
+        const [available, reason] = await w.registry.read.check([variant]);
+        assert.equal(available, false, `${variant} must not be available`);
+        assert.equal(reason, 5, `${variant} must report SkeletonTaken`);
+      }
+
+      assert.ok(!skeletons.has(baseSkeleton), `skeleton ${baseSkeleton} was registered twice`);
+      skeletons.add(baseSkeleton);
+    }
+
+    for (const handle of registered) {
+      const owner = await w.registry.read.resolve([handle]);
+      assert.notEqual(getAddress(owner), getAddress(zeroAddress));
+      assert.equal(await w.registry.read.nameOf([owner]), handle);
+    }
+    assert.equal(skeletons.size, registered.length);
+  });
 
   it('invariant: resolve(nameOf(owner)) is the owner, for every registered owner', async () => {
     const pairs: Array<[string, Wallet]> = [

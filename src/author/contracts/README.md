@@ -10,7 +10,7 @@ One factory, `AuthorFactory`, deploys every per-author proxy: the drafts log, th
 | `DraftsModuleV1`       | the author's draft log                                                                                                                                                                                                       |
 | `OwnerHistoryModuleV1` | who was an owner of the author Safe, and from which block                                                                                                                                                                    |
 | `OwnerHistoryGuard`    | a Safe transaction guard that keeps the owner history current; installed with `setGuard`, which checks ERC-165 first — a guard that does not answer `0xe6d7a83a` reverts `GS300` and cannot be installed at all              |
-| `S2SRegistry`          | handles: one unique name per author Safe, one Safe per name. Upgradeable by the protocol Safe, 90-day cooldown after release, versions never reused                                                                          |
+| `S2SRegistry`          | handles: one unique name per address, one address per name. Upgradeable by the protocol Safe, 90-day cooldown after release, versions never reused                                                                          |
 
 ## Deployed on Base
 
@@ -68,7 +68,7 @@ pause, and holds one live entry per handle:
 
 | field             | meaning                                                                               |
 | ----------------- | ------------------------------------------------------------------------------------- |
-| `safe`            | the owning Safe; `resolve(handle)` returns it, or zero                                |
+| `safe`            | the owning address; `resolve(handle)` returns it, or zero                             |
 | `handle`          | the exact registered spelling, not the stripped one                                   |
 | `version`         | 1 for a first registration, +1 per registration of this skeleton                      |
 | `registeredAt`    | block timestamp of the live registration                                              |
