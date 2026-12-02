@@ -1110,7 +1110,6 @@ Shared field meanings:
 | `publication` | Resolved publication ENS (flag, else first `--s2s` frontmatter tag). |
 | `subdomain` | Publication subdomain (bytes32 → string via shared `subdomainOf`). |
 | `objectId` | Stable on-chain content identity (frontmatter `genesis`, else signed item id). |
-| `title` | The note's own title, from the same parse the render and the signed body used. |
 | `cid` | Content-addressed CID from Kubo (2-space `JSON.stringify` parity). |
 | `ipfsUrl` | (upload only) `ipfs://<cid>` — gateway-agnostic URI, from `ipfsUri` in `lib/ipfs-link.ts`. |
 | `gatewayUrl` | (upload only) `https://ipfs.io/ipfs/<cid>` — browser-openable, from `ipfsGatewayUrl`; also the human-mode `link` line under `cid`. |
