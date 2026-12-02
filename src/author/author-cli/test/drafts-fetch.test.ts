@@ -99,6 +99,7 @@ function seam(log: RawDraftEntry[] = [raw(0), raw(1)]): DraftsSeam {
     readPage: ({ offset, limit }) =>
       Promise.resolve(log.slice(Number(offset), Number(offset + limit))),
     readVersionCount: () => Promise.resolve(0n),
+    readLabel: () => Promise.resolve(''),
   };
 }
 

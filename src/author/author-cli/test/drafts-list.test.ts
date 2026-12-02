@@ -103,6 +103,7 @@ function fakeSeam(options: FakeOptions = {}) {
     },
     // The write path's post-append read; a list never asks for it.
     readVersionCount: () => Promise.resolve(0n),
+    readLabel: () => Promise.resolve(''),
   };
 
   return { seam, pages, factoryReads: () => factoryReads };
@@ -226,6 +227,55 @@ describe('readDrafts', () => {
     expect(chain.pages).toEqual([]);
   });
 
+  it('falls back to the V1 ABI when the V2 decode fails, and reads no labels', async () => {
+    const chain = fakeSeam({ enabled: DRAFTS });
+    const abis: (string | undefined)[] = [];
+    const v1: DraftsSeam = {
+      ...chain.seam,
+      readCount: () => Promise.resolve(1n),
+      readPage: (_opts, abi) => {
+        abis.push(abi);
+        return abi === 'v2'
+          ? Promise.reject(new Error('returned 5 values where 6 were expected'))
+          : Promise.resolve([raw(0)]);
+      },
+    };
+
+    const drafts = await readDrafts({ address: DRAFTS, rpcUrl: RPC }, v1);
+
+    expect(abis).toEqual(['v2', 'v1']);
+    expect(drafts).toEqual([
+      {
+        genesis: raw(0).genesis,
+        cid: 'bafy-draft-0',
+        author: SAFE,
+        timestamp: 1700000000,
+        versionCount: 1,
+      },
+    ]);
+    expect(drafts[0]).not.toHaveProperty('label');
+  });
+
+  it('rethrows the V2 error when the V1 fallback fails too', async () => {
+    const chain = fakeSeam({ enabled: DRAFTS });
+    const abis: (string | undefined)[] = [];
+    const bothFail: DraftsSeam = {
+      ...chain.seam,
+      readCount: () => Promise.resolve(1n),
+      readPage: (_opts, abi) => {
+        abis.push(abi);
+        return Promise.reject(new Error(abi === 'v2' ? 'the V2 read failed' : 'the V1 read failed'));
+      },
+    };
+
+    // A broken transport is not an empty log: the original error names the read
+    // that failed, and the caller must see it rather than zero drafts.
+    await expect(readDrafts({ address: DRAFTS, rpcUrl: RPC }, bothFail)).rejects.toThrow(
+      'the V2 read failed',
+    );
+    expect(abis).toEqual(['v2', 'v1']);
+  });
+
   it('does not ask for one more page when the count is a multiple of the page size', async () => {
     const log = Array.from({ length: 200 }, (_, index) => raw(index));
     const chain = fakeSeam({ enabled: DRAFTS, log });
@@ -308,8 +358,8 @@ describe('drafts list output', () => {
       ],
     });
 
-    // The 1-based order, the genesis in full (it is the argument `append` takes),
-    // the version count, then the latest block time in UTC minutes. Two spaces
+    // The 1-based order, the label (the genesis when there is none), the
+    // version count, then the latest block time in UTC minutes. Two spaces
     // between columns, no module line, no count line, no header row.
     expect(cap.human[0]).toBe(
       [
@@ -318,6 +368,25 @@ describe('drafts list output', () => {
       ].join('\n'),
     );
     expect(cap.warnings).toEqual([]);
+  });
+
+  it('prints the label first and keeps the genesis in the JSON', async () => {
+    const log = [raw(0, { label: 'A field guide' }), raw(1, { versionCount: 2n })];
+    const chain = fakeSeam({ enabled: DRAFTS, log });
+    const cap = capture();
+
+    await runDraftsList(context(cap.out), { seam: chain.seam, safeState: SAFE_STATE });
+
+    const data = cap.results[0] as { drafts?: { genesis: string; label?: string }[] };
+    expect(data.drafts?.[0]).toMatchObject({ genesis: raw(0).genesis, label: 'A field guide' });
+    expect(data.drafts?.[1]).not.toHaveProperty('label');
+    // The row is named by the label; the genesis is still the JSON identifier
+    // because `s2s drafts append` takes one.
+    expect(cap.human[0]).toBe(
+      [`1  A field guide  1  2023-11-14 22:13`, `2  ${raw(1).genesis}  2  2023-11-14 22:13`].join(
+        '\n',
+      ),
+    );
   });
 
   it('prints nothing at all for an empty log on an enabled module', async () => {
@@ -517,6 +586,7 @@ describe('registration', () => {
     expect(draftsHelpEntries.map((command) => command.name)).toEqual([
       'list',
       'append',
+      'label',
       'fetch',
       'pull',
     ]);

@@ -4,15 +4,16 @@
 // A chain read, nothing signed: which module answers for the Safe (the enabled
 // list first, the factory index second, never the name), how many genesis ids it
 // holds, and one row per draft. The human form is those rows and nothing else:
-// `order  genesis  versions  latest`, the order being the position in the log's
-// own sequence, the genesis in full because it is the argument `s2s drafts
-// append` takes, the latest version's block time in UTC minutes. No module line,
-// no count line, no header row. The order is not in the JSON — the array order is
-// the order. An empty log prints nothing, and the only stderr line is the
-// factory-index warning: provenance belongs on stderr, not in the rows.
+// `order  label  versions  latest`, the order being the position in the log's
+// own sequence, the label the manuscript's public title (or the genesis when no
+// label was set), the latest version's block time in UTC minutes. No module
+// line, no count line, no header row. The order is not in the JSON — the array
+// order is the order. An empty log prints nothing, and the only stderr line is
+// the factory-index warning: provenance belongs on stderr, not in the rows.
 //
-// `label` is an unsigned V2 field: nothing on this module answers it, so this
-// version lists no label and does not invent one.
+// The genesis stays in the JSON because `s2s drafts append` takes one; it is the
+// row's identifier even when the row prints a label. `cid` stays out of the row,
+// as before.
 //
 // The order is the log's own: appends only extend, and pagination is stable, so
 // the rows come back in insertion order with no sort.
@@ -51,20 +52,21 @@ export function utcMinute(seconds: number): string {
 /**
  * The human block: one row per draft and nothing else.
  *
- * `order  genesis  versions  latest`, two spaces between columns. The order is
+ * `order  label  versions  latest`, two spaces between columns. The order is
  * the position in the log's own sequence — the order `readDrafts` returns, which
  * is first-append order — so it is the same on every run and numbers the rows a
- * reader can act on. The genesis is never truncated: it is the argument
- * `s2s drafts append` takes, and an elided one cannot be copied. An empty log is
- * the empty string: the list is the output, and a line saying the list is empty
- * is not the list.
+ * reader can act on. The label is the manuscript's public title; a genesis with
+ * no label prints its genesis instead, so the row always names the row. The
+ * genesis itself is never elided in the JSON, where it remains the identifier
+ * `s2s drafts append` takes. An empty log is the empty string: the list is the
+ * output, and a line saying the list is empty is not the list.
  */
 export function draftsListLines(result: DraftsListResult): string {
   const orderWidth = String(result.drafts.length).length;
   return result.drafts
     .map(
       (draft, index) =>
-        `${String(index + 1).padStart(orderWidth)}  ${draft.genesis}  ${String(draft.versionCount)}  ${utcMinute(draft.timestamp)}`,
+        `${String(index + 1).padStart(orderWidth)}  ${draft.label ?? draft.genesis}  ${String(draft.versionCount)}  ${utcMinute(draft.timestamp)}`,
     )
     .join('\n');
 }
