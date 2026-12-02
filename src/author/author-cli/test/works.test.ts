@@ -27,10 +27,11 @@ import {
   worksRemove,
   type WorksDeps,
 } from '../src/commands/works';
-import { worksHelpEntries, resolveWorksAction } from '../src/commands/index';
+import { worksHelpEntries, resolveWorksAction, worksUnknownActionMessage } from '../src/commands/index';
 import type { AuthorWriteResult } from '../src/core/author';
 import {
   defaultRecordsSeam,
+  readRecordsImplementation,
   resolveRecords,
   WORKS_KEY,
   WORKS_MAX_BYTES,
@@ -127,6 +128,26 @@ async function revertingRpc(): Promise<{ url: string; close: () => Promise<void>
         });
       }),
   };
+}
+
+/**
+ * A URL where nothing listens: bind an ephemeral port, close it, and hand back
+ * the address so the connection is refused rather than answered.
+ */
+async function refusingRpc(): Promise<string> {
+  const server = createServer();
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('no port');
+  await new Promise<void>((resolve, reject) => {
+    server.close((err) => {
+      if (err) reject(err);
+      else resolve();
+    });
+  });
+  return `http://127.0.0.1:${String(address.port)}`;
 }
 
 function writeResult(overrides: Partial<AuthorWriteResult> = {}): AuthorWriteResult {
@@ -312,6 +333,21 @@ describe('s2s works (read)', () => {
     } finally {
       await rpc.close();
     }
+  });
+
+  it('rejects on an unreachable RPC but resolves null on a revert', async () => {
+    const rpc = await revertingRpc();
+    try {
+      await expect(
+        readRecordsImplementation({ factory: FACTORY, rpcUrl: rpc.url }),
+      ).resolves.toBeNull();
+    } finally {
+      await rpc.close();
+    }
+
+    await expect(
+      readRecordsImplementation({ factory: FACTORY, rpcUrl: await refusingRpc() }),
+    ).rejects.toThrow();
   });
 });
 
@@ -636,6 +672,12 @@ describe('registration', () => {
     expect(resolveWorksAction('append')).toEqual({ kind: 'content', command: worksAppend });
     expect(resolveWorksAction('remove')).toEqual({ kind: 'store', command: worksRemove });
     expect(resolveWorksAction('nope')).toBeUndefined();
+  });
+
+  it('names list, append and remove when the action is unknown', () => {
+    expect(worksUnknownActionMessage('nope')).toBe(
+      "unknown works action 'nope' — expected 'list', 'append' or 'remove'",
+    );
   });
 
   it('prints `s2s works list`, never `s2s works works`', () => {

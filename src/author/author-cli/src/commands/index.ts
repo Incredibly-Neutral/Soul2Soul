@@ -147,6 +147,11 @@ export function resolveWorksAction(
   return undefined;
 }
 
+/** The usage error for a token after `s2s works` that names no action. */
+export function worksUnknownActionMessage(action: string): string {
+  return `unknown works action '${action}' — expected 'list', 'append' or 'remove'`;
+}
+
 /** Help order for `s2s author --help`: identity first, then content. */
 export const authorHelpEntries: readonly { name: string; summary: string; params?: string }[] = [
   ...authorStoreCommands,

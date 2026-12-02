@@ -35,6 +35,7 @@ import {
   resolveWorksAction,
   signerHelpEntries,
   worksHelpEntries,
+  worksUnknownActionMessage,
   worksRead,
 } from './commands';
 import { findConfigCommand, runConfigGroup } from './commands/config';
@@ -254,7 +255,7 @@ async function main(argv: string[]): Promise<number> {
     }
     const resolved = resolveWorksAction(action);
     if (!resolved) {
-      throw new UsageError(`unknown works action '${action}' — expected 'list', 'append' or 'remove'`);
+      throw new UsageError(worksUnknownActionMessage(action));
     }
     const command = resolved.command;
     const text = commandHelp(
