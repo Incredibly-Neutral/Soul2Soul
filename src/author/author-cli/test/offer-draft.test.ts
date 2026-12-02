@@ -80,6 +80,7 @@ function fakeSeam(order: string[], found: boolean): DraftsSeam {
     readCount: () => Promise.resolve(1n),
     readPage: () => Promise.resolve([]),
     readVersionCount: () => Promise.resolve(4n),
+    readLabel: () => Promise.resolve(''),
   };
 }
 

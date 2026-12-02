@@ -59,10 +59,13 @@ import { buildEncryptFn, fetchStoredItem, storedBodyIsDecryptable } from './encr
 import {
   appendDraft,
   draftsFactory,
+  normaliseDraftLabel,
   resolveDraftsModule,
+  setDraftLabel,
   type AppendedDraft,
   type DraftsSeam,
   type ResolvedDraftsModule,
+  type SetDraftLabelDeps,
 } from './drafts';
 import { ipfsUri } from '../lib/ipfs-link';
 import { manifestFor, type CliContext } from './context';
@@ -208,6 +211,11 @@ export interface AuthorWriteDeps {
    * the append then reads the chain, as `s2s drafts list` does.
    */
   draftsSeam?: DraftsSeam;
+  /**
+   * The reads and the send the label write uses. Left out by every command: the
+   * label then reads the Safe's owners and sends through `authorRunner`.
+   */
+  labelDeps?: Partial<SetDraftLabelDeps>;
 }
 
 // ===========================================================================
@@ -530,6 +538,16 @@ export async function authorWrite(
       },
     );
     logAppendedDraft(ctx, draft);
+    // The label is the manuscript's public title, written after the append so a
+    // label failure can never turn a landed version into a failed upload.
+    await recordDraftLabel(
+      ctx,
+      draft,
+      author.address,
+      parsed.title,
+      deps.draftsSeam,
+      deps.labelDeps,
+    );
   }
 
   // On-chain append only when asked (`offer`/`publish`). A bare `upload` makes
@@ -615,6 +633,50 @@ export interface OfferResult {
    * log a version behind.
    */
   draft: AppendedDraft;
+}
+
+/**
+ * Write the manuscript's label after a version has landed.
+ *
+ * The append is already on chain, so nothing here may throw: an empty or
+ * over-long title is not written, a V1 module is named once on stderr, and any
+ * other failure is a warning while the append result stands. The title is the
+ * note's own `title`; the contract trims and caps it at 128 bytes, and so does
+ * this before it asks.
+ */
+async function recordDraftLabel(
+  ctx: CliContext,
+  draft: AppendedDraft,
+  safe: Address,
+  title: string,
+  seam: DraftsSeam | undefined,
+  overrides: Partial<SetDraftLabelDeps> = {},
+): Promise<void> {
+  const label = normaliseDraftLabel(title);
+  // Nothing to say and nowhere to say it: the contract would refuse both, and
+  // the append is the fact that matters.
+  if (label === null) return;
+
+  try {
+    const result = await setDraftLabel(
+      ctx,
+      { module: draft.module, safe, genesis: draft.genesis, label },
+      { ...(seam ? { seam } : {}), ...overrides },
+    );
+    if (result.state === 'skipped' && result.reason === 'v1') {
+      ctx.out.warn(
+        'the drafts module needs the V2 upgrade before labels are recorded; this version was appended without one',
+      );
+    } else if (result.state === 'written') {
+      ctx.out.log(`✓ draft label recorded (${draft.module.slice(0, 8)}…, ${label})`);
+    }
+    // A `pending-safe` result cannot come from a landed append (the append
+    // itself needs a sole-owner Safe to send), so it needs no branch here.
+  } catch (err) {
+    ctx.out.warn(
+      `the version landed but its label was not written — ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 }
 
 /**
@@ -733,6 +795,7 @@ export async function offerContent(
     },
   );
   logAppendedDraft(ctx, draft);
+  await recordDraftLabel(ctx, draft, author.address, parsed.title, deps.draftsSeam, deps.labelDeps);
 
   const service = await PublicationService.init(
     {

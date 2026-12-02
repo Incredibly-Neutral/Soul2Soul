@@ -98,6 +98,16 @@ never reads or writes a label.
   not characters, so a label may be shorter than 128 characters in a multi-byte script and still
   fit. Appending a version neither requires a label nor changes one.
 
+The CLI writes the label where the title is already known. After a real append,
+`s2s author upload` / `offer` / `publish` calls `setLabel(genesis, parsed.title)` as the author Safe,
+with the title trimmed and capped at 128 bytes; an empty or over-long title is not written and the
+append stands. `s2s drafts label <genesis> <label>` backfills one for an existing row under the same
+rules: an unknown genesis fails with the module's own `UnknownGenesis`, and a Safe above one owner
+proposes the self-call instead of sending it. A V1 module has no `setLabel`, so both paths skip the
+write and say on stderr that the drafts module needs the V2 upgrade before labels are recorded. A
+label write that fails never turns a landed append into a failed command: the append result stands,
+the failure is a warning.
+
 The gate is `msg.sender == safe` and nothing else. There is no `canPublish`, no whitelist, no developer
 list, no author EOA. Read that against `makeOffer`
 ([agreements](../publication/SPEC-publication-agreements.md)), which admits any `canPublish` address and
@@ -142,6 +152,12 @@ zero above it — so `blockNumber == 0` is the pre-upgrade form, and `timestamp`
 
 `blocksOf` is a separate call rather than a third return value of `history`, so the read existing
 callers use keeps its shape and a reader that does not need blocks pays nothing for them.
+
+**The CLI decodes pages with the V2 ABI, and falls back to V1.** A proxy still on V1 answers a
+five-field `Entry` where V2 declares six, so the same page is re-read with the V1 ABI and every
+later page stays on it; a V1 read has no label field, which is the truthful answer for that module.
+`s2s drafts list` prints the label in the genesis's place and an entry without one prints its
+genesis.
 
 **Call `fetchAllPaged`, not `fetchAll`.** The paged read is what a UI should use: `s2s drafts list`
 is one, reading `count()` and then `fetchAllPaged` in pages of 100. An unpaged `fetchAll` builds
@@ -391,13 +407,15 @@ These hold for V1 and V2 alike; the label is the one addition, and it is metadat
 - **No metadata beyond `cid`, `timestamp`, `blockNumber` and the one label.** No title, slug, tags,
   locale, or per-version name — those stay in the note and in the signed content item. The label is
   per genesis and is the only display string the module stores.
-- **No writes beyond the publish path and the label.** `s2s author upload`, `offer` and `publish` append;
-  `preview` does not, because a preview is not a version, and nothing but `s2s author migrate` calls
-  `absorb()`. The log accepts an append from one caller: the Safe, through
-  `append(bytes32 genesis, string cid)`, so the appending key has to meet the Safe's threshold — a
-  Safe above it refuses before sending. Reading is the other direction: `s2s drafts list` lists the log, and
-  `s2s drafts append <genesis> <cid>` records a version a failed publish did not
-  ([SPEC-author-cli](SPEC-author-cli.md)). The package's own surface stays contracts only.
+- **No writes beyond the publish path, the backfill and the label.** `s2s author upload`, `offer` and
+  `publish` append; `preview` does not, because a preview is not a version, and nothing but
+  `s2s author migrate` calls `absorb()`. The log accepts an append from one caller: the Safe,
+  through `append(bytes32 genesis, string cid)`, so the appending key has to meet the Safe's
+  threshold — a Safe above it refuses before sending. Reading is the other direction:
+  `s2s drafts list` lists the log, and `s2s drafts append <genesis> <cid>` records a version a
+  failed publish did not. `s2s drafts label <genesis> <label>` sets only the display name, never a
+  version, and a real append writes that name too ([SPEC-author-cli](SPEC-author-cli.md)). The
+  package's own surface stays contracts only.
 
 ## Open questions
 
@@ -415,7 +433,8 @@ These hold for V1 and V2 alike; the label is the one addition, and it is metadat
 4. **The label is settled in V2; who writes it is not.** A draft entry now carries a short label
    (`setLabel`, capped at 128 bytes) so a listing can show a name without fetching the envelope. It is
    `onlySafe`, so setting one is the same governance act as appending; whether a scoped signer should be
-   able to set it is open with question 1. No CLI command writes it yet.
+   able to set it is open with question 1. The CLI writes it after a real append and through
+   `s2s drafts label`.
 5. **Is this the works list (AUTHOR-9)?** No — [RFC-001](../../rfc/RFC-001-portable-byline.md) is the
    byline and covers works that carry agreements. Whether the byline should also read drafts is open.
 6. **Is a draft entry ever pruned?** Not in V1 (INV: append-only). If storage cost on Base becomes the

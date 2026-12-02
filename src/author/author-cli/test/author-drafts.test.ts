@@ -51,7 +51,7 @@ vi.mock('@s2s/soul2soul-shared', async (importOriginal) => {
   };
 });
 
-import { DraftsModuleV1 } from '@s2s/author-contracts';
+import { DraftsModuleV1, DraftsModuleV2 } from '@s2s/author-contracts';
 
 import { authorWrite } from '../src/core/author';
 import { authorSafeState } from '../src/core/author-safe';
@@ -83,24 +83,32 @@ function fakeSeam(versionCount: bigint): DraftsSeam {
     readCount: () => Promise.resolve(1n),
     readPage: () => Promise.resolve([]),
     readVersionCount: () => Promise.resolve(versionCount),
+    readLabel: () => Promise.resolve(''),
   };
 }
+
+/** The label write's owners read: this key is the Safe's only owner. */
+const labelDeps = {
+  readOwners: () => Promise.resolve({ owners: [EOA], threshold: 1 }),
+};
 
 interface Fakes {
   ctx: CliContext;
   genericTx: ReturnType<typeof vi.fn>;
   addToKubo: ReturnType<typeof vi.fn>;
   log: ReturnType<typeof vi.fn>;
+  warn: ReturnType<typeof vi.fn>;
 }
 
 function fakeCtx(): Fakes {
   const genericTx = vi.fn().mockResolvedValue('0x' + '33'.repeat(32));
   const addToKubo = vi.fn(async () => CID as Hex);
   const log = vi.fn();
+  const warn = vi.fn();
 
   const ctx = {
     config: { lit: { usageKey: 'k' }, filecoin: {}, ipfs: { primary: {} } },
-    out: { json: false, log, warn: vi.fn(), result: vi.fn() },
+    out: { json: false, log, warn, result: vi.fn() },
     rpcs: { L1: [RPC], L2: [RPC] },
     l2: { simulateContract: vi.fn().mockResolvedValue({}) },
     protocolInfo: { pkp: '0x' + '44'.repeat(48) },
@@ -117,7 +125,7 @@ function fakeCtx(): Fakes {
     authorRunner: () => Promise.resolve({ genericTx }),
   } as unknown as CliContext;
 
-  return { ctx, genericTx, addToKubo, log };
+  return { ctx, genericTx, addToKubo, log, warn };
 }
 
 describe('authorWrite appends to the drafts log', () => {
@@ -139,11 +147,11 @@ describe('authorWrite appends to the drafts log', () => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
-  function note(): string {
+  function note(title = 'Hello'): string {
     const dir = mkdtempSync(join(tmpdir(), 's2s-drafts-'));
     dirs.push(dir);
     const path = join(dir, 'note.md');
-    writeFileSync(path, '---\ntitle: Hello\nencrypted: false\n---\n\nbody\n');
+    writeFileSync(path, `---\ntitle: ${title}\nencrypted: false\n---\n\n# ${title}\n\nbody\n`);
     return path;
   }
 
@@ -156,7 +164,7 @@ describe('authorWrite appends to the drafts log', () => {
       path,
       PUBLICATION,
       { render: false, publish: true, offer: false },
-      { draftsSeam: fakeSeam(4n) },
+      { draftsSeam: fakeSeam(4n), labelDeps },
     );
 
     // The objectId is the genesis of a first upload, so the log is keyed by it.
@@ -177,6 +185,14 @@ describe('authorWrite appends to the drafts log', () => {
     expect(log).toHaveBeenCalledWith(
       `✓ draft appended (${MODULE.slice(0, 8)}…, 4 versions in the log)`,
     );
+    // The note's title is the draft's public name, written after the append.
+    expect(genericTx).toHaveBeenCalledWith(
+      MODULE,
+      JSON.stringify(DraftsModuleV2),
+      'setLabel',
+      [result.objectId, 'Hello'],
+      false,
+    );
     // The write-back still records the upload the append named.
     expect(readFileSync(path, 'utf8')).toContain(`cid: ${CID}`);
   });
@@ -190,12 +206,12 @@ describe('authorWrite appends to the drafts log', () => {
       path,
       PUBLICATION,
       { render: false, publish: true, offer: true },
-      { draftsSeam: fakeSeam(1n) },
+      { draftsSeam: fakeSeam(1n), labelDeps },
     );
 
-    // Two sends: `append` first, then `makeOffer`.
+    // `append` first, then the label; the offer is faked at the service seam.
     const methods = vi.mocked(genericTx).mock.calls.map((call) => call[2]);
-    expect(methods).toEqual(['append']);
+    expect(methods).toEqual(['append', 'setLabel']);
   });
 
   it('writes the identity block before the append, so nothing is left orphaned', async () => {
@@ -213,7 +229,7 @@ describe('authorWrite appends to the drafts log', () => {
       path,
       PUBLICATION,
       { render: false, publish: true, offer: true },
-      { draftsSeam: fakeSeam(1n) },
+      { draftsSeam: fakeSeam(1n), labelDeps },
     );
 
     const atAppend = seen[0] ?? '';
@@ -244,7 +260,7 @@ describe('authorWrite appends to the drafts log', () => {
       path,
       PUBLICATION,
       { render: false, publish: true, offer: false },
-      { draftsSeam: fakeSeam(1n) },
+      { draftsSeam: fakeSeam(1n), labelDeps },
     ).catch((err: unknown) => err);
 
     expect((error as CliError).code).toBe('author_safe');
@@ -284,6 +300,47 @@ describe('authorWrite appends to the drafts log', () => {
     expect(genericTx).not.toHaveBeenCalled();
   });
 
+  it('skips the label on a V1 module, warns, and still lands the append', async () => {
+    const { ctx, genericTx, warn } = fakeCtx();
+    const path = note();
+    const v1: DraftsSeam = { ...fakeSeam(1n), readLabel: () => Promise.resolve(null) };
+
+    const result = await authorWrite(
+      ctx,
+      path,
+      PUBLICATION,
+      { render: false, publish: true, offer: false },
+      { draftsSeam: v1, labelDeps },
+    );
+
+    expect(result.draft?.genesis).toBe(result.objectId);
+    expect(genericTx).toHaveBeenCalledWith(
+      MODULE,
+      JSON.stringify(DraftsModuleV1),
+      'append',
+      [result.objectId, CID],
+      false,
+    );
+    expect((genericTx.mock.calls as unknown[][]).map((call) => call[2])).not.toContain('setLabel');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('needs the V2 upgrade'));
+  });
+
+  it('does not write a title over 128 bytes, and the append still counts', async () => {
+    const { ctx, genericTx } = fakeCtx();
+    const path = note('x'.repeat(129));
+
+    const result = await authorWrite(
+      ctx,
+      path,
+      PUBLICATION,
+      { render: false, publish: true, offer: false },
+      { draftsSeam: fakeSeam(1n), labelDeps },
+    );
+
+    expect(result.draft?.genesis).toBe(result.objectId);
+    expect((genericTx.mock.calls as unknown[][]).map((call) => call[2])).toEqual(['append']);
+  });
+
   it('does not touch the log on a preview', async () => {
     const { ctx, genericTx } = fakeCtx();
     const path = note();
@@ -293,7 +350,7 @@ describe('authorWrite appends to the drafts log', () => {
       path,
       PUBLICATION,
       { render: true, publish: false, offer: false },
-      { draftsSeam: fakeSeam(1n) },
+      { draftsSeam: fakeSeam(1n), labelDeps },
     );
 
     expect(genericTx).not.toHaveBeenCalled();

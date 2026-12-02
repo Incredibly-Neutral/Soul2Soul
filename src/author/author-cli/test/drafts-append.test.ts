@@ -69,6 +69,7 @@ function fakeSeam(options: SeamOptions = {}) {
       options.order?.push('read');
       return Promise.resolve(options.versionCount ?? 1n);
     },
+    readLabel: () => Promise.resolve(''),
   };
 
   return { seam, versionReads };
@@ -299,6 +300,7 @@ describe('s2s drafts append', () => {
     expect(draftsHelpEntries.map((entry) => entry.name)).toEqual([
       'list',
       'append',
+      'label',
       'fetch',
       'pull',
     ]);
