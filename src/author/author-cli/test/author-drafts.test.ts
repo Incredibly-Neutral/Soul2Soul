@@ -164,6 +164,18 @@ describe('authorWrite appends to the drafts log', () => {
     return path;
   }
 
+  /** A note that carries a public `label` of its own, and a longer heading. */
+  function labelledNote(label: string, title = 'Hello'): string {
+    const dir = mkdtempSync(join(tmpdir(), 's2s-drafts-'));
+    dirs.push(dir);
+    const path = join(dir, 'note.md');
+    writeFileSync(
+      path,
+      `---\ntitle: "${title}"\nlabel: "${label}"\nencrypted: false\n---\n\n# ${title}\n\nbody\n`,
+    );
+    return path;
+  }
+
   it('appends the uploaded cid and reports the log count', async () => {
     const { ctx, genericTx, log } = fakeCtx();
     const path = note();
@@ -194,21 +206,36 @@ describe('authorWrite appends to the drafts log', () => {
     expect(log).toHaveBeenCalledWith(
       `✓ draft appended (${MODULE.slice(0, 8)}…, 4 versions in the log)`,
     );
-    // The note's title is the draft's public name, written after the append.
-    expect(genericTx).toHaveBeenCalledWith(
-      MODULE,
-      JSON.stringify(DraftsModuleV2),
-      'setLabel',
-      [result.objectId, 'Hello'],
-      false,
-    );
+    // No `label` in the note, so the append is the only write.
+    expect((genericTx.mock.calls as unknown[][]).map((call) => call[2])).toEqual(['append']);
     // The write-back still records the upload the append named.
     expect(readFileSync(path, 'utf8')).toContain(`cid: ${CID}`);
   });
 
+  it('writes the note\'s own label, never its heading', async () => {
+    const { ctx, genericTx } = fakeCtx();
+    const path = labelledNote('anijs', 'Aeneas: the refugee who founded Rome');
+
+    const result = await authorWrite(
+      ctx,
+      path,
+      PUBLICATION,
+      { render: false, publish: true, offer: false },
+      { draftsSeam: fakeSeam(1n), labelDeps },
+    );
+
+    expect(genericTx).toHaveBeenCalledWith(
+      MODULE,
+      JSON.stringify(DraftsModuleV2),
+      'setLabel',
+      [result.objectId, 'anijs'],
+      false,
+    );
+  });
+
   it('appends before the offer, so a failed offer leaves the version recorded', async () => {
     const { ctx, genericTx } = fakeCtx();
-    const path = note();
+    const path = labelledNote('anijs');
 
     await authorWrite(
       ctx,
@@ -311,7 +338,7 @@ describe('authorWrite appends to the drafts log', () => {
 
   it('skips the label on a V1 module, warns, and still lands the append', async () => {
     const { ctx, genericTx, warn } = fakeCtx();
-    const path = note();
+    const path = labelledNote('anijs');
     const v1: DraftsSeam = { ...fakeSeam(1n), readLabel: () => Promise.resolve(null) };
 
     const result = await authorWrite(
@@ -334,9 +361,9 @@ describe('authorWrite appends to the drafts log', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('needs the V2 upgrade'));
   });
 
-  it('does not write a title over 128 bytes, and the append still counts', async () => {
+  it('does not write a label over 128 bytes, and the append still counts', async () => {
     const { ctx, genericTx } = fakeCtx();
-    const path = note('x'.repeat(129));
+    const path = labelledNote('x'.repeat(129));
 
     const result = await authorWrite(
       ctx,
@@ -352,7 +379,7 @@ describe('authorWrite appends to the drafts log', () => {
 
   it('warns, and keeps the append result, when the label write fails after it landed', async () => {
     const { ctx, genericTx, warn } = fakeCtx();
-    const path = note();
+    const path = labelledNote('anijs');
     const failingLabel = {
       readOwners: () => Promise.reject(new Error('owners read failed')),
     };
@@ -374,7 +401,7 @@ describe('authorWrite appends to the drafts log', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('owners read failed'));
   });
 
-  it('writes no label for an empty title, and the append still lands', async () => {
+  it('writes no label for a note that carries none, and the append still lands', async () => {
     const { ctx, genericTx, warn } = fakeCtx();
     const path = untitledNote();
 

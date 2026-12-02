@@ -154,6 +154,9 @@ exactly when `check` returns reason 0, sharing the same internal path so the two
 
 There is no authorship check. Any address may claim a free name: `register(handle,
 recordsLocation)` writes the caller as the owner, and `check(handle)` is the only preflight. The
+CLI submits that call from the author Safe, so the owner the registry records is the Safe and
+never a signing key: `nameOf(safe)` is the author's handle and `resolve(handle)` returns the Safe.
+No render, gate, index or reader reads a handle today; the byline is the Safe's address. The
 name rules, skeleton, reservation, cooldown and version are the registry's only refusals. The
 registry is an `ERC1967Proxy`; `initialize(protocolSafe, governance)` runs once through the
 proxy's construction call and fixes the protocol Safe and governance, both of which must have

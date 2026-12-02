@@ -137,6 +137,9 @@ The distinction that matters: **`attributes` is signed public envelope** (visibl
 items), **`custom` is body** (secret when encrypted). A byline from `attributes.author_name` leaks
 nothing; `custom.author_name` renders nothing for an encrypted item.
 
+No field carries the author's handle. The page names the Safe, and the registry is not read on the
+render path: `S2SRegistry.nameOf(safe)` is a separate Base read that no template input supplies.
+
 Plus `collections` — one entry per `slug`, each a list of the same flattened shape, decrypted where the
 press is allowed to. No pagination, no tag index, no search.
 
