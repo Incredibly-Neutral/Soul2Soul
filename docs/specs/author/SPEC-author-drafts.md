@@ -51,7 +51,10 @@ the publication module, and it is what makes the module small.
 
 `src/author/contracts` is the first contracts package in the author tree; the publishing contracts live
 under `src/publication/contracts`. Same toolchain, same deployment shape: one implementation per version,
-one ERC-1967 proxy per Safe, the factory tracking which proxy belongs to which Safe.
+one ERC-1967 proxy per Safe, the factory tracking which proxy belongs to which Safe. `pnpm deploy:draftsv2`
+deploys a V2 implementation and moves `draftsImplementation()`; it refuses a factory with no code, a zero
+`protocolSafe()`, and a key that is not `deployer()`, verifies the pointer after the set, and sends
+nothing when the factory already names the address it just deployed.
 
 ## The identifiers
 
