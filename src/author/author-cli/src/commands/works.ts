@@ -1,7 +1,8 @@
 // ============================================================================
 // s2s works — the author's curated list of published works.
 //
-//   s2s works [--json]                         read the record
+//   s2s works list [--json]                    read the record
+//   s2s works [--json]                         the same read, with no action named
 //   s2s works append <note>                    render a note and record it
 //   s2s works remove <genesis> [--publication <address>]
 //
@@ -395,7 +396,7 @@ export async function runWorksRemove(
 }
 
 export const worksRead: StoreCommandSpec = {
-  name: 'works',
+  name: 'list',
   summary: 'Read the curated works list on the active author Safe.',
   flags: {},
   run: (out) => runWorksRead(out),

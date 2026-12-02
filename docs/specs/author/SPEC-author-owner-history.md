@@ -11,8 +11,7 @@
 > carries the guard's gas-headroom rule. The ABI under `generated/abis/` is the frozen
 > surface: a signature change there is a breaking change for every gate and reader. Deployed on
 > Base: `OwnerHistoryModuleV1` implementation `0x72AEa9722fe3d615F36c2b28dd77117459078Bd0` behind
-> `AuthorFactory` `0xC70eEA1E873DDa4D260f080e3b1698fBC8BD9f2E`, a deployment of the previous factory
-> that carries no records role; the per-Safe proxy and
+> `AuthorFactory` `0xeE0edDB23909f38eA39bb441aA95ed06e63e147c`; the per-Safe proxy and
 > guard are installed by `s2s author new` / `s2s author init` (see *The install*).
 
 ## Responsibility

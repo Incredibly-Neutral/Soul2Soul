@@ -67,8 +67,8 @@ in-sandbox); the old threshold `signAndCombineEcdsa` is removed.
 - The **ENS records contract** (`protocolInfo.ensRecords`) — stores **`contenthash_wrapped`** (the
 **site root**); read/written via `getText`/`setText`. **Only the PKP writes this, as the "publish."**
 - **`DraftsModuleV1`** (author side, in `src/author/contracts`, deployed on Base behind
-  `AuthorFactory`; the shipped default `0xC70eEA1E873DDa4D260f080e3b1698fBC8BD9f2E` is a deployment
-  of the previous factory and has no records role; the per-author proxy is
+  `AuthorFactory`; the shipped default is the live factory
+  `0xeE0edDB23909f38eA39bb441aA95ed06e63e147c`, which carries the records role; the per-author proxy is
   installed by `s2s author new` / `s2s author init`) — per author Safe, the append-only log of
   uploaded manuscripts, written before any offer and independent of one: `genesis → versions[]`,
   written by the Safe alone, plaintext
