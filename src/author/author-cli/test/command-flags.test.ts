@@ -18,6 +18,7 @@ import type { CliContext } from '../src/core/context';
 
 const RESULT = {
   objectId: '0x' + 'ab'.repeat(32),
+  title: 'A note',
   kuboCid: 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi',
   publication: 'test.soul2soul.eth',
   subdomain: 'test',

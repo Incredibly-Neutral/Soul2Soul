@@ -728,12 +728,13 @@ or an address the enabled list does not carry, fails with exit `1` and a message
 ### The authored works list (`s2s works`)
 
 The works list is one JSON record in the author Safe's records module, under the key `works`. It is
-references and paths, never a manuscript: the genesis identifies the content, the publication names
-where it was published, and the path says where its page lives.
+references, titles and paths, never a manuscript: the genesis identifies the content, the
+publication names where it was published, the path says where its page lives, and the title is the
+byline the reader shows.
 
 ```
 key   works
-value {"v":1,"works":[{"genesis":"0x<64 hex>","publication":"0x<module>","path":"/slug/"}]}
+value {"v":1,"works":[{"genesis":"0x<64 hex>","publication":"0x<module>","path":"/slug/","title":"The Book"}]}
 ```
 
 | field | meaning |
@@ -742,29 +743,37 @@ value {"v":1,"works":[{"genesis":"0x<64 hex>","publication":"0x<module>","path":
 | `genesis` | The content id normalised by shared `toBytes32Id`, stored as `0x` and 64 hex digits. |
 | `publication` | The publication **module** address, never the publication Safe. |
 | `path` | Root-absolute page path the preview returned, at most 256 bytes. Every entry this build writes carries one; an entry read from an older record without a path is shown without one and left as it is. |
+| `title` | The note's own title, the same string the publisher renders. Trimmed, non-empty and at most 256 bytes on every entry this build writes. An entry read from an older record without a title is serialised back without the field, never given a made-up one. |
 
-Entries are unique by `(genesis, publication)`. An append that repeats a pair replaces its path in
-place and keeps its position; a new pair goes last. The order is the author's; the CLI never sorts.
+Entries are unique by `(genesis, publication)`. An append that repeats a pair replaces its `path`
+and `title` in place and keeps its position; a new pair goes last. The order is the author's; the
+CLI never sorts.
 A serialised value over 16384 bytes is refused with a usage error naming the cap, and nothing is
 written. A stored value that does not parse, has another version, repeats a pair or fails any field
 check is refused with a message naming what was found; the command never overwrites it to repair it.
 
 **`s2s works list`** reads the record and prints it. Bare `s2s works` runs the same read. It makes
 one `getRecord('works')` call, reports
-`works: []` and "no works yet" for an absent record, and exits `0` in both cases. Like `author bio`
-it resolves the records module on every run, and a module the Safe does not carry fails with the
-same `s2s author init` guidance. A factory whose `recordsImplementation()` reverts or answers
-nothing is reported as having no records implementation, naming the factory address.
+`works: []` and "no works yet" for an absent record, and exits `0` in both cases. The human row is
+`title  publication  path`, two spaces between fields; an entry without a title prints its genesis
+in the title's place. The JSON keeps every field, genesis included, because `works remove` takes a
+genesis. Like `author bio` it resolves the records module on every run, and a module the Safe does
+not carry fails with the same `s2s author init` guidance. A factory whose `recordsImplementation()`
+reverts or answers nothing is reported as having no records implementation, naming the factory
+address.
 
 **`s2s works append <note>`** always runs the same render as `s2s author preview` — `authorWrite`
 with `render: true`, `publish: false`, `offer: false`, plus `--allow-plaintext` when given — and
-records the result: the rendered `objectId` normalised as the genesis, the resolved publication
-module, and the page path the render returned. The path is part of the entry, not an option: there
-is no `--path`. When the render returns no descriptor, no path, or a path that does not start with
-`/`, the command refuses with an `ActionError` naming the render result and writes nothing to the
-records module. A path over 256 bytes is a usage error, raised after the render because the path
-only exists then. The write is `setRecord('works', <whole value>)`, so two devices appending at
-once do not merge: the last write wins and the read-back is what the command reports. The result
+records the result: the note's parsed title (`authorWrite` returns it as `title`, from the same
+parse the render used), the rendered `objectId` normalised as the genesis, the resolved publication
+module, and the page path the render returned. The title and path are part of the entry, not
+options: there is no `--title` and no `--path`. A title that is blank after trimming or over 256
+bytes is a usage error, raised after the render because the title comes from it, and nothing is
+written to the records module. When the render returns no descriptor, no path, or a path that does
+not start with `/`, the command refuses with an `ActionError` naming the render result and writes
+nothing to the records module. A path over 256 bytes is a usage error, raised after the render
+because the path only exists then. The write is `setRecord('works', <whole value>)`, so two
+devices appending at once do not merge: the last write wins and the read-back is what the command reports. The result
 names the entry that was read back, and the count is the read-back list's length.
 
 **`s2s works remove <genesis>`** drops every entry for that genesis. `--publication <address>`
@@ -1101,6 +1110,7 @@ Shared field meanings:
 | `publication` | Resolved publication ENS (flag, else first `--s2s` frontmatter tag). |
 | `subdomain` | Publication subdomain (bytes32 → string via shared `subdomainOf`). |
 | `objectId` | Stable on-chain content identity (frontmatter `genesis`, else signed item id). |
+| `title` | The note's own title, from the same parse the render and the signed body used. |
 | `cid` | Content-addressed CID from Kubo (2-space `JSON.stringify` parity). |
 | `ipfsUrl` | (upload only) `ipfs://<cid>` — gateway-agnostic URI, from `ipfsUri` in `lib/ipfs-link.ts`. |
 | `gatewayUrl` | (upload only) `https://ipfs.io/ipfs/<cid>` — browser-openable, from `ipfsGatewayUrl`; also the human-mode `link` line under `cid`. |
@@ -1123,16 +1133,18 @@ is one constant (`IPFS_GATEWAY_BASE`) — serving them from the configured `ipfs
 { action: 'works';
   safe: string;                    // the author Safe the records belong to
   records: string;                 // the records module address
-  works: { genesis: string; publication: string; path: string }[] }
-                                  // path is '' only for an entry from an older record
+  works: { genesis: string; publication: string; path: string; title?: string }[] }
+                                  // path is '' only for an entry from an older record;
+                                  // title is absent only for one written before it was recorded
 
 // s2s works append <note> [--allow-plaintext] [--json]
 { action: 'works.append';
   genesis: string;                 // 0x and 64 hex digits
+  title: string;                   // the note's own title, trimmed
   publication: string;             // the publication module address
   path: string;                    // the page path the render returned
   count: number;                   // entries in the list after the write
-  entry: { genesis: string; publication: string; path: string };
+  entry: { genesis: string; publication: string; path: string; title?: string };
                                   // the read-back entry; the intended one on a multisig
   state?: 'pending-safe';          // nothing was sent; the owners must propose safeTxs
   safeTxs?: { to: string; data: string }[] }

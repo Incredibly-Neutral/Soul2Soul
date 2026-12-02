@@ -153,6 +153,7 @@ async function refusingRpc(): Promise<string> {
 function writeResult(overrides: Partial<AuthorWriteResult> = {}): AuthorWriteResult {
   return {
     objectId: GENESIS,
+    title: 'A note',
     kuboCid: 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi',
     publication: 'test.soul2soul.eth',
     subdomain: 'test',
@@ -263,7 +264,29 @@ describe('s2s works (read)', () => {
     expect(sink.human[0]).toBe('no works yet');
   });
 
-  it('prints each entry with its publication and path', async () => {
+  it('prints each entry with its title, publication and path', async () => {
+    const { deps } = fakeDeps({
+      records: {
+        [WORKS_KEY]: serialiseWorks({
+          v: 1,
+          works: [
+            { genesis: GENESIS, publication: PUBLICATION, path: '/a-note/', title: 'A note' },
+          ],
+        }),
+      },
+    });
+    const sink = capture();
+
+    await runWorksRead(sink.out, deps);
+
+    expect(sink.results[0]).toMatchObject({
+      works: [{ genesis: GENESIS, publication: PUBLICATION, path: '/a-note/', title: 'A note' }],
+    });
+    expect(sink.human[0]).toContain('1 work on');
+    expect(sink.human[0]).toContain(`  A note  ${PUBLICATION}  /a-note/`);
+  });
+
+  it('prints the genesis for an entry from an older record without a title', async () => {
     const { deps } = fakeDeps({
       records: {
         [WORKS_KEY]: serialiseWorks({
@@ -276,10 +299,7 @@ describe('s2s works (read)', () => {
 
     await runWorksRead(sink.out, deps);
 
-    expect(sink.results[0]).toMatchObject({
-      works: [{ genesis: GENESIS, publication: PUBLICATION, path: '/a-note/' }],
-    });
-    expect(sink.human[0]).toContain('1 work on');
+    expect(sink.human[0]).toContain(`  ${GENESIS}  ${PUBLICATION}  /a-note/`);
   });
 
   it('refuses a record it cannot parse instead of rewriting it', async () => {
@@ -352,7 +372,7 @@ describe('s2s works (read)', () => {
 });
 
 describe('s2s works append', () => {
-  it('records the genesis, publication module and render path', async () => {
+  it('records the title, genesis, publication module and render path', async () => {
     const { deps, sent, writes, state } = fakeDeps();
     const sink = capture();
     const args = parseArgs([NOTE, '--publication', 'test.soul2soul.eth']);
@@ -370,16 +390,54 @@ describe('s2s works append', () => {
     expect(sent[0]?.method).toBe('setRecord');
     expect(JSON.parse(state.records[WORKS_KEY] ?? '')).toEqual({
       v: 1,
-      works: [{ genesis: GENESIS, publication: PUBLICATION, path: '/a-note/' }],
+      works: [{ genesis: GENESIS, publication: PUBLICATION, path: '/a-note/', title: 'A note' }],
     });
     expect(sink.results[0]).toMatchObject({
       action: 'works.append',
       genesis: GENESIS,
+      title: 'A note',
       publication: PUBLICATION,
       path: '/a-note/',
       count: 1,
-      entry: { genesis: GENESIS, publication: PUBLICATION, path: '/a-note/' },
+      entry: { genesis: GENESIS, publication: PUBLICATION, path: '/a-note/', title: 'A note' },
     });
+    expect(sink.human[0]).toContain('A note');
+  });
+
+  it('refuses a blank title before any record write', async () => {
+    const { deps, sent, state } = fakeDeps({ write: writeResult({ title: '   ' }) });
+    const sink = capture();
+    const args = parseArgs([NOTE, '--publication', 'test.soul2soul.eth']);
+
+    await expect(runWorksAppend(ctx(sink.out), args, deps)).rejects.toBeInstanceOf(UsageError);
+    expect(sent).toHaveLength(0);
+    expect(state.records[WORKS_KEY]).toBeUndefined();
+  });
+
+  it('refuses a title over 256 bytes before any record write', async () => {
+    const { deps, sent, state } = fakeDeps({ write: writeResult({ title: 'a'.repeat(257) }) });
+    const sink = capture();
+    const args = parseArgs([NOTE, '--publication', 'test.soul2soul.eth']);
+
+    await expect(runWorksAppend(ctx(sink.out), args, deps)).rejects.toThrow(/256 bytes/);
+    expect(sent).toHaveLength(0);
+    expect(state.records[WORKS_KEY]).toBeUndefined();
+  });
+
+  it('updates the title in place on a re-append without duplicating', async () => {
+    const options: FakeOptions = { write: writeResult({ title: 'First' }) };
+    const { deps, state } = fakeDeps(options);
+    const sink = capture();
+    const args = () => parseArgs([NOTE, '--publication', 'test.soul2soul.eth']);
+
+    await runWorksAppend(ctx(sink.out), args(), deps);
+    options.write = writeResult({ title: 'Second' });
+    await runWorksAppend(ctx(sink.out), args(), deps);
+
+    const stored = parseWorks(state.records[WORKS_KEY] ?? null);
+    expect(stored.works).toHaveLength(1);
+    expect(stored.works[0]?.title).toBe('Second');
+    expect(sink.results[1]).toMatchObject({ count: 1, entry: { title: 'Second' } });
   });
 
   it('replaces a pair in place and appends a new pair last', async () => {
@@ -504,7 +562,7 @@ describe('s2s works append', () => {
       WORKS_KEY,
       serialiseWorks({
         v: 1,
-        works: [{ genesis: GENESIS, publication: PUBLICATION, path: '/a-note/' }],
+        works: [{ genesis: GENESIS, publication: PUBLICATION, path: '/a-note/', title: 'A note' }],
       }),
     ]);
   });
