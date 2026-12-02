@@ -254,6 +254,17 @@ run it for any author Safe (`s2s author new` / `s2s author init`, which check th
 first so a second run deploys nothing): the drafts side needs a Safe call only to be enabled, because
 the proxy's gate is `msg.sender == safe` and the Safe sends `append` to it directly.
 
+**The factory also names the upgrade path.** `draftsImplementation()`, `ownerHistoryImplementation()`
+and `recordsImplementation()` are the implementations the next create would deploy, and they are the
+targets an existing proxy moves to: `s2s author upgrade` reads each enabled proxy's EIP-1967 slot and
+has the Safe send `upgradeTo(target)` on that proxy, in the order drafts, owner history, records. The
+proxies keep their addresses and their storage; only the implementation slot changes. It is
+`upgradeTo` because of the empty-calldata rule above: `upgradeToAndCall(target, 0x)` forces the
+delegatecall and reverts against an implementation with no fallback.
+Setting an implementation is `onlyDeployer` and approves nothing retroactively, so a moved pointer is
+what makes the target legal for existing modules; the records module additionally checks its own
+factory's `isApproved(moduleKind, target)` before its upgrade.
+
 **The address is predictable, and a prediction is a hint.** The salt is
 `keccak256(abi.encode(role, safe, nonce))` — the role keeps the two module kinds apart, the Safe and
 a per-role counter keep every create apart, and no caller can choose a salt. The initializer is part
