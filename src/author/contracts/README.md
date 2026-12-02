@@ -8,6 +8,7 @@ One factory, `AuthorFactory`, deploys every per-author proxy: the drafts log, th
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `AuthorFactory`        | the deploy path: one UUPS proxy per author Safe for the drafts log, one for the owner history **plus the guard wired to it**, one for the records module, and the implementation pointers everything proxies onto            |
 | `DraftsModuleV1`       | the author's draft log                                                                                                                                                                                                       |
+| `DraftsModuleV2`       | V1 plus one label per genesis (`setLabel`, `labelOf`, `Entry.label`). Same storage order, same role id `0xefb74036`, same upgrade gate, so a V1 proxy upgrades in place |
 | `OwnerHistoryModuleV1` | who was an owner of the author Safe, and from which block                                                                                                                                                                    |
 | `OwnerHistoryGuard`    | a Safe transaction guard that keeps the owner history current; installed with `setGuard`, which checks ERC-165 first — a guard that does not answer `0xe6d7a83a` reverts `GS300` and cannot be installed at all              |
 | `S2SRegistry`          | handles: one unique name per address, one address per name. Upgradeable by the protocol Safe, 90-day cooldown after release, versions never reused                                                                          |
@@ -56,6 +57,18 @@ which order the probes and prove nothing. `recordsModule` is a mapping rather th
 is still not proof of installation: a proxy exists before any Safe enables it.
 
 Source in `src/`, tests in `test/`, deploy script in `scripts/`.
+
+`DraftsModuleV2` is `DraftsModuleV1` plus a label. The storage declarations are V1's, in V1's
+order, with `mapping(bytes32 => string) _labels` appended after `genesisList`; nothing is renamed
+or resized. The label is keyed by genesis, so appending a version or clearing the label never
+touches the log. `setLabel` is `onlySafe`, refuses an unknown genesis with `UnknownGenesis`,
+refuses more than 128 bytes with `LabelTooLong`, treats an empty string as "clear", and emits
+`LabelSet`. `Entry` gains a `label` field at the end, filled by `fetch`, `fetchAll` and
+`fetchAllPaged`; `labelOf` answers `""` for an unknown genesis. `NAME()` says V2, but the role id
+is V1's id unchanged: labels are not part of what makes a contract a drafts module. Upgrade a V1
+proxy with `upgradeTo(V2)`, never `upgradeToAndCall` (OZ 4.9.6 forces the delegatecall and this
+module has no fallback). `AuthorFactory.setDraftsImplementation` is the only switch needed; a proxy
+created after it is V2.
 `pnpm compile && pnpm test`; `pnpm deploy:authorcontracts` deploys both author implementations,
 the factory, and the records implementation, sets it, and prints the four addresses.
 `pnpm deploy:registry` deploys the registry on Base (see below).
