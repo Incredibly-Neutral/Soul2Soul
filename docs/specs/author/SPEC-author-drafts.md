@@ -8,11 +8,12 @@
 > from.
 >
 > **Type:** component spec. It owns the drafts half of one package — `src/author/contracts`,
-> `DraftsModuleV1` and its side of `AuthorFactory` — and the meaning of the log it keeps.
+> `DraftsModuleV1`, `DraftsModuleV2` and their side of `AuthorFactory` — and the meaning of the log it keeps.
 >
-> **Status:** the package is written and tested (`src/author/contracts`, 15 node-test cases for this
-> module) and deployed on Base — implementation `0x4Af56578974F04AF041CDE6CFB2676f9Ce96905C`, via
-> `AuthorFactory` `0xeE0edDB23909f38eA39bb441aA95ed06e63e147c`. The previous factory
+> **Status:** the package is written and tested (`src/author/contracts`, 28 node-test cases for the
+> drafts modules) and V1 is deployed on Base — implementation `0x4Af56578974F04AF041CDE6CFB2676f9Ce96905C`, via
+> `AuthorFactory` `0xeE0edDB23909f38eA39bb441aA95ed06e63e147c`. `DraftsModuleV2` adds a per-genesis label
+> and is in this tree, not yet deployed. The previous factory
 > `0xC70eEA1E873DDa4D260f080e3b1698fBC8BD9f2E` carried no records role and is not shipped. The **per-Safe proxy is
 > installed by the CLI** (`s2s author new`, or `s2s author init` for an author that already exists),
 > which calls `createDraftsModule(safe)`, and the Safe enables the proxy in the same transaction that
@@ -25,9 +26,9 @@
 ## Responsibility
 
 A UUPS module installed on an author Safe, keeping **drafts**: the versions an author uploaded,
-offered to a publication or not. Its storage, per instance, is exactly four declaration-ordered
-storage variables — the order is part of the upgrade contract, so read it here rather than from a
-diff:
+offered to a publication or not. V2 is V1 plus one label per genesis. Its storage, per instance, is
+exactly five declaration-ordered storage variables — the order is part of the upgrade contract, so
+read it here rather than from a diff:
 
 | declaration | type | holds |
 |---|---|---|
@@ -35,12 +36,16 @@ diff:
 | `versions` | `mapping(bytes32 => Version[])` | the version log, per genesis; the count **is** the array length, there is no separate counter |
 | `genesisAuthor` | `mapping(bytes32 => address)` | the binding, written once on a genesis's first append |
 | `genesisList` | `bytes32[]` | every bound genesis, insertion order; its length is `count()` |
+| `_labels` | `mapping(bytes32 => string)` | the display name per genesis; empty means none |
 
-There is no `mapping(bytes32 => bool) isDraft` and no stored `authorOf` map: both are **view functions**
-over `genesisAuthor` — `isDraft(g)` is `genesisAuthor[g] != address(0)`, `authorOf(g)` returns the
-mapped address (or `address(0)`). `Entry` is assembled on read and never stored.
+The label mapping is appended **after** every V1 declaration: nothing above it moved, so a V1 proxy
+reads its old slots unchanged after the upgrade. There is no `mapping(bytes32 => bool) isDraft` and
+no stored `authorOf` map: both are **view functions** over `genesisAuthor` — `isDraft(g)` is
+`genesisAuthor[g] != address(0)`, `authorOf(g)` returns the mapped address (or `address(0)`).
+`Entry` is assembled on read and never stored.
 
-It does not hold content, encryption, deals, offers, whitelists, config, or the site root. It never
+It does not hold content, encryption, deals, offers, whitelists, config, or the site root. Its only
+display data is the label. It never
 learns which publication a draft is for, because a draft has none — that is the whole difference from
 the publication module, and it is what makes the module small.
 
@@ -54,6 +59,7 @@ one ERC-1967 proxy per Safe, the factory tracking which proxy belongs to which S
 |---|---|
 | `genesis` (`bytes32`) | the document's permanent identity — same convention as the publication module, `toBytes32Id(ref)` from `shared`: keccak256 of anything that is not `0x` + 64 hex, passthrough otherwise. Stable across revisions. |
 | `cid` (`string`) | *this version's* bytes. Not stable. |
+| `label` (`string`, at most 128 bytes) | the manuscript's display name, keyed by genesis, not by version. Empty means none. Written only by `setLabel`. |
 | `timestamp` (`uint64` stored, `uint256` on the read) | block time at append. |
 | `blockNumber` (`uint64` on the read) | block at append. `0` means the version was written before this implementation, or carried in by `absorb()`, and the log holds no block for it. Never block zero of a chain. |
 
@@ -61,11 +67,16 @@ The genesis is **the same value** the note's frontmatter carries and the value `
 Nothing converts between the draft log and the publication log, because there is nothing to convert: it
 is one id, kept in two places.
 
-## `append` — the only write
+## `append` and `setLabel` — the writes
 
 ```solidity
 function append(bytes32 genesis, string calldata cid) external onlySafe
+function setLabel(bytes32 genesis, string calldata label) external onlySafe
 ```
+
+`append` is the only write to the log; `setLabel` writes only `_labels`. Both are `onlySafe`, and
+their order against each other does not matter: a label needs a version to exist, and a version
+never reads or writes a label.
 
 - `genesis == bytes32(0)` → `ZeroHash()`; `cid.length == 0` → `EmptyCid()`.
 - `initialize(address(0))` → `ZeroAddress()`. A zero `safe` passes no caller check ever, so the module
@@ -80,6 +91,12 @@ function append(bytes32 genesis, string calldata cid) external onlySafe
 - **Both numbers come from the block, never from a parameter.** A caller-supplied block would let
   an author stamp a version into any block, and the log's whole value is that its ordering is the
   chain's.
+- **The label is not a version.** `setLabel` on a known genesis writes `_labels[genesis]` and emits
+  `LabelSet(genesis, label)`; it never touches `versions`, `genesisAuthor` or `genesisList`. An
+  empty string clears the label. An unknown genesis (no version in this instance) reverts
+  `UnknownGenesis(genesis)`; more than 128 **bytes** reverts `LabelTooLong(label)`. The cap is bytes,
+  not characters, so a label may be shorter than 128 characters in a multi-byte script and still
+  fit. Appending a version neither requires a label nor changes one.
 
 The gate is `msg.sender == safe` and nothing else. There is no `canPublish`, no whitelist, no developer
 list, no author EOA. Read that against `makeOffer`
@@ -104,14 +121,18 @@ governance act. That is the price of putting the index on-chain at all; see AUTH
 | `count() -> uint256` | number of drafts (the list length) |
 | `isDraft(bytes32 genesis) -> bool` | bound to this Safe |
 | `authorOf(bytes32 genesis) -> address` | the Safe that bound it, or `address(0)` |
+| `labelOf(bytes32 genesis) -> string` | the label set for the genesis, or `""` when none is set or the genesis is unknown |
 
 ```solidity
 struct Version { string cid; uint64 timestamp; uint64 blockNumber; }
-struct Entry   { bytes32 genesis; address author; string cid; uint256 timestamp; uint256 versionCount; }
+struct Entry   { bytes32 genesis; address author; string cid; uint256 timestamp; uint256 versionCount; string label; }
 ```
 
 `Entry` is assembled on read and never stored — as on the publication side. Its `cid` and `timestamp` are
-the **latest** version's; `versionCount` is how many there are.
+the **latest** version's; `versionCount` is how many there are; `label` is the genesis-keyed label, an
+empty string when none was set. Every read that returns an `Entry` — `fetch`, `fetchAll`,
+`fetchAllPaged` — fills all six fields, so a label set once appears in every listing without a second
+read. An unknown genesis still returns the zeroed `Entry`, whose `label` is `""`.
 
 `Version` is two words per element: `cid` is a string and always starts with its length word, and
 the two `uint64`s pack into the second word. That is why recording the block moved no stored entry
@@ -132,14 +153,18 @@ Paging never reverts: `offset >= count` or `limit == 0` returns an empty array, 
 — including `type(uint256).max` — is clamped to `count - offset`, never overflowed.
 
 The first four fields match the publication `Entry` (`genesis, author, cid, timestamp`) field for field;
-this `Entry` appends `versionCount`. The two structs are still distinct types with distinct ABIs — a
-decoder written against one must never be pointed at the other, and nothing catches it for you, but at
-least the shared prefix reads identically.
+this `Entry` appends `versionCount` and then `label`. The two structs are still distinct types with
+distinct ABIs — a decoder written against one must never be pointed at the other, and nothing catches it
+for you, but at least the shared prefix reads identically.
 
 ## Events and upgrade
 
 - `Appended(bytes32 indexed genesis, string cid, uint256 versionIndex, address indexed author)`
+- `LabelSet(bytes32 indexed genesis, string label)`
 - `ContractUpgraded(address indexed implementation)`
+
+`LabelSet` is emitted on every `setLabel`, including the clear, so a reader indexing labels sees the
+empty string that removed one.
 
 UUPS. `initialize(address safe)` sets the Safe and rejects `address(0)`; `_authorizeUpgrade` is
 `onlySafe` and the module's own `ContractUpgraded` is the record of the implementation swap. Assert the
@@ -150,16 +175,27 @@ delegatecall (`forceCall = true`) and this module has no fallback, so `upgradeTo
 reverts with `Address: low-level delegate call failed` even from the Safe. The empty-calldata upgrade is
 `upgradeTo`.
 
+**V2 upgrades V1 in place.** `DraftsModuleV2` is a copy of V1 plus `_labels` at the end of the
+storage declarations and `label` at the end of `Entry`. It keeps `IDraftsModule` and therefore
+`0xefb74036`, keeps `proxiableUUID`, and keeps `_authorizeUpgrade` as `onlySafe`, so a proxy created
+over V1 takes V2's code with the same `upgradeTo` and no migration call. The label of every genesis is
+empty until the Safe sets one, which is the same state a genesis had before the field existed. A V1
+proxy cannot call `setLabel` — V1's code has no such function — until it has been upgraded. A V2-ABI
+reader pointed at an unupgraded V1 proxy fails to decode (`labelOf` reverts, and a five-field `Entry`
+does not match the six the V2 ABI declares), so treat that failure as "no labels" and fall back to
+the V1 read.
+
 **Discovery is ERC-165, not the name.** The module answers
 `supportsInterface(0xefb74036)` — the id of `IDraftsModule`, which is `append`, `isDraft`,
 `authorOf` and `count` — and `0x01ffc9a7`, and nothing else. The id is a compile-time constant of
 the deployed contract and may never change after publication: a reader that already holds an id
 cannot be reached by an upgrade, so a changed id makes every published module undiscoverable for
-good. `blocksOf` and `history` sit outside the id, so a reader that needs them cannot discover
-them by role.
+good. `blocksOf`, `history`, `labelOf`, `setLabel` and `Entry.label` sit outside the id, so a reader
+that needs them cannot discover them by role. `IDraftsModule` is defined once, in
+`DraftsModuleV1.sol`; V2 imports it rather than redeclaring it, which is what keeps the id one value.
 
-`NAME()` returns `"S2S Drafts Module V1"` and is a human-readable diagnostic. Nothing discovers a
-module by it, and copying the string proves nothing.
+`NAME()` returns `"S2S Drafts Module V2"` and is a human-readable diagnostic. Nothing discovers a
+module by it, and copying the string proves nothing. `NAME()` in V1 said V1; it may change.
 
 The implementation in `src/author/contracts` answers the id; the deployment this spec records
 predates it and answers nothing, so a gate cannot resolve an unmigrated Safe by role until that Safe
@@ -309,12 +345,14 @@ storage.
 ## Invariants
 
 - **Append-only.** No function removes a version, a draft, or a binding. `onlySafe` cannot delete either.
+  `setLabel` can clear a label, and that clears a display string, never a version.
 - **The genesis binding is write-once.** `genesisAuthor[genesis]` is set on the first append and never
   reassigned; there is no transfer, no re-bind, no adoption path. A later append to the same genesis
   writes only a `Version`, never the binding and never a second list entry. Scope caveat: the binding lives in one
   module instance, so a second drafts module installed on the same Safe has its own empty map. The
   invariant is **per instance**, not per account.
-- **Only the Safe writes.** Every mutating function is `onlySafe`, including the upgrade.
+- **Only the Safe writes.** Every mutating function is `onlySafe`, including the upgrade; the label is
+  no exception.
 - **Version order is insertion order** — within a genesis, and across the draft list. There is no
   swap-pop and no removal, so pagination is stable: appends only extend. The publication sets get their
   ordering hazard from removal; this log cannot have it.
@@ -336,7 +374,9 @@ storage.
   log; a version the publish path could not append is recorded later with `s2s drafts append`
   ([SPEC-author-cli](SPEC-author-cli.md)). The log is an index of what was uploaded.
 
-## What V1 does not do
+## What the log does not do
+
+These hold for V1 and V2 alike; the label is the one addition, and it is metadata, not a version.
 
 - **No dedupe.** Appending the CID that is already the latest one is not a no-op: it pushes another
   version with the same `cid` and a new `timestamp`, and `history` then shows it twice. A retried
@@ -348,9 +388,10 @@ storage.
 - **No publication side.** No offer, no deal, no accept, no whitelist, no `publication` field anywhere.
 - **No cross-log verification.** Nothing checks that a CID offered to a publication matches a CID in the
   draft log.
-- **No metadata beyond `cid`, `timestamp` and `blockNumber`.** No title, slug, tags, or locale — those
-  stay in the note and in the signed content item.
-- **No writes beyond the publish path.** `s2s author upload`, `offer` and `publish` append;
+- **No metadata beyond `cid`, `timestamp`, `blockNumber` and the one label.** No title, slug, tags,
+  locale, or per-version name — those stay in the note and in the signed content item. The label is
+  per genesis and is the only display string the module stores.
+- **No writes beyond the publish path and the label.** `s2s author upload`, `offer` and `publish` append;
   `preview` does not, because a preview is not a version, and nothing but `s2s author migrate` calls
   `absorb()`. The log accepts an append from one caller: the Safe, through
   `append(bytes32 genesis, string cid)`, so the appending key has to meet the Safe's threshold — a
@@ -371,11 +412,10 @@ storage.
 3. **Deletion.** Append-only means a mistaken upload is in the index forever. A `tombstone` that means
    something, or an `onlySafe` hide flag, is undecided — and the publication module's dead field is the
    cautionary example of adding one without a feature.
-4. **Should a draft entry carry a label?** A listing that shows a manuscript's name instead of its
-   id has to fetch the uploaded envelope, one gateway read per CID, because the label lives in the
-   item and not in the log. Whether the module should carry a short label of its own is undecided, and
-   a stored one has nowhere to go: `Version` may not grow a field, so it would need a mapping beside
-   the log.
+4. **The label is settled in V2; who writes it is not.** A draft entry now carries a short label
+   (`setLabel`, capped at 128 bytes) so a listing can show a name without fetching the envelope. It is
+   `onlySafe`, so setting one is the same governance act as appending; whether a scoped signer should be
+   able to set it is open with question 1. No CLI command writes it yet.
 5. **Is this the works list (AUTHOR-9)?** No — [RFC-001](../../rfc/RFC-001-portable-byline.md) is the
    byline and covers works that carry agreements. Whether the byline should also read drafts is open.
 6. **Is a draft entry ever pruned?** Not in V1 (INV: append-only). If storage cost on Base becomes the
@@ -399,14 +439,15 @@ advise appends a second version, and the module does not dedupe.
 ## Safe-to-change vs do-not-touch
 
 - 🟢 read helpers; events; a `tombstone` that does something; explicit paging bounds; a second factory
-  entry point.
+  entry point; another keyed display string beside `_labels` (a new variable goes at the end).
 - 🔴 append-only and the write-once binding; **per-draft metadata** — adding a field to the storage
   struct `Version` changes its element stride, so every existing `versions[genesis][i]` decodes shifted
   and every stored version is corrupted. `Entry` is a return type and may grow; `Version` may not.
-  Nothing in the storage declarations may be reordered; the `onlySafe` gate; the `Entry` tuple order once
-  an ABI is generated and consumed; the role id `0xefb74036` (a reader that holds it cannot be told
-  about a new one); the plaintext statement in V1 (it is a claim the code has to keep true).
-  `NAME()` is a diagnostic and may change.
+  Nothing in the storage declarations may be reordered, including `_labels`, which must stay after
+  `genesisList` (moving it above a V1 declaration changes what V1 wrote); the `onlySafe` gate on both
+  writes; the `Entry` tuple order once an ABI is generated and consumed; the role id `0xefb74036` (a
+  reader that holds it cannot be told about a new one); the plaintext statement in V1 (it is a claim
+  the code has to keep true). `NAME()` is a diagnostic and may change.
 
 ## Test seams
 
@@ -425,11 +466,18 @@ advise appends a second version, and the module does not dedupe.
 - Factory: two `createDraftsModule` calls for one Safe → two proxies, `getDraftsModulesForSafe`
   length 2; `setDraftsImplementation` then `createDraftsModule` → new proxy on the new implementation,
   old one untouched; `getDraftsImplementationByVersion(0)` and `(count + 1)` revert `InvalidVersion()`.
-- Upgrade, all covered today against a second deployment of the same implementation (a V2 is not
-  needed to exercise the gate): `upgradeToAndCall` from a non-Safe reverts `OnlySafe`; `initialize` on the
+- Upgrade: `upgradeToAndCall` from a non-Safe reverts `OnlySafe`; `initialize` on the
   bare implementation reverts `Initializable: contract is already initialized`; a second `initialize`
   on the proxy reverts the same; the Safe's `upgradeTo` succeeds, emits exactly one `ContractUpgraded`,
-  and leaves `safe`, `count()` and the log readable afterwards.
+  and leaves `safe`, `count()` and the log readable afterwards. V1 → V2: append two versions on a V1
+  proxy, `upgradeTo(V2)`, set a label, then read back both versions in order, `authorOf`, `count()` and
+  the label through `fetch`; `supportsInterface(0xefb74036)` still answers true.
+- Label: set and read through `fetch`, `fetchAll` and `fetchAllPaged`; the Safe writes and a stranger
+  reverts `OnlySafe`; an unknown genesis reverts `UnknownGenesis(genesis)`; 129 bytes reverts
+  `LabelTooLong(label)` and 128 bytes is accepted; `""` clears it and emits `LabelSet`; two appends do
+  not move it.
+- Factory: a V2 proxy from `createDraftsModule` after `setDraftsImplementation(V2)` appends and labels
+  end to end, and the V2 implementation is the second entry in the drafts history.
 - Factory auth: `setDraftsImplementation` from a non-deployer reverts `OnlyDeployer` and leaves
   `draftsImplementation()` unchanged; the deployer's call moves it, appends to the history, and the next
   `createDraftsModule` deploys over the new implementation. `createDraftsModule` from a stranger still
