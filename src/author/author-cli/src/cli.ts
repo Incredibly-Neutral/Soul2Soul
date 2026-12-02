@@ -30,9 +30,13 @@ import {
   findDraftsCommand,
   findPublicationCommand,
   findSignerCommand,
+  findWorksCommand,
+  findWorksStoreCommand,
   draftsHelpEntries,
   publicationCommands,
   signerHelpEntries,
+  worksHelpEntries,
+  worksRead,
 } from './commands';
 import { findConfigCommand, runConfigGroup } from './commands/config';
 import { setup, setupHelp } from './commands/setup';
@@ -49,6 +53,7 @@ Usage:
 Groups:
   author        Author identities + content actions (new/switch/list/rm, upload, publish)
   drafts        The drafts log on the author Safe (list what has been appended)
+  works         The author's curated list of published works
   signer        Add or rotate a key on a Safe, list the queue, confirm a proposal
   publication   Create publications
   config        Manage CLI settings (bring-your-own RPC, Kubo, keys)
@@ -66,7 +71,7 @@ Global flags:
   -h, --help    show help for the current level
   --version     print the CLI version
 
-Run "s2s author --help", "s2s drafts --help", "s2s signer --help" or "s2s publication --help" for the actions.`;
+Run "s2s author --help", "s2s drafts --help", "s2s works --help", "s2s signer --help" or "s2s publication --help" for the actions.`;
 
 /** Set in `main`; the failure handler prints in the same mode the run chose. */
 let jsonMode = false;
@@ -98,15 +103,13 @@ Run "s2s ${group} <action> --help" for details on an action.`;
 const authorHelp = (): string =>
   groupHelp(authorHelpEntries, 'author', 'author identities and content actions');
 const signerHelp = (): string =>
-  groupHelp(
-    signerHelpEntries,
-    'signer',
-    'a key as one owner of a Safe that already exists',
-  );
+  groupHelp(signerHelpEntries, 'signer', 'a key as one owner of a Safe that already exists');
 const publicationHelp = (): string =>
   groupHelp(publicationCommands, 'publication', 'publication lifecycle');
 const draftsHelp = (): string =>
   groupHelp(draftsHelpEntries, 'drafts', 'the drafts log on the author Safe');
+const worksHelp = (): string =>
+  groupHelp(worksHelpEntries, 'works', "the author's curated list of published works");
 
 /**
  * Resolve, describe and run one command that needs a `CliContext`. The two
@@ -236,6 +239,48 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
+  // `works` reads the author's own record, so the read runs without a context:
+  // it needs a key, an RPC and the store, exactly like `author bio`. `append`
+  // renders a note and is dispatched to the normal context path below.
+  if (group === 'works') {
+    const help = worksHelp();
+    if (!action) {
+      if (wantHelp) {
+        out.result({ help }, help);
+        return 0;
+      }
+      const parsed = parseCommandArgs(argv, worksRead.flags);
+      await worksRead.run(out, { flags: parsed.flags, positionals: parsed.positionals.slice(1) });
+      return 0;
+    }
+    const storeCommand = findWorksStoreCommand(action);
+    if (storeCommand) {
+      const text = commandHelp(
+        'works',
+        storeCommand.name,
+        storeCommand.summary,
+        storeCommand.flags,
+        storeCommand.params,
+        storeCommand.detail,
+      );
+      if (wantHelp) {
+        out.result({ help: text }, text);
+        return 0;
+      }
+      const parsed = parseCommandArgs(argv, storeCommand.flags);
+      await storeCommand.run(out, {
+        flags: parsed.flags,
+        positionals: parsed.positionals.slice(2),
+      });
+      return 0;
+    }
+    const command = findWorksCommand(action);
+    if (!command) {
+      throw new UsageError(`unknown works action '${action}' — expected 'append' or 'remove'`);
+    }
+    return runContextCommand(out, command, argv, { group: 'works', offset: 2, wantHelp });
+  }
+
   // The five content verbs answer without the `author` prefix. Exact names
   // only, so a typo falls through to the unknown-group error rather than being
   // prefix-matched. Both forms resolve to the same command and the same run
@@ -250,7 +295,7 @@ async function main(argv: string[]): Promise<number> {
 
   if (group !== 'author' && group !== 'publication' && group !== 'drafts') {
     throw new UsageError(
-      `unknown command group '${group}' — expected 'author', 'drafts', 'signer', 'publication', 'config', or 'setup'`,
+      `unknown command group '${group}' — expected 'author', 'drafts', 'works', 'signer', 'publication', 'config', or 'setup'`,
     );
   }
 

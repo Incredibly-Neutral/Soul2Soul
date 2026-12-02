@@ -23,6 +23,7 @@ const RESULT = {
   kuboCid: CID,
   publication: 'test.soul2soul.eth',
   subdomain: 'test',
+  module: undefined,
   txHash: undefined,
   render: undefined,
   frontmatterWritten: true,

@@ -21,6 +21,7 @@ const RESULT = {
   kuboCid: 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi',
   publication: 'test.soul2soul.eth',
   subdomain: 'test',
+  module: undefined,
   txHash: undefined,
   render: undefined,
   frontmatterWritten: true,
@@ -124,7 +125,11 @@ describe('--allow-plaintext command wiring', () => {
     const path = note();
     await offer.run(
       ctx,
-      argsFor(path, ['--cid', 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi'], offer),
+      argsFor(
+        path,
+        ['--cid', 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi'],
+        offer,
+      ),
     );
     expect(vi.mocked(authorWrite)).not.toHaveBeenCalled();
     expect(vi.mocked(offerContent).mock.calls[0]?.[1]).toBe(path);

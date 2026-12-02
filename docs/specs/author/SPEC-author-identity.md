@@ -37,9 +37,11 @@ exactly one address. On chain the handle is the bare name, `alice`; the CLI prin
 no onchain suffix: the mapping is the storage of the `S2SRegistry` contract on Base.
 
 A handle is the identity and the name the CLI files the author under. The Safe's records module
-holds the bio only, read and written by `s2s author bio`
-([SPEC-author-cli](SPEC-author-cli.md#the-author-profile-records-s2s-author-bio)). The name is
-resolved by contract; the bio is a string a page may show.
+holds the bio, read and written by `s2s author bio`
+([SPEC-author-cli](SPEC-author-cli.md#the-author-profile-records-s2s-author-bio)), and the authored
+works list, read and written by `s2s works`
+([below](#the-authored-works-record)). The name is resolved by contract; the bio is a string a
+page may show.
 
 `S2SRegistry` is an `ERC1967Proxy` in front of an `S2SRegistry` implementation. The proxy is the
 registry address and the CLI and readers use it; the implementation behind it holds the code.
@@ -56,6 +58,39 @@ mapping in both directions: `resolve(handle)` returns the owning address or the 
 the registry does not check that it belongs to the owner. The owner may move it later with
 `setRecordsLocation`, which requires only a live handle, e.g. after installing a new records
 module.
+
+## The authored works record
+
+AUTHOR-9 asks every account for a public list of its works. This build keeps that list on the
+author Safe's records module under the key `works`, as one JSON value
+([SPEC-author-cli](SPEC-author-cli.md#the-authored-works-list-s2s-works)). It is the author's
+assertion, not a derived index: the Safe's `onlySafe` write is the whole curation rule, and anyone
+can read it with one call.
+
+**One read, not many.** `getRecord('works')` returns the entire list. The module supports
+enumeration with `getAllKeys`, but enumerating one key per work would make a portability read
+proportional to the corpus; one value makes it one call. The cost is in the write: every append
+rewrites the value, which is why the CLI caps it at 16384 bytes and refuses the write rather than
+truncating.
+
+**The publication is the module, not the Safe.** A publication Safe can own several publication
+modules, and `authorOf(genesis)` and `hasDeal(genesis)` are reads on the module. Recording the Safe
+would name the owner of the module rather than the ledger the work is written on, and a reader
+checking the claim would have to guess which module was meant. The module address is the only value
+that resolves to exactly one append log.
+
+**The path is the preview's.** The render path is a presentation decision — the publication's
+template and `createPath` derive it, and the author may move a page without changing the genesis or
+the publication. Recording it beside the genesis lets a reader link the work without re-rendering
+the publication, so `works append` always runs the render and records the path it returned; a
+render that produces no root-absolute path is refused rather than recorded without one. An entry
+read from an older record without a path is shown without one and left as it is. It is a path,
+never a URL: the host that shows it chooses the origin.
+
+**No agreement list.** AUTHOR-9 also names agreements, and this record does not carry them. They
+are read from the publication's own log (`getDeals` / `getOffers`), which is the ledger that can
+prove them; a copy here would be an assertion the CLI could not verify. The derived half of the
+byline remains the check on the authored half.
 
 ### Handle name rules
 
