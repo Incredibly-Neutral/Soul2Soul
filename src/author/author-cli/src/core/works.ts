@@ -2,16 +2,17 @@
 // The authored works list — one JSON record on the author Safe's records module.
 //
 //   key   `works`
-//   value {"v":1,"works":[{"genesis":"0x<64 hex>","publication":"0x<module>","path":"/slug/"}]}
+//   value {"v":1,"works":[{"genesis":"0x<64 hex>","publication":"0x<module>","path":"/slug/","title":"The Book"}]}
 //
 // `genesis` is the content identity normalised by shared `toBytes32Id`; the
 // publication is the publication module's address, never the publication Safe.
-// `path` is the page path the preview returned, so every entry this build writes
-// carries one. An entry read from an older record without a path keeps the empty
-// string and is serialised back without a `path` field, so reading or rewriting
-// the list never repairs it in place. Entries are unique by (genesis,
-// publication) and keep their order; an append replaces a pair's path in place
-// and a new pair goes last.
+// `path` is the page path the preview returned and `title` the note's own title,
+// so every entry this build writes carries both. An entry read from an older
+// record without a path keeps the empty string and is serialised back without a
+// `path` field; one without a title keeps no title and is serialised back
+// without a `title` field. Reading or rewriting the list never repairs either in
+// place. Entries are unique by (genesis, publication) and keep their order; an
+// append replaces a pair's path and title in place and a new pair goes last.
 //
 // Everything here is pure except the cap: the command does the reads and writes,
 // this module decides what the bytes are allowed to be.
@@ -26,6 +27,9 @@ import { WORKS_MAX_BYTES } from './author-records';
 /** A page path longer than this is refused: it is a path, not a document. */
 export const WORKS_PATH_MAX_BYTES = 256;
 
+/** A title longer than this is refused: it is a byline, not a document. */
+export const WORKS_TITLE_MAX_BYTES = 256;
+
 export interface WorkEntry {
   /** `0x` + 64 hex, the shared `toBytes32Id` form of the content id. */
   genesis: string;
@@ -37,6 +41,12 @@ export interface WorkEntry {
    * this build writes.
    */
   path: string;
+  /**
+   * The note's own title, trimmed and non-empty. Absent is an entry read from a
+   * record written before the title was recorded; it is not a value this build
+   * writes.
+   */
+  title?: string;
 }
 
 export interface WorksRecord {
@@ -77,6 +87,21 @@ export function normalisePath(path: string): string {
   return path;
 }
 
+/** Validate a work's title and return it trimmed: non-empty, at most 256 bytes. */
+export function normaliseTitle(title: string): string {
+  const trimmed = title.trim();
+  if (trimmed === '') {
+    throw new UsageError('a works title must not be blank');
+  }
+  const bytes = Buffer.byteLength(trimmed, 'utf8');
+  if (bytes > WORKS_TITLE_MAX_BYTES) {
+    throw new UsageError(
+      `a works title is at most ${String(WORKS_TITLE_MAX_BYTES)} bytes: the title is ${String(bytes)}`,
+    );
+  }
+  return trimmed;
+}
+
 function entryFrom(value: unknown, index: number): WorkEntry {
   if (typeof value !== 'object' || value === null) {
     throw new CliError(`works[${String(index)}] is not an object`);
@@ -103,6 +128,20 @@ function entryFrom(value: unknown, index: number): WorkEntry {
       );
     }
     entry.path = row.path;
+  }
+  if (row.title !== undefined) {
+    if (typeof row.title !== 'string') {
+      throw new CliError(`works[${String(index)}].title is not a string`);
+    }
+    if (row.title.trim() === '') {
+      throw new CliError(`works[${String(index)}].title is blank`);
+    }
+    if (Buffer.byteLength(row.title.trim(), 'utf8') > WORKS_TITLE_MAX_BYTES) {
+      throw new CliError(
+        `works[${String(index)}].title is longer than ${String(WORKS_TITLE_MAX_BYTES)} bytes`,
+      );
+    }
+    entry.title = row.title;
   }
   return entry;
 }
@@ -169,14 +208,15 @@ export function parseWorks(raw: string | null): WorksRecord {
  * written when it throws.
  */
 export function serialiseWorks(record: WorksRecord): string {
-  // An entry from an older record carries no path; write it back without one
-  // instead of turning the absence into a value it never had.
+  // An entry from an older record carries no path or title; write it back
+  // without one instead of turning the absence into a value it never had.
   const wire = {
     v: 1 as const,
     works: record.works.map((entry) => ({
       genesis: entry.genesis,
       publication: entry.publication,
       ...(entry.path === '' ? {} : { path: entry.path }),
+      ...(entry.title === undefined || entry.title === '' ? {} : { title: entry.title }),
     })),
   };
   const text = JSON.stringify(wire);
@@ -191,7 +231,7 @@ export function serialiseWorks(record: WorksRecord): string {
 
 /**
  * Add or update one work. An existing (genesis, publication) pair keeps its
- * position and takes the new path; a new pair is appended.
+ * position and takes the new path and title; a new pair is appended.
  */
 export function upsertWork(record: WorksRecord, entry: WorkEntry): WorksRecord {
   const key = pairKey(entry);

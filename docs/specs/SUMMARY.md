@@ -66,13 +66,14 @@ in-sandbox); the old threshold `signAndCombineEcdsa` is removed.
   The flat keys that preceded the document are gone, written by nothing and read by nothing.
 - The **ENS records contract** (`protocolInfo.ensRecords`) — stores **`contenthash_wrapped`** (the
 **site root**); read/written via `getText`/`setText`. **Only the PKP writes this, as the "publish."**
-- **`DraftsModuleV1`** (author side, in `src/author/contracts`, deployed on Base behind
+- **`DraftsModuleV1` / `DraftsModuleV2`** (author side, in `src/author/contracts`, deployed on Base behind
   `AuthorFactory`; the shipped default is the live factory
   `0xeE0edDB23909f38eA39bb441aA95ed06e63e147c`, which carries the records role; the per-author proxy is
   installed by `s2s author new` / `s2s author init`) — per author Safe, the append-only log of
   uploaded manuscripts, written before any offer and independent of one: `genesis → versions[]`,
   written by the Safe alone, plaintext
-  CIDs, no publication, no deal. The same `genesis` reaches the publication module only when the author
+  CIDs, no publication, no deal. V2 adds one label per genesis (`setLabel`, at most 128 bytes) and
+  upgrades a V1 proxy in place. The same `genesis` reaches the publication module only when the author
   makes an offer, and that is an explicit copy of a CID, not a shared row.
 - **`S2SRegistry`** (author side, in `src/author/contracts`, deployed on Base by
   `pnpm deploy:registry`, an ERC1967Proxy upgraded only by the protocol Safe): one unique handle
@@ -278,7 +279,8 @@ bare expression, no trailing `;`, pure functions) only; helper failures are sile
 - Actions (I/O contracts, decision tree): `specs/press/SPEC-protocol-actions.md`.
 - Shared types + validation + entry points: `specs/system/SPEC-shared.md`.
 - Publication (the whole group): `specs/publication/SPEC-publication.md`; template kit: `specs/publication/SPEC-publication-look.md` + `rfc/RFC-010-website-starter-agent-kit.md`.
-- Drafts (appended before any offer): `specs/author/SPEC-author-drafts.md` — `DraftsModuleV1`, its append
+- Drafts (appended before any offer): `specs/author/SPEC-author-drafts.md` — `DraftsModuleV1` and
+  `DraftsModuleV2` (V1 plus a per-genesis label), their append
   log, and why an offer is a copy of a CID rather than a reference into it.
 - Owner history (who was an owner, and when): `specs/author/SPEC-author-owner-history.md` —
   `OwnerHistoryModuleV1` and `OwnerHistoryGuard`, the era model and its boundary rule, and why the Safe

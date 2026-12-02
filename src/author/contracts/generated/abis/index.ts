@@ -4,6 +4,7 @@ export {Abi_IAuthorRecordsModuleKind as IAuthorRecordsModuleKind} from "./IAutho
 export {Abi_IAuthorRecordsUUPS as IAuthorRecordsUUPS} from "./IAuthorRecordsUUPS.js"
 export {Abi_DraftsModuleV1 as DraftsModuleV1} from "./DraftsModuleV1.js"
 export {Abi_IDraftsModule as IDraftsModule} from "./IDraftsModule.js"
+export {Abi_DraftsModuleV2 as DraftsModuleV2} from "./DraftsModuleV2.js"
 export {Abi_OwnerHistoryGuard as OwnerHistoryGuard} from "./OwnerHistoryGuard.js"
 export {Abi_IOwnerHistoryModule as IOwnerHistoryModule} from "./IOwnerHistoryModule.js"
 export {Abi_OwnerHistoryModuleV1 as OwnerHistoryModuleV1} from "./OwnerHistoryModuleV1.js"

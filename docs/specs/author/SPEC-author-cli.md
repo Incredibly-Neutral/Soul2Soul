@@ -108,6 +108,7 @@ s2s config list      [--json]                                                   
 s2s config path      [--local] [--json]                                                           # print every config file location
 s2s drafts list      [--json]                                                                     # the active author Safe's drafts, read from the module it adopted
 s2s drafts append    <genesis> <cid> [--json]                                                     # record a version on that log (a Safe transaction)
+s2s drafts label     <genesis> <label> [--json]                                                   # name a draft after the fact (a Safe transaction)
 s2s drafts fetch     <order|genesis> [--out <path>] [--stdout] [--force] [--json]                 # one draft, decrypted, as a note
 s2s drafts pull      <folder> [--force] [--json]                                                  # every draft in the log as a note in <folder>
 ```
@@ -728,12 +729,13 @@ or an address the enabled list does not carry, fails with exit `1` and a message
 ### The authored works list (`s2s works`)
 
 The works list is one JSON record in the author Safe's records module, under the key `works`. It is
-references and paths, never a manuscript: the genesis identifies the content, the publication names
-where it was published, and the path says where its page lives.
+references, titles and paths, never a manuscript: the genesis identifies the content, the
+publication names where it was published, the path says where its page lives, and the title is the
+byline the reader shows.
 
 ```
 key   works
-value {"v":1,"works":[{"genesis":"0x<64 hex>","publication":"0x<module>","path":"/slug/"}]}
+value {"v":1,"works":[{"genesis":"0x<64 hex>","publication":"0x<module>","path":"/slug/","title":"The Book"}]}
 ```
 
 | field | meaning |
@@ -742,29 +744,37 @@ value {"v":1,"works":[{"genesis":"0x<64 hex>","publication":"0x<module>","path":
 | `genesis` | The content id normalised by shared `toBytes32Id`, stored as `0x` and 64 hex digits. |
 | `publication` | The publication **module** address, never the publication Safe. |
 | `path` | Root-absolute page path the preview returned, at most 256 bytes. Every entry this build writes carries one; an entry read from an older record without a path is shown without one and left as it is. |
+| `title` | The note's own title, the same string the publisher renders. Trimmed, non-empty and at most 256 bytes on every entry this build writes. An entry read from an older record without a title is serialised back without the field, never given a made-up one. |
 
-Entries are unique by `(genesis, publication)`. An append that repeats a pair replaces its path in
-place and keeps its position; a new pair goes last. The order is the author's; the CLI never sorts.
+Entries are unique by `(genesis, publication)`. An append that repeats a pair replaces its `path`
+and `title` in place and keeps its position; a new pair goes last. The order is the author's; the
+CLI never sorts.
 A serialised value over 16384 bytes is refused with a usage error naming the cap, and nothing is
 written. A stored value that does not parse, has another version, repeats a pair or fails any field
 check is refused with a message naming what was found; the command never overwrites it to repair it.
 
 **`s2s works list`** reads the record and prints it. Bare `s2s works` runs the same read. It makes
 one `getRecord('works')` call, reports
-`works: []` and "no works yet" for an absent record, and exits `0` in both cases. Like `author bio`
-it resolves the records module on every run, and a module the Safe does not carry fails with the
-same `s2s author init` guidance. A factory whose `recordsImplementation()` reverts or answers
-nothing is reported as having no records implementation, naming the factory address.
+`works: []` and "no works yet" for an absent record, and exits `0` in both cases. The human row is
+`title  publication  path`, two spaces between fields; an entry without a title prints its genesis
+in the title's place. The JSON keeps every field, genesis included, because `works remove` takes a
+genesis. Like `author bio` it resolves the records module on every run, and a module the Safe does
+not carry fails with the same `s2s author init` guidance. A factory whose `recordsImplementation()`
+reverts or answers nothing is reported as having no records implementation, naming the factory
+address.
 
 **`s2s works append <note>`** always runs the same render as `s2s author preview` — `authorWrite`
 with `render: true`, `publish: false`, `offer: false`, plus `--allow-plaintext` when given — and
-records the result: the rendered `objectId` normalised as the genesis, the resolved publication
-module, and the page path the render returned. The path is part of the entry, not an option: there
-is no `--path`. When the render returns no descriptor, no path, or a path that does not start with
-`/`, the command refuses with an `ActionError` naming the render result and writes nothing to the
-records module. A path over 256 bytes is a usage error, raised after the render because the path
-only exists then. The write is `setRecord('works', <whole value>)`, so two devices appending at
-once do not merge: the last write wins and the read-back is what the command reports. The result
+records the result: the note's parsed title (`authorWrite` returns it as `title`, from the same
+parse the render used), the rendered `objectId` normalised as the genesis, the resolved publication
+module, and the page path the render returned. The title and path are part of the entry, not
+options: there is no `--title` and no `--path`. A title that is blank after trimming or over 256
+bytes is a usage error, raised after the render because the title comes from it, and nothing is
+written to the records module. When the render returns no descriptor, no path, or a path that does
+not start with `/`, the command refuses with an `ActionError` naming the render result and writes
+nothing to the records module. A path over 256 bytes is a usage error, raised after the render
+because the path only exists then. The write is `setRecord('works', <whole value>)`, so two
+devices appending at once do not merge: the last write wins and the read-back is what the command reports. The result
 names the entry that was read back, and the count is the read-back list's length.
 
 **`s2s works remove <genesis>`** drops every entry for that genesis. `--publication <address>`
@@ -1123,16 +1133,18 @@ is one constant (`IPFS_GATEWAY_BASE`) — serving them from the configured `ipfs
 { action: 'works';
   safe: string;                    // the author Safe the records belong to
   records: string;                 // the records module address
-  works: { genesis: string; publication: string; path: string }[] }
-                                  // path is '' only for an entry from an older record
+  works: { genesis: string; publication: string; path: string; title?: string }[] }
+                                  // path is '' only for an entry from an older record;
+                                  // title is absent only for one written before it was recorded
 
 // s2s works append <note> [--allow-plaintext] [--json]
 { action: 'works.append';
   genesis: string;                 // 0x and 64 hex digits
+  title: string;                   // the note's own title, trimmed
   publication: string;             // the publication module address
   path: string;                    // the page path the render returned
   count: number;                   // entries in the list after the write
-  entry: { genesis: string; publication: string; path: string };
+  entry: { genesis: string; publication: string; path: string; title?: string };
                                   // the read-back entry; the intended one on a multisig
   state?: 'pending-safe';          // nothing was sent; the owners must propose safeTxs
   safeTxs?: { to: string; data: string }[] }
@@ -1154,14 +1166,15 @@ whole result.
 ### `drafts` group — result types
 
 `s2s drafts list` reads the active author Safe's draft log, `s2s drafts append` writes one version
-to it, and `s2s drafts fetch` / `s2s drafts pull` read those versions back as notes
-([SPEC-author-drafts](SPEC-author-drafts.md)). None takes an action flag — the four take their own
-arguments and `--json`/`--help` as the global ones. `list` and the two reads send no transaction;
-`append` takes one Safe transaction to the drafts
-module, `append(bytes32 genesis, string cid)`, which is `onlySafe` — the key running the command
-therefore has to meet the Safe's threshold, and a Safe above it refuses before sending, naming
-`s2s signer queue`. Both are dispatched after `buildContext`, because they need the active
-author and an L2 RPC.
+to it, `s2s drafts label` names one, and `s2s drafts fetch` / `s2s drafts pull` read those versions
+back as notes ([SPEC-author-drafts](SPEC-author-drafts.md)). None takes an action flag — the five
+take their own arguments and `--json`/`--help` as the global ones. `list` and the two reads send no
+transaction; `append` takes one Safe transaction to the drafts module,
+`append(bytes32 genesis, string cid)`, and `label` takes `setLabel(bytes32 genesis, string label)`.
+Both writes are `onlySafe` — the key running the command therefore has to meet the Safe's
+threshold, and a Safe above it refuses `append` before sending, naming `s2s signer queue`; `label`
+returns the encoded self-call as a `pending-safe` proposal instead. All are dispatched after
+`buildContext`, because they need the active author and an L2 RPC.
 
 ```ts
 // s2s drafts list [--json] — the active author Safe's drafts
@@ -1171,11 +1184,12 @@ author and an L2 RPC.
   module: string;                 // the drafts module that answered
   source: 'enabled' | 'factory';  // the Safe's enabled list, or the factory index
   count: number;                  // count() on that module
-  drafts: { genesis: string;      // the row identifier: nothing else names a draft here
+  drafts: { genesis: string;      // the row identifier; `s2s drafts append` takes this
             cid: string;          // the latest version's CID
             author: string;       // the Safe that bound the genesis, from the module's Entry
             timestamp: number;    // the latest version's block time
-            versionCount: number }[] }
+            versionCount: number;
+            label?: string }[] }  // V2's display name; absent on a V1 module or an empty label
 
 // s2s drafts append <genesis> <cid> [--json] — record a version on the active author Safe's log
 { action: 'drafts.append';
@@ -1185,6 +1199,18 @@ author and an L2 RPC.
   cid: string;                    // the version's bytes, as passed
   versionCount?: number;          // versionCount(genesis) read after the send; absent when that read failed
   txHash: string }                // the Safe transaction, sent and awaited — never a queued proposal
+
+// s2s drafts label <genesis> <label> [--json] — name a draft, or propose the write
+{ action: 'drafts.label';
+  author: string | null;          // pet name of the active author; null when the key came from a file
+  safe: string;                   // the author Safe the label was written as
+  module: string;                 // the drafts module the label was addressed to
+  genesis: string;                // as passed
+  label: string;                  // trimmed, at most 128 bytes
+  state: 'written' | 'pending-safe' | 'skipped';
+  txHash?: string;                // when the Safe sent it
+  safeTx?: { to: string; data: string };  // when the Safe needs more than one key
+  note?: 'v1' }                   // `skipped`: the module has no setLabel until it is upgraded
 
 // s2s drafts fetch <order|genesis> [--out <path>] [--stdout] [--force] [--json] — one draft as a note
 { action: 'drafts.fetch';
@@ -1221,17 +1247,18 @@ big enough to matter.
 row per draft, in the log's own order, two spaces between columns:
 
 ```
-1  0xa108477b9fc56aa419744398fce8e0f4a2e913ac606968791e006f04b2bfa446  1  2026-11-13 16:59
+1  A field guide  1  2026-11-13 16:59
 2  0x9b24c1f0d7a3e5b8c2d4f6a8e0b1c3d5f7a9b1c3d5e7f9a1b3c5d7e9f1a3b5c7  3  2026-11-13 17:04
 ```
 
 The first column is the 1-based position in the log's own sequence — the first-append order
 `genesisList` and the paged read already yield, identical across runs, never sorted by timestamp and
 never recomputed per call. It is right-aligned to the digit count of the highest row, so a log of
-one draft has no padding. That number is what `s2s drafts fetch <order>` takes. The genesis follows
-in full, never elided: it is the identifier `s2s drafts append <genesis> <cid>` takes, and a
-truncated one cannot be copied. Then the version count, then the latest version's block time as
-`YYYY-MM-DD HH:mm` in UTC — no seconds, no `Z`. The order column is human output only;
+one draft has no padding. That number is what `s2s drafts fetch <order>` takes. The label follows:
+the manuscript's public title, or the genesis in full when the entry has none. The genesis is never
+elided in the JSON, where it remains the identifier `s2s drafts append <genesis> <cid>` takes.
+Then the version count, then the latest version's block time as `YYYY-MM-DD HH:mm` in UTC — no
+seconds, no `Z`. The order column is human output only;
 `--json` gains no index field, because the array order is the order.
 
 **An empty log prints nothing.** The list is the output; a zero-entry log has no row to make, and
@@ -1243,12 +1270,17 @@ unwritten by this Safe, so the rows are what the index names rather than what th
 module the Safe enabled prints nothing extra — including a factory-index module that is also on the
 enabled list, since being enabled is the fact the warning would deny.
 
-**No label is resolved by `list`.** A row is named by its genesis. The draft's `label` lives in the
-uploaded envelope, so showing it would cost one gateway read per draft; the result carries the
-genesis and the CID instead. `fetch` and `pull` do make that read — one per draft they write — so the
-note they name and the file they write use the label, and fall back to the genesis when the item
-carries none. Whether a draft *entry* should carry a label of its own is open
-([SPEC-author-drafts](SPEC-author-drafts.md#open-questions)).
+**The label comes from the module, not the envelope.** `list` reads `Entry.label` with the V2 ABI,
+so naming a row costs no gateway read. A module still on V1 answers a five-field `Entry`; the page
+read is retried with the V1 ABI, every label is absent, and the row prints its genesis. `fetch` and
+`pull` still read the item's own label when they write a note, falling back to the genesis when it
+carries none (see [SPEC-author-drafts](SPEC-author-drafts.md#reads)).
+
+**`label` refuses an unknown genesis with the module's error.** The command simulates
+`setLabel` as the Safe first; a row the module does not hold reverts `UnknownGenesis(genesis)` and
+nothing is sent. `label` trims the string and refuses over 128 bytes or an empty value before any
+read. A V1 module skips the write with one stderr line naming the upgrade. A Safe above one owner
+gets the encoded call back as `safeTx`, the same shape `works.append` uses.
 
 ### `drafts fetch` — one row, decrypted, as a note
 

@@ -8,8 +8,9 @@
 //
 // The list is one JSON record on the author Safe's records module under `works`.
 // `append` renders through `authorWrite` with the same options as `preview` and
-// records the path that render returns; the path is part of the entry, not an
-// option. It does not offer, publish or append a draft.
+// records the title, the path that render returns and the publication module;
+// the title and path are part of the entry, not options. It does not offer,
+// publish or append a draft.
 //
 // The write is a Safe self-call. A key that solely owns the Safe sends it; on a
 // multisig the call is returned in `safeTxs` and nothing is sent (`pending-safe`).
@@ -51,6 +52,7 @@ import {
   findWork,
   normaliseGenesis,
   normalisePath,
+  normaliseTitle,
   parseWorks,
   removeWorks,
   serialiseWorks,
@@ -190,6 +192,11 @@ async function writeWorks(
   return { state: 'written' };
 }
 
+/** The note's title, trimmed and non-empty, refused before any record write. */
+function requireTitle(write: AuthorWriteResult): string {
+  return normaliseTitle(write.title);
+}
+
 /** The render's page path, or a refusal that names what the render returned. */
 function requireRenderPath(write: AuthorWriteResult): string {
   const path = write.render?.path;
@@ -220,7 +227,9 @@ export async function runWorksRead(out: CliOut, deps: WorksDeps = worksDeps()): 
     { action: 'works', safe: author.safe, records: module, works: record.works },
     [
       `${String(record.works.length)} work${record.works.length === 1 ? '' : 's'} on ${author.safe}`,
-      ...record.works.map((entry) => `  ${entry.genesis}  ${entry.publication}  ${entry.path}`),
+      ...record.works.map(
+        (entry) => `  ${entry.title ?? entry.genesis}  ${entry.publication}  ${entry.path}`,
+      ),
     ].join('\n'),
   );
 }
@@ -251,7 +260,8 @@ export async function runWorksAppend(
 
   const genesis = normaliseGenesis(write.objectId);
   const path = requireRenderPath(write);
-  const entry: WorkEntry = { genesis, publication: getAddress(write.module), path };
+  const title = requireTitle(write);
+  const entry: WorkEntry = { genesis, publication: getAddress(write.module), path, title };
 
   const { address: safe, privateKey } = await deps.safe(ctx);
   const rpcUrl = requireRpc(deps.config());
@@ -269,6 +279,7 @@ export async function runWorksAppend(
       {
         action: 'works.append',
         genesis,
+        title,
         publication: entry.publication,
         path,
         count: next.works.length,
@@ -277,7 +288,8 @@ export async function runWorksAppend(
         safeTxs: written.safeTxs,
       },
       [
-        `Proposed ${genesis} for ${entry.publication}`,
+        `Proposed ${title} (${genesis}) for ${entry.publication}`,
+        `  title : ${entry.title ?? ''}`,
         `  path  : ${entry.path}`,
         `  works : ${String(next.works.length)}`,
         "  state : pending-safe — the Safe's owners must propose the call above",
@@ -293,17 +305,24 @@ export async function runWorksAppend(
       `the works record read back path ${stored.path} for ${genesis}, not ${entry.path} — the write may not have landed`,
     );
   }
+  if (stored.title !== entry.title) {
+    throw new CliError(
+      `the works record read back title ${JSON.stringify(stored.title ?? null)} for ${genesis}, not ${JSON.stringify(entry.title ?? null)} — the write may not have landed`,
+    );
+  }
   ctx.out.result(
     {
       action: 'works.append',
       genesis,
+      title: stored.title ?? title,
       publication: stored.publication,
       path: stored.path,
       count: readBack.works.length,
       entry: stored,
     },
     [
-      `Recorded ${genesis} for ${stored.publication}`,
+      `Recorded ${stored.title ?? title} (${genesis}) for ${stored.publication}`,
+      `  title : ${stored.title ?? ''}`,
       `  path  : ${stored.path}`,
       `  works : ${String(readBack.works.length)}`,
     ].join('\n'),
@@ -407,7 +426,7 @@ export const worksAppend: CommandSpec = {
   summary: 'Render a note and record it in the works list.',
   params: '<note>',
   detail:
-    "Renders the publication's current version with this note, like `s2s author preview`, then writes the genesis, publication module and the page path that preview returned as one entry. Refuses and writes nothing when the preview returns no root-absolute path. Makes no offer and appends no draft.",
+    "Renders the publication's current version with this note, like `s2s author preview`, then writes the note's title, its genesis, publication module and the page path that preview returned as one entry. Refuses and writes nothing when the title is blank or over 256 bytes, or when the preview returns no root-absolute path. Makes no offer and appends no draft.",
   flags: {
     ...NOTE_FLAGS,
   },
