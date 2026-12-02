@@ -832,6 +832,13 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
   `hasAgreement` through `evmRead` rather than building a provider of its own, and a page's
   destination is read once (`files/read`), with the confirming `files/stat` only when the
   bytes there already match the source's.
+- **No handle read on the render path (2026-12-02).** The render knows each item's author Safe
+  (`body.author`) and nothing about its handle: `S2SRegistry.nameOf(safe)` is not called, the
+  registry address sits in neither the manifest nor `endpoints`, and every call would spend one of
+  the same 50 requests that already carry the manifest, modules, config and gate reads. A per-item
+  lookup is unbounded in the item count and cannot ride there; one per page (the byline) is the only
+  bounded form. Whether the page resolves the name at render time or the reader resolves it when it
+  displays the address is open.
 - **Update batches (2026-11-25):** an update run costs 23 requests in the worst case: 17
   measured, plus 6 for a run whose assets tree and both root txt files all change. A page adds
   six: read the destination, cat the source, the stat that confirms its address, the path gate,
