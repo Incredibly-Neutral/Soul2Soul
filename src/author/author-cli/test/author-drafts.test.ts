@@ -164,6 +164,18 @@ describe('authorWrite appends to the drafts log', () => {
     return path;
   }
 
+  /** A note that carries a public `label` of its own, and a longer heading. */
+  function labelledNote(label: string, title = 'Hello'): string {
+    const dir = mkdtempSync(join(tmpdir(), 's2s-drafts-'));
+    dirs.push(dir);
+    const path = join(dir, 'note.md');
+    writeFileSync(
+      path,
+      `---\ntitle: "${title}"\nlabel: "${label}"\nencrypted: false\n---\n\n# ${title}\n\nbody\n`,
+    );
+    return path;
+  }
+
   it('appends the uploaded cid and reports the log count', async () => {
     const { ctx, genericTx, log } = fakeCtx();
     const path = note();
@@ -204,6 +216,27 @@ describe('authorWrite appends to the drafts log', () => {
     );
     // The write-back still records the upload the append named.
     expect(readFileSync(path, 'utf8')).toContain(`cid: ${CID}`);
+  });
+
+  it('writes the note\'s own label, not its heading, when it carries one', async () => {
+    const { ctx, genericTx } = fakeCtx();
+    const path = labelledNote('anijs', 'Aeneas: the refugee who founded Rome');
+
+    const result = await authorWrite(
+      ctx,
+      path,
+      PUBLICATION,
+      { render: false, publish: true, offer: false },
+      { draftsSeam: fakeSeam(1n), labelDeps },
+    );
+
+    expect(genericTx).toHaveBeenCalledWith(
+      MODULE,
+      JSON.stringify(DraftsModuleV2),
+      'setLabel',
+      [result.objectId, 'anijs'],
+      false,
+    );
   });
 
   it('appends before the offer, so a failed offer leaves the version recorded', async () => {

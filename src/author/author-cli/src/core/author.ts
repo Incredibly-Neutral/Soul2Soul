@@ -539,12 +539,14 @@ export async function authorWrite(
     );
     logAppendedDraft(ctx, draft);
     // The label is the manuscript's public title, written after the append so a
-    // label failure can never turn a landed version into a failed upload.
+    // label failure can never turn a landed version into a failed upload. A
+    // note that carries a `label` names itself with it; the heading title is
+    // the fallback.
     await recordDraftLabel(
       ctx,
       draft,
       author.address,
-      parsed.title,
+      parsed.label ?? parsed.title,
       deps.draftsSeam,
       deps.labelDeps,
     );
@@ -795,7 +797,14 @@ export async function offerContent(
     },
   );
   logAppendedDraft(ctx, draft);
-  await recordDraftLabel(ctx, draft, author.address, parsed.title, deps.draftsSeam, deps.labelDeps);
+  await recordDraftLabel(
+    ctx,
+    draft,
+    author.address,
+    parsed.label ?? parsed.title,
+    deps.draftsSeam,
+    deps.labelDeps,
+  );
 
   const service = await PublicationService.init(
     {

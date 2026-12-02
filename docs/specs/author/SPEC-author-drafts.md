@@ -102,9 +102,10 @@ never reads or writes a label.
   fit. Appending a version neither requires a label nor changes one.
 
 The CLI writes the label where the title is already known. After a real append,
-`s2s author upload` / `offer` / `publish` calls `setLabel(genesis, parsed.title)` as the author Safe,
-with the title trimmed and capped at 128 bytes; an empty or over-long title is not written and the
-append stands. `s2s drafts label <genesis> <label>` backfills one for an existing row under the same
+`s2s author upload` / `offer` / `publish` calls `setLabel(genesis, parsed.label ?? parsed.title)` as
+the author Safe: a note that carries a public `label` names itself with it, and the heading title is
+the fallback. The value is trimmed and capped at 128 bytes; an empty or over-long label is not written
+and the append stands. `s2s drafts label <genesis> <label>` backfills one for an existing row under the same
 rules: an unknown genesis fails with the module's own `UnknownGenesis`, and a Safe above one owner
 proposes the self-call instead of sending it. A V1 module has no `setLabel`, so both paths skip the
 write and say on stderr that the drafts module needs the V2 upgrade before labels are recorded. A
