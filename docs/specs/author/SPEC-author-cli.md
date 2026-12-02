@@ -67,8 +67,8 @@ The `signer` group is the fifth: a key that joins a Safe it did not create —
 Safe's draft log — `s2s drafts list` reads it, `s2s drafts append` records a version, and
 `s2s drafts fetch` / `s2s drafts pull` turn a row back into a note —
 [SPEC-author-drafts](SPEC-author-drafts.md). The `works` group is the seventh: the curated list of
-published works on that same Safe — `s2s works` reads it, `works append` records a rendered note,
-and `works remove` drops a work ([below](#the-authored-works-list-s2s-works)).
+published works on that same Safe — `s2s works list` reads it (bare `s2s works` is the same read),
+`works append` records a rendered note, and `works remove` drops a work ([below](#the-authored-works-list-s2s-works)).
 
 ```
 s2s author new       <name> [--key <0x…> | --mnemonic <words>] [--json]                         # add an author identity whose name is its handle (activates it; installs the author contracts)
@@ -80,7 +80,7 @@ s2s author address   [--json]                                                   
 s2s author init      [--json]                                                                     # deploy the Safe, install the author contracts, register the name (idempotent)
 s2s author migrate   [--json]                                                                     # move an installed Safe onto the modules the current factory predicts
 s2s author bio       [<text>] [--clear] [--json]                                                  # read the bio; write it, or clear it with --clear
-s2s works            [--json]                                                                     # the active author Safe's curated list of published works
+s2s works list       [--json]                                                                     # the active author Safe's curated list of published works
 s2s works append     <note> [--publication <ens>] [--allow-plaintext] [--json]                  # render a note and record it (no offer, no draft)
 s2s works remove     <genesis> [--publication <address>] [--json]                                 # drop a work, or one publication pair, from the list
 s2s author rename    <new> [--check] [--registry <addr>] [--records <addr>] [--json]            # rename the author and its .s2s handle; the store entry moves
@@ -551,22 +551,22 @@ factory; the module holds the bio, which is `s2s author bio`
 |---|---|
 | `DraftsModuleV1` (implementation) | `0x4Af56578974F04AF041CDE6CFB2676f9Ce96905C` |
 | `OwnerHistoryModuleV1` (implementation) | `0x72AEa9722fe3d615F36c2b28dd77117459078Bd0` |
-| `AuthorFactory` | `0xC70eEA1E873DDa4D260f080e3b1698fBC8BD9f2E` |
+| `AuthorFactory` | `0xeE0edDB23909f38eA39bb441aA95ed06e63e147c` |
 
 That table is a record of the deploy, not the authority: the factory is selected by the
 `contracts.authorFactory` config key (`S2S_AUTHOR_CONTRACTS_FACTORY`), so an environment can point
 at its own copy, and every implementation is whatever that factory reports.
 
-**The shipped default `0xC70e…` is a deployment of the previous factory, and it has no records
-role.** `pnpm deploy:authorcontracts` in `src/author/contracts` (needs `PROTOCOL_PRIVATE_KEY` and
-`PROTOCOL_SAFE_ADDRESS`) deploys `DraftsModuleV1`, `OwnerHistoryModuleV1`, `AuthorFactory`, then the
-records implementation from `@s2s/publication-contracts`, and calls `setRecordsImplementation`. That
-is a new factory at a new address, and the factory address is part of the CREATE2 preimage, so every
-author's records module lands at a new address too. Nothing migrates: a Safe's existing records
-module and its `bio` stay where they are. To use the new factory, point
-`contracts.authorFactory` (or `S2S_AUTHOR_CONTRACTS_FACTORY`) at it and run `s2s author init`, which
-installs a fresh records module; `bio` starts empty. The default and `.env` must be updated after
-that run.
+**The shipped default `0xeE0edDB23909f38eA39bb441aA95ed06e63e147c` is the live factory, and it
+carries the records role.** `pnpm deploy:authorcontracts` in `src/author/contracts` (needs
+`PROTOCOL_PRIVATE_KEY` and `PROTOCOL_SAFE_ADDRESS`) deploys `DraftsModuleV1`,
+`OwnerHistoryModuleV1`, `AuthorFactory`, then the records implementation from
+`@s2s/publication-contracts`, and calls `setRecordsImplementation`. The factory address is part of
+the CREATE2 preimage, so every author's records module lands at a new address too. Nothing
+migrates: a Safe's existing records module and its `bio` stay where they are. To use another
+factory, point `contracts.authorFactory` (or `S2S_AUTHOR_CONTRACTS_FACTORY`) at it and run
+`s2s author init`, which installs a fresh records module; `bio` starts empty. The previous factory
+`0xC70eEA1E873DDa4D260f080e3b1698fBC8BD9f2E` had no records role, and is not shipped.
 
 Both commands run the same sequence, in order:
 
@@ -749,10 +749,12 @@ A serialised value over 16384 bytes is refused with a usage error naming the cap
 written. A stored value that does not parse, has another version, repeats a pair or fails any field
 check is refused with a message naming what was found; the command never overwrites it to repair it.
 
-**`s2s works`** reads the record and prints it. It makes one `getRecord('works')` call, reports
+**`s2s works list`** reads the record and prints it. Bare `s2s works` runs the same read. It makes
+one `getRecord('works')` call, reports
 `works: []` and "no works yet" for an absent record, and exits `0` in both cases. Like `author bio`
 it resolves the records module on every run, and a module the Safe does not carry fails with the
-same `s2s author init` guidance.
+same `s2s author init` guidance. A factory whose `recordsImplementation()` reverts or answers
+nothing is reported as having no records implementation, naming the factory address.
 
 **`s2s works append <note>`** always runs the same render as `s2s author preview` — `authorWrite`
 with `render: true`, `publish: false`, `offer: false`, plus `--allow-plaintext` when given — and
@@ -1117,7 +1119,7 @@ is one constant (`IPFS_GATEWAY_BASE`) — serving them from the configured `ipfs
 ### `works` group — result types
 
 ```ts
-// s2s works [--json] — the curated list; one getRecord call
+// s2s works list [--json] — the curated list; one getRecord call (bare `s2s works` is the same)
 { action: 'works';
   safe: string;                    // the author Safe the records belong to
   records: string;                 // the records module address

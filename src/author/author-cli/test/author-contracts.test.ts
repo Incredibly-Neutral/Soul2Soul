@@ -27,7 +27,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   authorContractsFactory,
-  DEFAULT_AUTHOR_CONTRACTS_FACTORY,
   installAuthorContracts,
   migrateAuthorContracts,
   SAFE_GUARD_SLOT,
@@ -35,6 +34,7 @@ import {
   type AuthorContractsSeam,
   type EnabledAuthorModules,
 } from '../src/core/author-contracts';
+import { DEFAULT_AUTHOR_CONTRACTS_FACTORY } from '../src/core/configschema';
 import type { CliOut } from '../src/lib/out';
 import { readAuthors, writeAuthors, writeBackAuthorContracts } from '../src/core/authors';
 import type { CliConfig } from '../src/core/config';
@@ -1166,8 +1166,11 @@ describe('authorContractsFactory', () => {
     expect(authorContractsFactory(configWith())).toBe(FACTORY);
   });
 
-  it('falls back to the env var, then to the shipped default', () => {
+  it('falls back to the env var, then to the live shipped default', () => {
     delete process.env.S2S_AUTHOR_CONTRACTS_FACTORY;
+    expect(DEFAULT_AUTHOR_CONTRACTS_FACTORY).toBe(
+      '0xeE0edDB23909f38eA39bb441aA95ed06e63e147c',
+    );
     expect(authorContractsFactory({} as unknown as CliConfig)).toBe(
       DEFAULT_AUTHOR_CONTRACTS_FACTORY,
     );

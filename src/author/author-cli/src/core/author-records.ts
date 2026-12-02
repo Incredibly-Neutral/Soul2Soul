@@ -237,17 +237,33 @@ function answersAbsent(err: unknown): boolean {
   return false;
 }
 
+/**
+ * A factory read whose address may be zero or, on an older deployment, absent.
+ * A revert or empty data means the factory answers nothing; a transport failure
+ * still throws.
+ */
+async function readFactoryAddress(read: () => Promise<Address>): Promise<Address | null> {
+  try {
+    const answer = await read();
+    return answer === ZERO_ADDRESS ? null : getAddress(answer.toLowerCase());
+  } catch (err) {
+    if (answersAbsent(err)) return null;
+    throw err;
+  }
+}
+
 /** `recordsImplementation()`; the zero address is reported as null. */
 export async function readRecordsImplementation(opts: {
   factory: Address;
   rpcUrl: string;
 }): Promise<Address | null> {
-  const implementation = await clientFor(opts.rpcUrl).readContract({
-    address: opts.factory,
-    abi: AuthorFactory,
-    functionName: 'recordsImplementation',
-  });
-  return implementation === ZERO_ADDRESS ? null : getAddress(implementation.toLowerCase());
+  return readFactoryAddress(() =>
+    clientFor(opts.rpcUrl).readContract({
+      address: opts.factory,
+      abi: AuthorFactory,
+      functionName: 'recordsImplementation',
+    }),
+  );
 }
 
 /** `recordsModuleAddress(safe)`; the zero address is reported as null. */
@@ -256,13 +272,14 @@ export async function readRecordsModuleAddress(opts: {
   safe: Address;
   rpcUrl: string;
 }): Promise<Address | null> {
-  const module = await clientFor(opts.rpcUrl).readContract({
-    address: opts.factory,
-    abi: AuthorFactory,
-    functionName: 'recordsModuleAddress',
-    args: [opts.safe],
-  });
-  return module === ZERO_ADDRESS ? null : getAddress(module.toLowerCase());
+  return readFactoryAddress(() =>
+    clientFor(opts.rpcUrl).readContract({
+      address: opts.factory,
+      abi: AuthorFactory,
+      functionName: 'recordsModuleAddress',
+      args: [opts.safe],
+    }),
+  );
 }
 
 /** `recordsModule(safe)`; the zero address is reported as null. */
@@ -271,13 +288,14 @@ export async function readRecordsModule(opts: {
   safe: Address;
   rpcUrl: string;
 }): Promise<Address | null> {
-  const module = await clientFor(opts.rpcUrl).readContract({
-    address: opts.factory,
-    abi: AuthorFactory,
-    functionName: 'recordsModule',
-    args: [opts.safe],
-  });
-  return module === ZERO_ADDRESS ? null : getAddress(module.toLowerCase());
+  return readFactoryAddress(() =>
+    clientFor(opts.rpcUrl).readContract({
+      address: opts.factory,
+      abi: AuthorFactory,
+      functionName: 'recordsModule',
+      args: [opts.safe],
+    }),
+  );
 }
 
 /** `getRecord(key)`; an absent record (a revert) reads as null, not an error. */

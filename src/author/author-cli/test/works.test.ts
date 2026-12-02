@@ -9,6 +9,7 @@
 // ============================================================================
 
 import { mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -26,13 +27,19 @@ import {
   worksRemove,
   type WorksDeps,
 } from '../src/commands/works';
+import { worksHelpEntries, resolveWorksAction } from '../src/commands/index';
 import type { AuthorWriteResult } from '../src/core/author';
-import type { RecordsResolution } from '../src/core/author-records';
-import { WORKS_KEY, WORKS_MAX_BYTES } from '../src/core/author-records';
+import {
+  defaultRecordsSeam,
+  resolveRecords,
+  WORKS_KEY,
+  WORKS_MAX_BYTES,
+  type RecordsResolution,
+} from '../src/core/author-records';
 import type { AuthorsStore } from '../src/core/authors';
 import type { CliConfig } from '../src/core/config';
 import type { CliContext } from '../src/core/context';
-import { parseArgs } from '../src/lib/args';
+import { commandHelp, parseArgs } from '../src/lib/args';
 import { ActionError, CliError, UsageError } from '../src/lib/errors';
 import type { CliOut } from '../src/lib/out';
 import { normaliseGenesis, normalisePath, parseWorks, serialiseWorks } from '../src/core/works';
@@ -84,6 +91,43 @@ function store(): AuthorsStore {
 }
 
 const CONFIG = { rpc: { l1: [], l2: ['http://127.0.0.1:8545'] } } as unknown as CliConfig;
+
+/** A local RPC that answers every call with a revert, as an old factory does. */
+async function revertingRpc(): Promise<{ url: string; close: () => Promise<void> }> {
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk: Buffer) => {
+      body += chunk.toString();
+    });
+    req.on('end', () => {
+      const id = (JSON.parse(body) as { id?: number | string }).id ?? 1;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id,
+          error: { code: -32000, message: 'execution reverted', data: '0x' },
+        }),
+      );
+    });
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('no port');
+  return {
+    url: `http://127.0.0.1:${String(address.port)}`,
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.closeAllConnections();
+        server.close((err) => {
+          if (err) reject(err);
+          else resolve();
+        });
+      }),
+  };
+}
 
 function writeResult(overrides: Partial<AuthorWriteResult> = {}): AuthorWriteResult {
   return {
@@ -229,6 +273,45 @@ describe('s2s works (read)', () => {
     const sink = capture();
 
     await expect(runWorksRead(sink.out, deps)).rejects.toThrow(/s2s author init/);
+  });
+
+  it('treats a factory whose recordsImplementation() reverts as no implementation', async () => {
+    const rpc = await revertingRpc();
+    try {
+      const resolution = await resolveRecords(
+        { safe: SAFE, rpcUrl: rpc.url, factory: FACTORY },
+        { ...defaultRecordsSeam, readHasCode: () => Promise.resolve(true) },
+      );
+      expect(resolution).toEqual({
+        factory: FACTORY,
+        deployed: true,
+        implementation: null,
+        address: null,
+        recorded: null,
+      });
+
+      const config = { rpc: { l1: [], l2: [rpc.url] } } as unknown as CliConfig;
+      const deps: WorksDeps = {
+        ...fakeDeps().deps,
+        config: () => config,
+        resolve: (opts) =>
+          resolveRecords(
+            { ...opts, factory: FACTORY },
+            { ...defaultRecordsSeam, readHasCode: () => Promise.resolve(true) },
+          ),
+      };
+      const sink = capture();
+      const error = await runWorksRead(sink.out, deps).then(
+        () => undefined,
+        (err: unknown) => err as Error,
+      );
+
+      expect(error?.message).toContain('has no records implementation');
+      expect(error?.message).toContain(FACTORY);
+      expect(error?.message).not.toMatch(/ContractFunctionExecutionError|viem/i);
+    } finally {
+      await rpc.close();
+    }
   });
 });
 
@@ -539,11 +622,36 @@ describe('the works record', () => {
 describe('registration', () => {
   it('exposes the three actions without a path flag', () => {
     // The registry stays the single declaration of names; this just reads it.
-    expect(worksRead.name).toBe('works');
+    expect(worksRead.name).toBe('list');
     expect(worksAppend.name).toBe('append');
     expect(worksAppend.params).toBe('<note>');
     expect(worksAppend.flags).not.toHaveProperty('path');
     expect(worksRemove.name).toBe('remove');
     expect(worksRemove.params).toBe('<genesis>');
+  });
+
+  it('resolves both spellings of the read to the same command', () => {
+    expect(resolveWorksAction(undefined)).toEqual({ kind: 'store', command: worksRead });
+    expect(resolveWorksAction('list')).toEqual({ kind: 'store', command: worksRead });
+    expect(resolveWorksAction('append')).toEqual({ kind: 'content', command: worksAppend });
+    expect(resolveWorksAction('remove')).toEqual({ kind: 'store', command: worksRemove });
+    expect(resolveWorksAction('nope')).toBeUndefined();
+  });
+
+  it('prints `s2s works list`, never `s2s works works`', () => {
+    const labels = worksHelpEntries.map((entry) =>
+      [entry.name, entry.params].filter(Boolean).join(' '),
+    );
+    expect(labels).toEqual(['list', 'append <note>', 'remove <genesis>']);
+
+    const help = commandHelp(
+      'works',
+      worksRead.name,
+      worksRead.summary,
+      worksRead.flags,
+      worksRead.params,
+    );
+    expect(help.startsWith('s2s works list ')).toBe(true);
+    expect(help).not.toContain('works works');
   });
 });
