@@ -538,15 +538,16 @@ export async function authorWrite(
       },
     );
     logAppendedDraft(ctx, draft);
-    // The label is the manuscript's public title, written after the append so a
-    // label failure can never turn a landed version into a failed upload. A
-    // note that carries a `label` names itself with it; the heading title is
-    // the fallback.
+    // The label is the note's own `label` and nothing else: a public short name
+    // the author chose. It is written after the append, so a label failure can
+    // never turn a landed version into a failed upload. A note without a label
+    // gets no label, and `drafts list` shows its genesis instead; the heading is
+    // the document's title, not its public name.
     await recordDraftLabel(
       ctx,
       draft,
       author.address,
-      parsed.label ?? parsed.title,
+      parsed.label ?? '',
       deps.draftsSeam,
       deps.labelDeps,
     );
@@ -801,7 +802,7 @@ export async function offerContent(
     ctx,
     draft,
     author.address,
-    parsed.label ?? parsed.title,
+    parsed.label ?? '',
     deps.draftsSeam,
     deps.labelDeps,
   );
