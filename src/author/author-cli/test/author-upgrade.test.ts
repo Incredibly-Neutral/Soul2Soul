@@ -64,6 +64,8 @@ interface FakeOptions {
   targets?: UpgradeTargets;
   code?: Address[];
   recordsApproved?: boolean;
+  /** The factory records a module for the Safe but the Safe's list does not carry it. */
+  recordsEnabled?: boolean;
   /** The owner-history module exists but is not on the Safe's enabled list. */
   omitHistory?: boolean;
   owners?: Address[];
@@ -90,7 +92,7 @@ function fakeChain(options: FakeOptions = {}) {
   const enabled: Address[] = [
     drafts,
     ...(options.omitHistory === true ? [] : [ownerHistory]),
-    ...(records === null ? [] : [records]),
+    ...(records === null || options.recordsEnabled === false ? [] : [records]),
   ];
   const enabledModules: EnabledAuthorModules = {
     modules: enabled,
@@ -245,6 +247,26 @@ describe('upgradeAuthorModules', () => {
     const decoded = decodeFunctionData({ abi: UPGRADE_ABI, data: call.data });
     expect(decoded.functionName).toBe('upgradeTo');
     expect(decoded.args[0].toLowerCase()).toBe(NEW_DRAFTS.toLowerCase());
+  });
+
+  it('skips a records module the factory records but the Safe has not enabled', async () => {
+    const { seam, calls, implementations } = fakeChain({
+      recordsEnabled: false,
+      implementations: {
+        [DRAFTS]: DRAFTS,
+        [HISTORY]: HISTORY,
+        [RECORDS]: OLD_RECORDS,
+      },
+      targets: { drafts: DRAFTS, ownerHistory: HISTORY, records: NEW_RECORDS },
+    });
+
+    const result = await upgradeAuthorModules(upgradeArgs(), seam);
+
+    expect(result.modules.map((module) => module.kind)).toEqual(['drafts', 'owner-history']);
+    expect(result.modules.find((module) => module.kind === 'records')).toBeUndefined();
+    expect(calls).toEqual([]);
+    expect(result.txs).toEqual([]);
+    expect(implementations.get(RECORDS.toLowerCase())).toBe(OLD_RECORDS);
   });
 
   it('skips records when its own factory has not approved the target', async () => {
