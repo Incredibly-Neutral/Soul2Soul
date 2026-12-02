@@ -67,11 +67,34 @@ refuses more than 128 bytes with `LabelTooLong`, treats an empty string as "clea
 `fetchAllPaged`; `labelOf` answers `""` for an unknown genesis. `NAME()` says V2, but the role id
 is V1's id unchanged: labels are not part of what makes a contract a drafts module. Upgrade a V1
 proxy with `upgradeTo(V2)`, never `upgradeToAndCall` (OZ 4.9.6 forces the delegatecall and this
-module has no fallback). `AuthorFactory.setDraftsImplementation` is the only switch needed; a proxy
-created after it is V2.
+module has no fallback). `AuthorFactory.setDraftsImplementation` is the only switch needed, and
+`pnpm deploy:draftsv2` does it; a proxy created after it is V2.
 `pnpm compile && pnpm test`; `pnpm deploy:authorcontracts` deploys both author implementations,
 the factory, and the records implementation, sets it, and prints the four addresses.
 `pnpm deploy:registry` deploys the registry on Base (see below).
+
+## Deploying `DraftsModuleV2`
+
+`pnpm deploy:draftsv2` deploys a `DraftsModuleV2` implementation and calls
+`setDraftsImplementation` on an existing factory. It deploys with no constructor arguments, waits
+for each receipt, and reads `draftsImplementation()` back to verify the pointer; the implementation
+address and both transaction hashes are printed.
+
+| env var                         | required | meaning                                                          |
+| ------------------------------- | -------- | ---------------------------------------------------------------- |
+| `PROTOCOL_PRIVATE_KEY`          | yes      | the factory's `deployer()` key; pays gas                         |
+| `S2S_AUTHOR_CONTRACTS_FACTORY`  | yes      | the live factory; there is no default                            |
+| `VITE_DRPC_API_KEY`             | no       | falls back to `https://mainnet.base.org`                          |
+
+The script refuses to run when the RPC is not Base, the factory has no code, `protocolSafe()` is
+zero, or the key's address is not the factory's `deployer()`. `setDraftsImplementation` appends to
+an implementation history that is permanent, so the script checks again after the deploy: if the
+factory already points at the address it just deployed, it exits 0 with a note and sends nothing.
+
+Nothing is installed on a Safe by this. Every Safe that already has a drafts proxy keeps its
+current implementation until that Safe sends its own `upgradeTo(<V2 address>)` — not
+`upgradeToAndCall`. `s2s author upgrade` sends exactly that. A drafts proxy created after this run
+is V2 from its constructor.
 
 ## Handles: `S2SRegistry`
 
