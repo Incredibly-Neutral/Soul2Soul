@@ -10,7 +10,7 @@
 > **Type:** component spec. It owns the drafts half of one package — `src/author/contracts`,
 > `DraftsModuleV1`, `DraftsModuleV2` and their side of `AuthorFactory` — and the meaning of the log it keeps.
 >
-> **Status:** the package is written and tested (`src/author/contracts`, 23 node-test cases for the
+> **Status:** the package is written and tested (`src/author/contracts`, 28 node-test cases for the
 > drafts modules) and V1 is deployed on Base — implementation `0x4Af56578974F04AF041CDE6CFB2676f9Ce96905C`, via
 > `AuthorFactory` `0xeE0edDB23909f38eA39bb441aA95ed06e63e147c`. `DraftsModuleV2` adds a per-genesis label
 > and is in this tree, not yet deployed. The previous factory
@@ -180,7 +180,10 @@ storage declarations and `label` at the end of `Entry`. It keeps `IDraftsModule`
 `0xefb74036`, keeps `proxiableUUID`, and keeps `_authorizeUpgrade` as `onlySafe`, so a proxy created
 over V1 takes V2's code with the same `upgradeTo` and no migration call. The label of every genesis is
 empty until the Safe sets one, which is the same state a genesis had before the field existed. A V1
-proxy cannot call `setLabel` — V1's code has no such function — until it has been upgraded.
+proxy cannot call `setLabel` — V1's code has no such function — until it has been upgraded. A V2-ABI
+reader pointed at an unupgraded V1 proxy fails to decode (`labelOf` reverts, and a five-field `Entry`
+does not match the six the V2 ABI declares), so treat that failure as "no labels" and fall back to
+the V1 read.
 
 **Discovery is ERC-165, not the name.** The module answers
 `supportsInterface(0xefb74036)` — the id of `IDraftsModule`, which is `append`, `isDraft`,
