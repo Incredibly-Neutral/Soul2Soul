@@ -114,6 +114,14 @@ export interface FileConfig {
   contracts?: { authorFactory?: string; registry?: string };
 }
 
+/**
+ * The `AuthorFactory` this CLI installs through: the live deployment on Base.
+ * It cannot be re-read from a chain here, so it ships as the one default named
+ * by both the field registry and the builtin layer, and is overridable
+ * (`contracts.authorFactory` / `S2S_AUTHOR_CONTRACTS_FACTORY`).
+ */
+export const DEFAULT_AUTHOR_CONTRACTS_FACTORY = '0xeE0edDB23909f38eA39bb441aA95ed06e63e147c';
+
 /** One settable leaf. `path` uses `*` for "one map label" (e.g. `pinning.*.key`). */
 export interface ConfigFieldSpec {
   path: string;
@@ -203,7 +211,7 @@ export const CONFIG_FIELDS: readonly ConfigFieldSpec[] = [
   {
     path: 'contracts.authorFactory',
     env: ['S2S_AUTHOR_CONTRACTS_FACTORY'],
-    default: '0xC70eEA1E873DDa4D260f080e3b1698fBC8BD9f2E',
+    default: DEFAULT_AUTHOR_CONTRACTS_FACTORY,
   },
   // The handle registry. Zero until it is deployed: an address with no code is
   // reported as "not deployed yet", never as an RPC failure.
@@ -265,7 +273,7 @@ export const BUILTIN_FILE_CONFIG: FileConfig = {
   // Filecoin RPC are: a missing or replaced defaults file must not leave the
   // author contracts uninstallable.
   contracts: {
-    authorFactory: '0xC70eEA1E873DDa4D260f080e3b1698fBC8BD9f2E',
+    authorFactory: DEFAULT_AUTHOR_CONTRACTS_FACTORY,
     // The handle registry. The zero address is the honest floor: no code at it,
     // so `s2s author rename` says the registry is not deployed yet.
     registry: '0x0000000000000000000000000000000000000000',

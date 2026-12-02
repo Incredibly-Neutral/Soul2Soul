@@ -109,7 +109,7 @@ import {
   type EnsureAuthorSafeOptions,
 } from './author-safe';
 import { bundlerEndpoints, type CliConfig } from './config';
-import { defaultForPath, textValue } from './configschema';
+import { DEFAULT_AUTHOR_CONTRACTS_FACTORY, defaultForPath, textValue } from './configschema';
 
 /** The zero address, spelled once: "no guard installed" is this, not `null`. */
 const ZERO_ADDRESS: Address = '0x0000000000000000000000000000000000000000';
@@ -204,14 +204,6 @@ const SUPPORTS_INTERFACE_ABI = [
     type: 'function',
   },
 ] as const;
-
-/**
- * The `AuthorFactory` this CLI installs through: the address the deploy
- * transcript reported. It cannot be re-read from a chain here, so it ships as a
- * default and is overridable (`contracts.authorFactory` / `S2S_AUTHOR_CONTRACTS_FACTORY`).
- */
-export const DEFAULT_AUTHOR_CONTRACTS_FACTORY: Address =
-  '0xC70eEA1E873DDa4D260f080e3b1698fBC8BD9f2E';
 
 /** What is installed on one author Safe today. Every member is an address. */
 export interface AuthorContracts {

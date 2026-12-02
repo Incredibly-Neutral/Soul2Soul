@@ -30,10 +30,9 @@ import {
   findDraftsCommand,
   findPublicationCommand,
   findSignerCommand,
-  findWorksCommand,
-  findWorksStoreCommand,
   draftsHelpEntries,
   publicationCommands,
+  resolveWorksAction,
   signerHelpEntries,
   worksHelpEntries,
   worksRead,
@@ -253,32 +252,36 @@ async function main(argv: string[]): Promise<number> {
       await worksRead.run(out, { flags: parsed.flags, positionals: parsed.positionals.slice(1) });
       return 0;
     }
-    const storeCommand = findWorksStoreCommand(action);
-    if (storeCommand) {
-      const text = commandHelp(
-        'works',
-        storeCommand.name,
-        storeCommand.summary,
-        storeCommand.flags,
-        storeCommand.params,
-        storeCommand.detail,
-      );
-      if (wantHelp) {
-        out.result({ help: text }, text);
-        return 0;
-      }
-      const parsed = parseCommandArgs(argv, storeCommand.flags);
-      await storeCommand.run(out, {
+    const resolved = resolveWorksAction(action);
+    if (!resolved) {
+      throw new UsageError(`unknown works action '${action}' — expected 'list', 'append' or 'remove'`);
+    }
+    const command = resolved.command;
+    const text = commandHelp(
+      'works',
+      command.name,
+      command.summary,
+      command.flags,
+      command.params,
+      command.detail,
+    );
+    if (wantHelp) {
+      out.result({ help: text }, text);
+      return 0;
+    }
+    if (resolved.kind === 'store') {
+      const parsed = parseCommandArgs(argv, resolved.command.flags);
+      await resolved.command.run(out, {
         flags: parsed.flags,
         positionals: parsed.positionals.slice(2),
       });
       return 0;
     }
-    const command = findWorksCommand(action);
-    if (!command) {
-      throw new UsageError(`unknown works action '${action}' — expected 'append' or 'remove'`);
-    }
-    return runContextCommand(out, command, argv, { group: 'works', offset: 2, wantHelp });
+    return runContextCommand(out, resolved.command, argv, {
+      group: 'works',
+      offset: 2,
+      wantHelp,
+    });
   }
 
   // The five content verbs answer without the `author` prefix. Exact names

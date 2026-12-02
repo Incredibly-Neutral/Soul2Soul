@@ -12,8 +12,8 @@
 >
 > **Status:** the package is written and tested (`src/author/contracts`, 15 node-test cases for this
 > module) and deployed on Base — implementation `0x4Af56578974F04AF041CDE6CFB2676f9Ce96905C`, via
-> `AuthorFactory`. The shipped default `0xC70eEA1E873DDa4D260f080e3b1698fBC8BD9f2E` is a deployment
-> of the previous factory and has no records role. The **per-Safe proxy is
+> `AuthorFactory` `0xeE0edDB23909f38eA39bb441aA95ed06e63e147c`. The previous factory
+> `0xC70eEA1E873DDa4D260f080e3b1698fBC8BD9f2E` carried no records role and is not shipped. The **per-Safe proxy is
 > installed by the CLI** (`s2s author new`, or `s2s author init` for an author that already exists),
 > which calls `createDraftsModule(safe)`, and the Safe enables the proxy in the same transaction that
 > installs the owner-history guard — see [SPEC-author-cli](SPEC-author-cli.md#installing-the-author-contracts). The interface below is

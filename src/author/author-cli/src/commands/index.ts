@@ -127,6 +127,26 @@ export function findWorksStoreCommand(name: string): StoreCommandSpec | undefine
   return worksCommands.find((command) => command.name === name);
 }
 
+/**
+ * Resolve the token after `s2s works`: `list` is the read, and no token is the
+ * same read. `append` needs a context; `remove` does not.
+ */
+export function resolveWorksAction(
+  action: string | undefined,
+):
+  | { kind: 'store'; command: StoreCommandSpec }
+  | { kind: 'content'; command: CommandSpec }
+  | undefined {
+  if (action === undefined || action === 'list') {
+    return { kind: 'store', command: worksRead };
+  }
+  const store = findWorksStoreCommand(action);
+  if (store) return { kind: 'store', command: store };
+  const content = findWorksCommand(action);
+  if (content) return { kind: 'content', command: content };
+  return undefined;
+}
+
 /** Help order for `s2s author --help`: identity first, then content. */
 export const authorHelpEntries: readonly { name: string; summary: string; params?: string }[] = [
   ...authorStoreCommands,
