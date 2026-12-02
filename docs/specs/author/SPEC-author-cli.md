@@ -39,6 +39,14 @@
 > See [the author rename](#the-author-rename-s2s-author-rename) and
 > [SPEC-author-identity](SPEC-author-identity.md#the-handle-registry).
 >
+> **Module upgrades (2026-12-02):** an installed Safe can move its drafts, owner-history and
+> records proxies to the factory's current implementations without changing address, via
+> `s2s author upgrade`. The call is `upgradeTo(target)` per proxy, sent in the order drafts, owner
+> history, records; each is proved by re-reading the EIP-1967 slot. `upgradeTo` is the empty upgrade:
+> OZ 4.9.6's `upgradeToAndCall(impl, 0x)` forces the delegatecall and these implementations have no
+> fallback. Records is skipped when its own factory has not approved the target. See
+> [Upgrading the author modules](#upgrading-the-author-modules-s2s-author-upgrade).
+>
 > **Blank-slate rule (SPEC-author-hosts):** this package reuses **only** what already lives in
 > `@s2s/soul2soul-shared`. It never imports `neutralpress`/`0xobsidian` internals; every runtime
 > adapter is written fresh for node.
@@ -79,6 +87,7 @@ s2s author info      [--json]                                                   
 s2s author address   [--json]                                                                     # alias of `author info`, action 'author.address'; vscode + nvim call it
 s2s author init      [--json]                                                                     # deploy the Safe, install the author contracts, register the name (idempotent)
 s2s author migrate   [--json]                                                                     # move an installed Safe onto the modules the current factory predicts
+s2s author upgrade   [--dry-run] [--module <drafts|owner-history|records>] [--json]                 # upgrade the Safe's enabled modules to the factory's current implementations
 s2s author bio       [<text>] [--clear] [--json]                                                  # read the bio; write it, or clear it with --clear
 s2s works list       [--json]                                                                     # the active author Safe's curated list of published works
 s2s works append     <note> [--publication <ens>] [--allow-plaintext] [--json]                  # render a note and record it (no offer, no draft)
@@ -698,6 +707,48 @@ addresses are recorded in the author row's `contracts` field when — and only w
 is really in the slot. The records module is not part of this field: `s2s author bio` resolves it
 from the chain on every run, because an address in the store would name a module the Safe may have
 removed. The chain stays the truth and the row is only what saves a read.
+
+### Upgrading the author modules (`s2s author upgrade`)
+
+The factory names the implementation each role deploys next: `draftsImplementation()`,
+`ownerHistoryImplementation()` and `recordsImplementation()`. A Safe keeps the proxies it enabled,
+so adopting a newer implementation is a Safe self-call on each proxy, not a new install.
+`s2s author upgrade` makes that move in place and leaves the Safe address, its enabled list and the
+records on it unchanged. `s2s author migrate` is the other path: a new generation of modules created
+for the Safe.
+
+The command reads what the Safe carries the way the install does: the enabled-module list,
+classified by ERC-165 role for drafts and owner history, and `recordsModule(safe)` from the author
+factory, admitted only when the enabled list carries that address. Each proxy's current
+implementation is read from the EIP-1967 slot
+(`getStorageAt(proxy, 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc)`). A
+module whose slot already names the factory's target is `current` and nothing is sent for it.
+
+For each module that differs, in the order drafts, owner history, records, the Safe sends
+`upgradeTo(target)` to that proxy. It is the empty upgrade rather than `upgradeToAndCall(target, 0x)`:
+OZ 4.9.6 forces the delegatecall on that path, and these implementations have no fallback, so the
+empty-calldata variant reverts. `--module <kind>` restricts the run to one role; a role
+the Safe has not enabled is refused rather than upgraded, and a target with no code on the factory is
+refused. `--dry-run` prints the same plan and sends nothing.
+
+The records module is the one role with a second gate. Its own `FACTORY()` and
+`moduleKind()` are read from the proxy, and that factory's `isApproved(moduleKind, target)` must
+answer true before the call is sent, because `_authorizeUpgrade` reverts for an unapproved target.
+When it answers false the module is `skipped` with a note and nothing is sent; the rest of the run
+is unaffected.
+
+**A sent userOp is not an upgrade.** Every send is followed by a re-read of the proxy's
+implementation slot, and only a slot that names the target counts. A slot that still names something
+else throws a `CliError` naming the module; the transaction hash is not proof.
+
+On a Safe this key does not solely own, every call is a Safe self-call and cannot be sent by one
+signer. The modules that differ are reported `pending-safe`, the calls are returned in `safeTxs` in
+the same order, and nothing is sent. A run with no difference, or a Safe carrying none of the three
+modules, prints one line and exits 0.
+
+The `--json` result is `author.upgrade` with `safe` and `modules: [{ kind, address, from, to, state }]`,
+where `state` is one of `current`, `skipped`, `upgraded`, `pending-safe` or `dry-run`, plus `txs` and,
+when the Safe needs signatures, `safeTxs`.
 
 ### The author profile records (`s2s author bio`)
 

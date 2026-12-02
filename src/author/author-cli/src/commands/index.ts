@@ -28,6 +28,7 @@ import { draftsPull } from './drafts-pull';
 import { authorAddress, authorInfo } from './address';
 import { authorInit } from './init';
 import { authorMigrate } from './migrate';
+import { authorUpgrade } from './upgrade';
 // The store table lives in its own module so `cli.ts` (and tests) can reach it
 // without the content-command graph.
 export { authorStoreCommands, findAuthorStoreCommand } from './author-store';
@@ -55,6 +56,7 @@ export const authorCommands: CommandSpec[] = [
   authorAddress,
   authorInit,
   authorMigrate,
+  authorUpgrade,
 ];
 
 /**
