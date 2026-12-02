@@ -144,6 +144,8 @@ export function rootTxFromTrace(trace: unknown[] | undefined): RootTxOutcome | u
 export interface AuthorWriteResult {
   /** Stable on-chain identity (genesis objectId). */
   objectId: string;
+  /** The note's own title, as parsed for the render and the signed body. */
+  title: string;
   /** Kubo root CID of the signed content JSON. */
   kuboCid: string;
   /** Publication ENS name (e.g. name.soul2soul.eth). */
@@ -585,6 +587,7 @@ export async function authorWrite(
 
   return {
     objectId,
+    title: parsed.title,
     kuboCid,
     publication,
     subdomain,

@@ -20,6 +20,7 @@ const CID = 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi';
 
 const RESULT = {
   objectId: '0x' + 'ab'.repeat(32),
+  title: 'A note',
   kuboCid: CID,
   publication: 'test.soul2soul.eth',
   subdomain: 'test',
