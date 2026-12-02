@@ -155,6 +155,15 @@ describe('authorWrite appends to the drafts log', () => {
     return path;
   }
 
+  /** A note whose parsed title is blank: no usable filename stem, blank frontmatter. */
+  function untitledNote(): string {
+    const dir = mkdtempSync(join(tmpdir(), 's2s-drafts-'));
+    dirs.push(dir);
+    const path = join(dir, '.md');
+    writeFileSync(path, '---\ntitle: "   "\nencrypted: false\n---\n\nbody\n');
+    return path;
+  }
+
   it('appends the uploaded cid and reports the log count', async () => {
     const { ctx, genericTx, log } = fakeCtx();
     const path = note();
@@ -339,6 +348,47 @@ describe('authorWrite appends to the drafts log', () => {
 
     expect(result.draft?.genesis).toBe(result.objectId);
     expect((genericTx.mock.calls as unknown[][]).map((call) => call[2])).toEqual(['append']);
+  });
+
+  it('warns, and keeps the append result, when the label write fails after it landed', async () => {
+    const { ctx, genericTx, warn } = fakeCtx();
+    const path = note();
+    const failingLabel = {
+      readOwners: () => Promise.reject(new Error('owners read failed')),
+    };
+
+    const result = await authorWrite(
+      ctx,
+      path,
+      PUBLICATION,
+      { render: false, publish: true, offer: false },
+      { draftsSeam: fakeSeam(1n), labelDeps: failingLabel },
+    );
+
+    // The append is the fact that counts; the label is a follow-up that may fail.
+    expect(result.draft?.genesis).toBe(result.objectId);
+    expect((genericTx.mock.calls as unknown[][]).map((call) => call[2])).toEqual(['append']);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('the version landed but its label was not written'),
+    );
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('owners read failed'));
+  });
+
+  it('writes no label for an empty title, and the append still lands', async () => {
+    const { ctx, genericTx, warn } = fakeCtx();
+    const path = untitledNote();
+
+    const result = await authorWrite(
+      ctx,
+      path,
+      PUBLICATION,
+      { render: false, publish: true, offer: false },
+      { draftsSeam: fakeSeam(1n), labelDeps },
+    );
+
+    expect(result.draft?.genesis).toBe(result.objectId);
+    expect((genericTx.mock.calls as unknown[][]).map((call) => call[2])).toEqual(['append']);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it('does not touch the log on a preview', async () => {

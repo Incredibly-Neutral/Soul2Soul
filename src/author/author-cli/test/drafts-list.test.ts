@@ -256,6 +256,26 @@ describe('readDrafts', () => {
     expect(drafts[0]).not.toHaveProperty('label');
   });
 
+  it('rethrows the V2 error when the V1 fallback fails too', async () => {
+    const chain = fakeSeam({ enabled: DRAFTS });
+    const abis: (string | undefined)[] = [];
+    const bothFail: DraftsSeam = {
+      ...chain.seam,
+      readCount: () => Promise.resolve(1n),
+      readPage: (_opts, abi) => {
+        abis.push(abi);
+        return Promise.reject(new Error(abi === 'v2' ? 'the V2 read failed' : 'the V1 read failed'));
+      },
+    };
+
+    // A broken transport is not an empty log: the original error names the read
+    // that failed, and the caller must see it rather than zero drafts.
+    await expect(readDrafts({ address: DRAFTS, rpcUrl: RPC }, bothFail)).rejects.toThrow(
+      'the V2 read failed',
+    );
+    expect(abis).toEqual(['v2', 'v1']);
+  });
+
   it('does not ask for one more page when the count is a multiple of the page size', async () => {
     const log = Array.from({ length: 200 }, (_, index) => raw(index));
     const chain = fakeSeam({ enabled: DRAFTS, log });
