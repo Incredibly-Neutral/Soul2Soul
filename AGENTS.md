@@ -102,6 +102,10 @@ Every complete task ends in a PR a human approves — never a silent ff-merge in
   human approves/merges → `git fetch origin && git merge --ff-only origin/main` → remove the
   worktree and branch.
 - PRs base on `origin/main`; keep local main equal to it before opening one.
+
+Before pushing to a PR branch or reporting on a PR, check its state
+(`gh pr view <n> --json state,mergedAt`). A merged PR takes a new branch from `origin/main` and
+a new PR; commits pushed after the merge land on a dead branch and reach nobody.
 - Trivial/mechanical one-liners may be merged directly, but only in a `mode: solo` task, and the
   record goes in the commit message.
 - **Update the spec after every PR**: the branch for the package, the ADR or RFC it settles, and
