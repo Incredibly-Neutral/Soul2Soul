@@ -329,6 +329,24 @@ export class S2SIPFSMethods {
     return await res.json();
   }
 
+  /**
+   * Export a DAG rooted at `cid` as CAR bytes via `POST /api/v0/dag/export`.
+   * Sends the instance Kubo bearer token when set, so the same gate-protected
+   * gateway the write path uses can serve the export. The 120s bound matches
+   * the safe-app heal adapter — a large site tree is not a 5s metadata read.
+   */
+  async dagExport(cid: string): Promise<Uint8Array> {
+    const res = await this.kuboPost(
+      `/api/v0/dag/export?arg=${encodeURIComponent(cid)}`,
+      120_000,
+    );
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`dag/export failed for ${cid}: ${text}`);
+    }
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
   // =========================================================================
   // IPFS content retrieval (cat endpoint)
   // =========================================================================
