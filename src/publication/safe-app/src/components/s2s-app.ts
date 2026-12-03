@@ -1448,6 +1448,7 @@ export class S2SApp extends LitElement {
               .safeIntegration=${this.safeIntegration}
               .protocolIntegration=${this.protocolIntegration}
               .lit=${this.lit}
+              .storage=${this.filecoinStorage}
             ></s2s-deals-tab>`
           : html``;
       case 'whitelist':

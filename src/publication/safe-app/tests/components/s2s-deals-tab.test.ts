@@ -147,6 +147,11 @@ const m = vi.hoisted(() => {
     fetchFromIPFS,
     toBytes32Id,
     protocolIntegration,
+    // Durability integration: the real shared helper runs against a fake IPFS
+    // client, so the test sees each CID and the Filecoin uploadTree call.
+    backupCids: [] as string[],
+    dagExports: [] as string[],
+    uploadTree: vi.fn(async () => ({ rootCid: 'ok', pieceCid: 'piece', copyCount: 2 })),
   };
 });
 
@@ -156,13 +161,38 @@ vi.mock('@s2s/soul2soul-shared', async () => {
   const { authorAddress } = await import(
     '../../../../shared/src/manuscript/identity/author-address.js'
   );
+  // The real helper, imported from its source leaf so the mock keeps the
+  // shared barrel's heavy modules out of the browser test.
+  const { backupRenderCids } = await import(
+    '../../../../shared/src/rendering/durability.js'
+  );
+  class FakeS2SIPFSMethods {
+    async backupToProviders(
+      cid: string,
+      opts: { filecoin?: (cid: string) => Promise<unknown> } = {},
+    ) {
+      m.backupCids.push(cid);
+      let filecoin: 'ok' | 'failed' | 'skipped' = 'skipped';
+      if (opts.filecoin) {
+        try {
+          await opts.filecoin(cid);
+          filecoin = 'ok';
+        } catch {
+          filecoin = 'failed';
+        }
+      }
+      return { filebase: true, pinata: true, filecoin };
+    }
+    async dagExport(cid: string) {
+      m.dagExports.push(cid);
+      return new Uint8Array([1, 2, 3]);
+    }
+  }
   return {
     LitService: class {},
     renderwithLitActions: vi.fn(),
-    // The tab mirrors the archive cache CID after a render (filebase + pinata);
-    // the assertion surface is the render call, not the pin, so a resolving
-    // stub is enough to keep the module graph whole.
-    pinCidFromRemote: vi.fn(() => Promise.resolve(true)),
+    S2SIPFSMethods: FakeS2SIPFSMethods,
+    backupRenderCids,
     toBytes32Id: m.toBytes32Id,
     authorAddress,
     // Stands in for shared's real previewLink; the tab's assertions match the
@@ -196,6 +226,7 @@ type DealsTab = LitElement & {
   safeIntegration: unknown;
   protocolIntegration: unknown;
   lit: unknown;
+  storage?: unknown;
   offersChips: Record<string, string[]>;
   dealsChips: Record<string, string[]>;
   devMode: boolean;
@@ -432,6 +463,8 @@ describe('s2s-deals-tab', () => {
     (store as unknown as { reset: () => void }).reset();
     saveUnpublished(null);
     vi.clearAllMocks();
+    m.backupCids.length = 0;
+    m.dagExports.length = 0;
     document.body.replaceChildren();
   });
 
@@ -1521,6 +1554,87 @@ describe('s2s-deals-tab', () => {
     const args = lastRenderCall();
     expect(args[0]).toBe('publish');
     expect(args[8]).toEqual(['0xDeal1', '0xShared', '0xOffer1']);
+  });
+
+  it('backs up the site root and archive to Filebase, Pinata and Filecoin after a publish', async () => {
+    m.safeIntegration.getAllDealsAndOffers.mockResolvedValue({
+      deals: [rawDeal('0xDeal1', '0xAuthorDeal')],
+      offers: [],
+    });
+    m.fetchFromIPFS.mockResolvedValue(m.contentFor('A page'));
+    vi.mocked(renderwithLitActions).mockResolvedValue({
+      ...renderResult('bafySite'),
+      maintainCache: { data: { cid: 'bafyArchive' } },
+    });
+    seedRenderPrerequisites();
+
+    const el = await mountTab({ storage: { uploadTree: m.uploadTree } });
+    const root = el.shadowRoot!;
+    await vi.waitFor(() => expect(root.textContent).toContain('Active Agreements (1)'));
+
+    await tickAllAgreements(root, el);
+    findRowButton(root, 'button[data-action="bulkrender"]')!.click();
+    await flushUpdates(el);
+
+    await vi.waitFor(() => expect(m.backupCids).toEqual(['bafySite', 'bafyArchive']));
+    await vi.waitFor(() => expect(m.uploadTree).toHaveBeenCalledTimes(2));
+    expect(m.dagExports).toEqual(['bafySite', 'bafyArchive']);
+    expect(m.uploadTree.mock.calls.map((call) => call[2])).toEqual([
+      'render-root',
+      'render-archive',
+    ]);
+  });
+
+  it('backs up the archive when a publish render dies after writing it', async () => {
+    m.safeIntegration.getAllDealsAndOffers.mockResolvedValue({
+      deals: [rawDeal('0xDeal1', '0xAuthorDeal')],
+      offers: [],
+    });
+    m.fetchFromIPFS.mockResolvedValue(m.contentFor('A page'));
+    vi.mocked(renderwithLitActions).mockRejectedValue(
+      Object.assign(new Error('update batch failed'), {
+        maintainCache: { data: { cid: 'bafyArchive' } },
+      }),
+    );
+    seedRenderPrerequisites();
+
+    const el = await mountTab({ storage: { uploadTree: m.uploadTree } });
+    const root = el.shadowRoot!;
+    await vi.waitFor(() => expect(root.textContent).toContain('Active Agreements (1)'));
+
+    await tickAllAgreements(root, el);
+    findRowButton(root, 'button[data-action="bulkrender"]')!.click();
+    await flushUpdates(el);
+
+    await vi.waitFor(() => expect(m.backupCids).toEqual(['bafyArchive']));
+    await vi.waitFor(() => expect(m.uploadTree).toHaveBeenCalledTimes(1));
+    expect(m.dagExports).toEqual(['bafyArchive']);
+    expect(m.uploadTree.mock.calls[0][2]).toBe('render-archive');
+  });
+
+  it('does not back up a preview render', async () => {
+    m.safeIntegration.getAllDealsAndOffers.mockResolvedValue({
+      deals: [rawDeal('0xDeal1', '0xAuthorDeal')],
+      offers: [],
+    });
+    m.fetchFromIPFS.mockResolvedValue(m.contentFor('A page'));
+    vi.mocked(renderwithLitActions).mockResolvedValue(renderResult('bafyPreview'));
+    seedRenderPrerequisites({ unsignedRender: true });
+
+    const tab = fakeTab();
+    stubWindowOpen(tab as unknown as Window);
+
+    const el = await mountTab({ storage: { uploadTree: m.uploadTree } });
+    const root = el.shadowRoot!;
+    await vi.waitFor(() => expect(root.textContent).toContain('Active Agreements (1)'));
+
+    previewControl(root, '0xDeal1').btn!.click();
+    await flushUpdates(el);
+
+    expect(renderwithLitActions).toHaveBeenCalledTimes(1);
+    expect(lastRenderCall()[0]).toBe('preview');
+    expect(m.backupCids).toEqual([]);
+    expect(m.uploadTree).not.toHaveBeenCalled();
   });
 
   it('starts every agreement unticked, and sweeps only the ticked ones', async () => {

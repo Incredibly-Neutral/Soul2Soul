@@ -3,12 +3,14 @@ import { LitElement, html, css, nothing, type TemplateResult } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import {
   LitService,
-  pinCidFromRemote,
+  S2SIPFSMethods,
+  backupRenderCids,
   previewLink,
   renderwithLitActions,
   toBytes32Id,
   type RenderMode,
 } from '@s2s/soul2soul-shared';
+import type { FilecoinStorage } from '@s2s/soul2soul-shared/filecoin';
 import { SafeIntegration } from '../lib/safe-integration.js';
 import { tableStyles } from '../styles/table-styles.js';
 import { buttonStyles } from '@/styles/button-styles.js';
@@ -233,6 +235,8 @@ export class S2SDealsTab extends LitElement {
   @property({ attribute: false }) safeIntegration!: SafeIntegration;
   @property({ attribute: false }) protocolIntegration!: ProtocolIntegration;
   @property({ attribute: false }) lit!: LitService;
+  /** Filecoin storage booted by the app; absent until its session key loads. */
+  @property({ attribute: false }) storage?: FilecoinStorage;
 
   @state() private loading = true;
   @state() private deals: Array<Deal> = [];
@@ -1130,7 +1134,10 @@ export class S2SDealsTab extends LitElement {
         // so the render action's writes (add/dag/put to compute CIDs) pass the gate.
         import.meta.env.VITE_KUBO_TOKEN ? `Bearer ${import.meta.env.VITE_KUBO_TOKEN}` : undefined,
       );
-      this.mirrorArchiveCache((res as any)?.maintainCache);
+      // Publish only: both the site root and the archive the maintain-cache
+      // action produced get the same three providers (Filebase, Pinata,
+      // Filecoin). A preview or dev render decides nothing about the live site.
+      if (mode === 'publish') this.backupRender(res as any);
       // A publish render moves the site root; the header and its preview link
       // read it from the store. A preview or dev render decides nothing about
       // the live site, and a failed envelope wrote nothing, so neither moves it.
@@ -1140,25 +1147,57 @@ export class S2SDealsTab extends LitElement {
       return res;
     } catch (error: any) {
       // The render can die after the archive was uploaded and the pointer moved
-      // to it. Mirror it anyway — the pointer names that CID, and kubo is not a
-      // provider a public gateway can reach on its own.
-      this.mirrorArchiveCache(error?.maintainCache);
+      // to it. Back that CID up anyway — the pointer names it, and kubo alone
+      // is not a provider a public gateway can reach. The partial site root is
+      // deliberately not included: only a completed publish owns its root.
+      if (mode === 'publish') {
+        this.backupRender({ maintainCache: error?.maintainCache });
+      }
       throw error;
     }
   }
 
   /**
-   * Mirror the archive the maintain-cache action just uploaded to filebase and
-   * pinata. The pointer on chain names that CID; kubo alone is not enough for a
-   * reader resolving through public routing, which is the 502 a kubo-only
-   * snapshot produces. Fire-and-forget: `pinCidFromRemote` never throws.
+   * Back up every CID a completed publish produced: the site root and the
+   * content-cache archive the maintain-cache action uploaded. Both get
+   * Filebase + Pinata pins and a Filecoin uploadTree (>=2 committed copies).
+   * On a failed render the caller passes only `maintainCache`, because the
+   * partial root belongs to no completed publish. Fire-and-forget.
    */
-  private mirrorArchiveCache(result: any): void {
-    const cid: string | undefined = result?.data?.cid;
-    if (!cid) return;
-    const remote = store.protocolInfo?.gateway ?? 'https://ipfs.transport-union.dev';
-    void pinCidFromRemote(cid, remote, import.meta.env.VITE_FILEBASE_TOKEN || '', 'filebase');
-    void pinCidFromRemote(cid, remote, import.meta.env.VITE_PINATA_JWT || '', 'pinata');
+  private backupRender(result: any): void {
+    if (!result) return;
+    const gateway = store.protocolInfo?.gateway ?? 'https://ipfs.transport-union.dev';
+    const ipfs = new S2SIPFSMethods(
+      gateway,
+      import.meta.env.VITE_PINATA_JWT || '',
+      'https://neutralpress.mypinata.cloud',
+      import.meta.env.VITE_FILEBASE_TOKEN || '',
+      import.meta.env.VITE_KUBO_TOKEN || '',
+    );
+    const storage = this.storage;
+    if (!storage) {
+      console.warn('[deals] Filecoin storage not initialised — backing up Pinata/Filebase only');
+    }
+    const publicationAddress = this.safeIntegration.getSafeInfo().s2sPublication || '';
+    backupRenderCids(ipfs, result, {
+      ...(storage
+        ? {
+            filecoin: async (cid: string) => {
+              // Export the exact DAG the Kubo root names, so the Filecoin
+              // CAR root matches the CID (INV-13). uploadTree retries provider
+              // pairs until at least two copies are committed.
+              const carBytes = await ipfs.dagExport(cid);
+              const kind = cid === result.cid ? 'render-root' : 'render-archive';
+              return storage.uploadTree(
+                carBytes,
+                [publicationAddress].filter(Boolean),
+                kind,
+              );
+            },
+          }
+        : {}),
+      onWarn: (message) => console.warn('[deals]', message),
+    });
   }
 
   /**
