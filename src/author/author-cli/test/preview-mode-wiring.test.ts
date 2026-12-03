@@ -10,10 +10,14 @@
 import type { Address } from 'viem';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { canPreview, renderwithLitActions } = vi.hoisted(() => ({
+const { canPreview, renderwithLitActions, createFilecoinStorage, uploadTree } = vi.hoisted(() => ({
   canPreview: vi.fn(),
   renderwithLitActions: vi.fn(),
+  createFilecoinStorage: vi.fn(),
+  uploadTree: vi.fn(),
 }));
+
+vi.mock('../src/adapters/filecoin', () => ({ createFilecoinStorage }));
 
 vi.mock('@s2s/soul2soul-shared/gates', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@s2s/soul2soul-shared/gates')>();
@@ -87,7 +91,21 @@ function fakeCtx(): CliContext {
     ipfs: {
       fetchFromKubo: vi.fn().mockResolvedValue({ encryption: true }),
       addToKubo: vi.fn(),
-      backupToProviders: vi.fn(),
+      backupToProviders: vi.fn(
+        async (cid: string, opts: { filecoin?: (cid: string) => Promise<unknown> } = {}) => {
+          let filecoin: 'ok' | 'failed' | 'skipped' = 'skipped';
+          if (opts.filecoin) {
+            try {
+              await opts.filecoin(cid);
+              filecoin = 'ok';
+            } catch {
+              filecoin = 'failed';
+            }
+          }
+          return { filebase: true, pinata: true, filecoin };
+        },
+      ),
+      dagExport: vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3])),
     },
     signer: { signMessage: vi.fn().mockResolvedValue('0xsig') },
     lit: {},
@@ -99,6 +117,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   canPreview.mockResolvedValue(true);
   renderwithLitActions.mockResolvedValue({ success: true, cid: ROOT, path: '/note/' });
+  createFilecoinStorage.mockResolvedValue(undefined);
+  uploadTree.mockResolvedValue({ rootCid: 'ok', pieceCid: 'piece', copyCount: 2 });
 });
 
 describe('previewMode', () => {
@@ -335,6 +355,102 @@ describe('renderContent', () => {
     );
     expect(renderwithLitActions.mock.calls[0]?.[0]).toBe('publish');
     expect(canPreview).not.toHaveBeenCalled();
+  });
+
+  it('backs up the publish root and archive, and warns that Filecoin is off', async () => {
+    const ctx = fakeCtx();
+    renderwithLitActions.mockResolvedValue({
+      success: true,
+      cid: ROOT,
+      path: '/note/',
+      maintainCache: { data: { cid: 'bafyarchive' } },
+    });
+
+    await renderContent(
+      ctx,
+      service,
+      PUBLICATION,
+      GENESIS,
+      SAFE,
+      { render: true, publish: true, offer: false },
+      { noteEncrypted: true },
+    );
+
+    expect(vi.mocked(ctx.ipfs.backupToProviders).mock.calls.map((call) => call[0])).toEqual([
+      ROOT,
+      'bafyarchive',
+    ]);
+    expect(ctx.out.warn).toHaveBeenCalledWith(
+      'Filecoin not configured — render CIDs backed up to Filebase/Pinata only',
+    );
+    expect(createFilecoinStorage).not.toHaveBeenCalled();
+  });
+
+  it('does not back up a preview render', async () => {
+    const ctx = fakeCtx();
+    renderwithLitActions.mockResolvedValue({
+      success: true,
+      cid: ROOT,
+      path: '/note/',
+      maintainCache: { data: { cid: 'bafyarchive' } },
+    });
+
+    await renderContent(
+      ctx,
+      service,
+      PUBLICATION,
+      GENESIS,
+      SAFE,
+      { render: true, publish: false, offer: false },
+      { noteEncrypted: true, published: { encrypted: true } },
+    );
+
+    expect(ctx.ipfs.backupToProviders).not.toHaveBeenCalled();
+    expect(ctx.out.warn).not.toHaveBeenCalledWith(
+      'Filecoin not configured — render CIDs backed up to Filebase/Pinata only',
+    );
+  });
+
+  it('uploads both CIDs to Filecoin with the publication and author Safes', async () => {
+    const ctx = fakeCtx();
+    (ctx.config as unknown as { filecoin: Record<string, string | undefined> }).filecoin = {
+      sessionKeyFile: '/tmp/session-key.json',
+      privateKey: undefined,
+    };
+    const serviceWithSafe = {
+      ...service,
+      getMultiSig: () => SAFE,
+    } as unknown as PublicationService;
+    renderwithLitActions.mockResolvedValue({
+      success: true,
+      cid: ROOT,
+      path: '/note/',
+      maintainCache: { data: { cid: 'bafyarchive' } },
+    });
+    createFilecoinStorage.mockResolvedValue({ uploadTree });
+
+    await renderContent(
+      ctx,
+      serviceWithSafe,
+      PUBLICATION,
+      GENESIS,
+      SAFE,
+      { render: true, publish: true, offer: false },
+      { noteEncrypted: true },
+    );
+
+    await vi.waitFor(() => expect(uploadTree).toHaveBeenCalledTimes(2));
+    expect(createFilecoinStorage).toHaveBeenCalledTimes(1);
+    expect(ctx.ipfs.dagExport).toHaveBeenCalledWith(ROOT);
+    expect(ctx.ipfs.dagExport).toHaveBeenCalledWith('bafyarchive');
+    expect(uploadTree.mock.calls.map((call) => call[1])).toEqual([
+      [SAFE, SAFE],
+      [SAFE, SAFE],
+    ]);
+    expect(uploadTree.mock.calls.map((call) => call[2])).toEqual([
+      'render-root',
+      'render-archive',
+    ]);
   });
 
   it('prints the unreadable line and passes dev', async () => {

@@ -19,6 +19,7 @@ import {
   COLLECTION_MANIFEST_FILENAME,
   COLLECTION_MEDIA_TYPE,
   authorAddress,
+  backupRenderCids,
   buildSignedContentItem,
   collectionMemberId,
   parseMarkdownNote,
@@ -31,6 +32,7 @@ import {
 import { canPreview } from '@s2s/soul2soul-shared/gates';
 import type {
   ParsedNote,
+  RenderDurabilityEnvelope,
   S2SCollectionDocument,
   S2SContentBody,
   S2SManifest,
@@ -1204,6 +1206,12 @@ export async function renderContent(
   const ipfsUrl = join(ipfsUri(cid), res.path);
   const prodUrl = opts.publish ? join(`https://${publication}`, res.path) : undefined;
 
+  // Every CID this publish produced is backed up at Filebase, Pinata and
+  // Filecoin — the root a reader resolves and the archive pointer it may
+  // follow. Fire-and-forget, so a slow provider never delays the command; the
+  // helper warns and returns instead of throwing into the caller.
+  if (opts.publish) scheduleRenderDurability(ctx, service, res, authorSafeAddress);
+
   const trace = (res.trace ?? []) as unknown[];
   const rootTx = rootTxFromTrace(trace);
   if (opts.publish) {
@@ -1238,6 +1246,54 @@ export async function renderContent(
 // ===========================================================================
 // Durability
 // ===========================================================================
+
+/**
+ * Post-render backup for the two CIDs a publish writes: `res.cid` (the site
+ * root) and `res.maintainCache.data.cid` (the archive pointer). Fire-and-forget;
+ * Filebase and Pinata always run, and the Filecoin CAR leg runs when a storage
+ * key is configured. Never blocks or fails the command.
+ */
+function scheduleRenderDurability(
+  ctx: CliContext,
+  service: PublicationService,
+  res: RenderDurabilityEnvelope,
+  authorSafeAddress: Address,
+): void {
+  if (typeof res.cid !== 'string' || res.cid === '') return;
+
+  const filecoinConfigured = Boolean(
+    ctx.config.filecoin?.sessionKeyFile || ctx.config.filecoin?.privateKey,
+  );
+  if (!filecoinConfigured) {
+    ctx.out.warn(
+      'Filecoin not configured — render CIDs backed up to Filebase/Pinata only',
+    );
+  }
+
+  // One storage init for both CIDs: the archive and root uploads share a key
+  // and a chain, and the second should not pay for a second session.
+  let storagePromise: ReturnType<typeof createFilecoinStorage> | undefined;
+  const openStorage = () => (storagePromise ??= createFilecoinStorage(ctx.config));
+
+  backupRenderCids(ctx.ipfs, res, {
+    ...(filecoinConfigured
+      ? {
+          filecoin: async (targetCid: string) => {
+            const storage = await openStorage();
+            if (!storage) throw new Error('Filecoin storage not initialised');
+            const carBytes = await ctx.ipfs.dagExport(targetCid);
+            // Publication Safe + author Safe, never the signing EOA. Both are
+            // resolvable here: PublicationService is already initialised and
+            // the author Safe is the render's own argument.
+            const owners = [service.getMultiSig(), authorSafeAddress];
+            const kind = targetCid === res.cid ? 'render-root' : 'render-archive';
+            return storage.uploadTree(carBytes, owners, kind);
+          },
+        }
+      : {}),
+    onWarn: (message) => ctx.out.warn(`backup: ${message}`),
+  });
+}
 
 /**
  * Fire-and-forget 4-way backup: Kubo (done in authorWrite) + Filebase + Pinata
