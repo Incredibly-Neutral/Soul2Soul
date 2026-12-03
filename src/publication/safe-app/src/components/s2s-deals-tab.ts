@@ -1137,7 +1137,7 @@ export class S2SDealsTab extends LitElement {
       // Publish only: both the site root and the archive the maintain-cache
       // action produced get the same three providers (Filebase, Pinata,
       // Filecoin). A preview or dev render decides nothing about the live site.
-      if (mode === 'publish') this.backupRender(res as unknown as RenderDurabilityEnvelope);
+      if (mode === 'publish') this.backupRender(res);
       // A publish render moves the site root; the header and its preview link
       // read it from the store. A preview or dev render decides nothing about
       // the live site, and a failed envelope wrote nothing, so neither moves it.
@@ -1151,9 +1151,10 @@ export class S2SDealsTab extends LitElement {
       // is not a provider a public gateway can reach. The partial site root is
       // deliberately not included: only a completed publish owns its root.
       if (mode === 'publish') {
-        this.backupRender({
-          maintainCache: error?.maintainCache as RenderDurabilityEnvelope['maintainCache'],
-        });
+        const failure = error as {
+          maintainCache?: RenderDurabilityEnvelope['maintainCache'];
+        };
+        this.backupRender({ maintainCache: failure.maintainCache });
       }
       throw error;
     }
@@ -1171,12 +1172,14 @@ export class S2SDealsTab extends LitElement {
       {
         storage: this.storage,
         gateway: store.protocolInfo?.gateway ?? 'https://ipfs.transport-union.dev',
-        publicationAddress: this.safeIntegration.getSafeInfo().s2sPublication || '',
-        pinataJwt: import.meta.env.VITE_PINATA_JWT || '',
+        publicationAddress: this.safeIntegration.getSafeInfo().s2sPublication ?? '',
+        pinataJwt: (import.meta.env.VITE_PINATA_JWT as string | undefined) ?? '',
         pinataGateway: 'https://neutralpress.mypinata.cloud',
-        filebaseToken: import.meta.env.VITE_FILEBASE_TOKEN || '',
-        kuboToken: import.meta.env.VITE_KUBO_TOKEN || '',
-        onWarn: (message) => console.warn('[deals]', message),
+        filebaseToken: (import.meta.env.VITE_FILEBASE_TOKEN as string | undefined) ?? '',
+        kuboToken: (import.meta.env.VITE_KUBO_TOKEN as string | undefined) ?? '',
+        onWarn: (message) => {
+          console.warn('[deals]', message);
+        },
       },
       result,
     );

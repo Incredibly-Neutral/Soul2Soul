@@ -652,7 +652,7 @@ export class S2SWebsiteTreeTab extends LitElement {
       // A reset is a publish: the fresh root, and any archive the maintain-cache
       // action wrote, are real CIDs a reader can be sent to. Back both up the
       // same way a deals-tab publish does. Fire-and-forget, success path only.
-      this.backupRender(res as unknown as RenderDurabilityEnvelope);
+      this.backupRender(res);
 
       // Re-sync the tree so the cleared/rebuilt tree is reflected immediately.
       await this.sync(res.cid ?? undefined);
@@ -676,12 +676,14 @@ export class S2SWebsiteTreeTab extends LitElement {
       {
         storage: this.storage,
         gateway: store.protocolInfo?.gateway ?? 'https://ipfs.transport-union.dev',
-        publicationAddress: this.safeIntegration.getSafeInfo().s2sPublication || '',
-        pinataJwt: import.meta.env.VITE_PINATA_JWT || '',
+        publicationAddress: this.safeIntegration.getSafeInfo().s2sPublication ?? '',
+        pinataJwt: (import.meta.env.VITE_PINATA_JWT as string | undefined) ?? '',
         pinataGateway: 'https://neutralpress.mypinata.cloud',
-        filebaseToken: import.meta.env.VITE_FILEBASE_TOKEN || '',
-        kuboToken: import.meta.env.VITE_KUBO_TOKEN || '',
-        onWarn: (message) => console.warn('[website-tree]', message),
+        filebaseToken: (import.meta.env.VITE_FILEBASE_TOKEN as string | undefined) ?? '',
+        kuboToken: (import.meta.env.VITE_KUBO_TOKEN as string | undefined) ?? '',
+        onWarn: (message) => {
+          console.warn('[website-tree]', message);
+        },
       },
       result,
     );
