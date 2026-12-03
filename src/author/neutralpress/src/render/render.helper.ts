@@ -15,12 +15,13 @@
  */
 import { Notice } from 'obsidian';
 import {
+	backupRenderCids,
 	pagePathFor,
 	renderwithLitActions,
 	toPreviewLabel,
 	runFilecoinLeg,
 } from '@s2s/soul2soul-shared';
-import type { RenderRpcs } from '@s2s/soul2soul-shared';
+import type { RenderDurabilityEnvelope, RenderRpcs } from '@s2s/soul2soul-shared';
 import type { IMainController } from '../main.ctrlr';
 import { ipfsFromSettings, kuboBaseUrl } from '../publication/filecoin';
 import { subdomainOf } from '../content/ens-tags';
@@ -55,18 +56,52 @@ export function buildRpcEndpoints(main: IMainController): RenderRpcs {
 export { pagePathFor };
 
 /**
- * Mirror the archive cache the maintain-cache action just uploaded to filebase
- * and pinata. No Filecoin leg: the archive is a derived snapshot, not source
- * material.
- *
- * The pointer on chain names that CID, and kubo is the only host holding it —
- * a reader resolving through public routing cannot fetch it from kubo alone,
- * which is the 502 a kubo-only snapshot produces. Fire-and-forget:
- * `backupToProviders` never throws.
+ * Back up every CID a publish render produced: the site root and the archive
+ * pointer the maintain-cache action moved to. Both are CIDs a reader fetches,
+ * so both get Filebase + Pinata + Filecoin (the archive is not exempt, and a
+ * kubo-only snapshot is the 502 public routing sees). Fire-and-forget, publish
+ * only; a failed envelope carries only its archive.
  */
-function mirrorArchiveCache(ipfs: ReturnType<typeof ipfsFromSettings>, cid?: string): void {
-	if (!cid) return;
-	void ipfs.backupToProviders(cid);
+function backupRender(
+	main: IMainController,
+	publication: string,
+	res: RenderDurabilityEnvelope,
+): void {
+	const ipfs = ipfsFromSettings(main);
+	backupRenderCids(ipfs, res, {
+		filecoin: (cid) =>
+			runFilecoinLeg(
+				cid === res.cid ? 'render-root' : 'render-archive',
+				async () => {
+					// Same guard as publish.ts: with no initialised FilecoinController
+					// (missing/expired session-key.json) this leg would fail silently;
+					// runFilecoinLeg logs started/ok/failed + time-boxes hangs.
+					const storage = main.oxo?.ctrlr?.storage;
+					if (!storage) {
+						throw new Error(
+							'Filecoin storage not initialised (is session-key.json present in the 0xobsidian plugin folder?)',
+						);
+					}
+					const pubAddress = await main
+						.getInitializedService(subdomainOf(publication))
+						.then((s) => s.getMultiSig());
+					const authorEoa = main.oxo.ctrlr.user?.eoa;
+					return storage.uploadTree(
+						cid,
+						kuboBaseUrl(main),
+						[pubAddress, authorEoa].filter(Boolean),
+						cid === res.cid ? 'render-root' : 'render-archive',
+					);
+				},
+				{
+					onFailure: (msg) => new Notice(`⚠️ Filecoin backup failed: ${msg}`),
+				},
+			),
+		onWarn: (message) => {
+			console.warn(`[durability] ${message}`);
+			new Notice(`⚠️ ${message}`);
+		},
+	});
 }
 /**
  * Run the full render pipeline (prep → render → EVM update) for a publication.
@@ -125,11 +160,15 @@ export async function renderCalls(
 		// real cause and the archive-cache mirror still runs. Mirroring only the
 		// archive is the catch's job; the partial tree is never pinned.
 		if (res.success === false) {
-			throw new Error(
+			const failure = new Error(
 				`render envelope reported failure: ${res.error ?? 'no error detail'}${
 					res.cid ? ` (partial root ${res.cid})` : ''
 				}`,
 			);
+			// The catch backs up the archive pointer even when the publish died
+			// after moving it. Carry the fragment across the synthetic throw.
+			(failure as Error & { maintainCache?: unknown }).maintainCache = res.maintainCache;
+			throw failure;
 		}
 
 		if (main.notice) main.notice.setMessage('5/5 Pinning ...');
@@ -141,45 +180,7 @@ export async function renderCalls(
 			// filecoin (max 4-way) via the shared backupToProviders (SPEC-00
 			// §3.2: IPFS pinning + Filecoin hot-storage). Fire-and-forget and
 			// never throws into renderCalls.
-			if (publish) {
-				const ipfs = ipfsFromSettings(main);
-				mirrorArchiveCache(ipfs, res.maintainCache?.data?.cid);
-				void ipfs.backupToProviders(res.cid, {
-					filecoin: () =>
-						runFilecoinLeg(
-							'render-root',
-							async () => {
-								// Same guard as publish.ts: with no initialised FilecoinController
-								// (missing/expired session-key.json) this leg would fail silently;
-								// runFilecoinLeg logs started/ok/failed + time-boxes hangs.
-								const storage = main.oxo?.ctrlr?.storage;
-								if (!storage) {
-									throw new Error(
-										'Filecoin storage not initialised (is session-key.json present in the 0xobsidian plugin folder?)',
-									);
-								}
-								const pubAddress = await main
-									.getInitializedService(subdomainOf(publication))
-									.then((s) => s.getMultiSig());
-								const authorEoa = main.oxo.ctrlr.user?.eoa;
-								return storage.uploadTree(
-									res.cid,
-									kuboBaseUrl(main),
-									[pubAddress, authorEoa].filter(Boolean),
-									'render-root',
-								);
-							},
-							{
-								onFailure: (msg) => new Notice(`⚠️ Filecoin backup failed: ${msg}`),
-							},
-						),
-					onFilecoinMismatch: (rootCid) => {
-						new Notice(
-							`⚠️ CID mismatch (render-root): Kubo ${res.cid.slice(0, 12)}… ≠ Filecoin ${rootCid.slice(0, 12)}…`,
-						);
-					},
-				});
-			}
+			if (publish) backupRender(main, publication, res);
 		}
 
 		// do i want to unpin deprecated html ?
@@ -240,9 +241,11 @@ export async function renderCalls(
 		// reader can resolve through public routing, and the pointer now names it.
 		if (publish) {
 			try {
-				mirrorArchiveCache(ipfsFromSettings(main), error?.maintainCache?.data?.cid);
-			} catch (mirrorError) {
-				console.error('archive mirror skipped (no ipfs settings):', mirrorError);
+				backupRender(main, publication, {
+					maintainCache: error?.maintainCache,
+				});
+			} catch (backupError) {
+				console.error('archive backup skipped (no ipfs settings):', backupError);
 			}
 		}
 		throw new Error(`Render process failed: ${error.message}`);

@@ -92,6 +92,27 @@ describe('renderCalls', () => {
 		}
 	});
 
+	it('backs up the archive a failed publish moved its pointer to', async () => {
+		const main = makeMain();
+		renderwithLitActionsMock.mockResolvedValue({
+			success: false,
+			cid: PARTIAL_ROOT,
+			path: '/posts/hello',
+			error: 'update batch 2/2 failed: out of budget',
+			maintainCache: { data: { cid: 'bafyarchive' } },
+		});
+
+		await expect(
+			renderCalls(main as any, PUBLICATION, ['genesis-1'], 'lit-usage-key', true),
+		).rejects.toThrow('(partial root ' + PARTIAL_ROOT + ')');
+
+		// The archive pointer names a CID kubo is the only host for, so it is
+		// backed up even though the publish did not complete. The partial root
+		// never is.
+		expect(backupToProvidersMock.mock.calls.map((call) => call[0])).toEqual(['bafyarchive']);
+		expect(backupToProvidersMock.mock.calls[0][0]).not.toBe(PARTIAL_ROOT);
+	});
+
 	it('rejects a failed envelope with no root, naming the failure alone', async () => {
 		const main = makeMain();
 		renderwithLitActionsMock.mockResolvedValue({
