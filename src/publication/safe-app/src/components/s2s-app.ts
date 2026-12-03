@@ -1483,6 +1483,7 @@ export class S2SApp extends LitElement {
           ? html`<s2s-website-tree-tab
               .safeIntegration=${this.safeIntegration}
               .lit=${this.lit}
+              .storage=${this.filecoinStorage}
             ></s2s-website-tree-tab>`
           : html``;
     }

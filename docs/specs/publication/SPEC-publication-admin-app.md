@@ -163,7 +163,8 @@ root is set, no header refresh. On a publish the tab then calls shared `backupRe
 root and the archive CID from the envelope, giving both the same Filebase, Pinata and Filecoin treatment;
 it uses the app's booted `FilecoinStorage` and warns, while still pinning, when storage has not loaded.
 A failed publish still backs up the archive pointer, never the partial root. A preview is not backed up
-at all. Details in
+at all. The Website Tree tab's reset is the same publish pipeline, so its fresh root and archive are
+covered too. Details in
 [the storage child](SPEC-publication-storage.md#rendering-and-what-it-leaves-behind) and
 [the front door §render](SPEC-publication.md).
 

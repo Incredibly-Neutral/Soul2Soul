@@ -23,7 +23,13 @@
 // to the store root instead of walking an invalid CID.
 import { LitElement, html, css, nothing, type TemplateResult } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import { LitService, renderwithLitActions } from '@s2s/soul2soul-shared';
+import {
+  LitService,
+  renderwithLitActions,
+  type RenderDurabilityEnvelope,
+} from '@s2s/soul2soul-shared';
+import type { FilecoinStorage } from '@s2s/soul2soul-shared/filecoin';
+import { backupSafeAppRender } from '../lib/render-durability.js';
 import { ethers } from 'ethers';
 import { store } from '../state/index.js';
 import { SafeIntegration } from '../lib/safe-integration.js';
@@ -73,6 +79,7 @@ interface TreeNode {
 export class S2SWebsiteTreeTab extends LitElement {
   @property({ attribute: false }) safeIntegration!: SafeIntegration;
   @property({ attribute: false }) lit!: LitService;
+  @property({ attribute: false }) storage?: FilecoinStorage;
 
   @state() private syncing = false;
   @state() private resetting = false;
@@ -642,6 +649,11 @@ export class S2SWebsiteTreeTab extends LitElement {
         store.setRoot(res.cid);
       }
 
+      // A reset is a publish: the fresh root, and any archive the maintain-cache
+      // action wrote, are real CIDs a reader can be sent to. Back both up the
+      // same way a deals-tab publish does. Fire-and-forget, success path only.
+      this.backupRender(res as unknown as RenderDurabilityEnvelope);
+
       // Re-sync the tree so the cleared/rebuilt tree is reflected immediately.
       await this.sync(res.cid ?? undefined);
     } catch (e) {
@@ -651,6 +663,28 @@ export class S2SWebsiteTreeTab extends LitElement {
     } finally {
       this.resetting = false;
     }
+  }
+
+  /**
+   * Back up the CIDs a successful reset publish produced: the fresh site root
+   * and the content-cache archive, if the envelope carries one. Filebase and
+   * Pinata always run; Filecoin runs when the app's storage has booted, using
+   * at least two committed copies.
+   */
+  private backupRender(result: RenderDurabilityEnvelope): void {
+    backupSafeAppRender(
+      {
+        storage: this.storage,
+        gateway: store.protocolInfo?.gateway ?? 'https://ipfs.transport-union.dev',
+        publicationAddress: this.safeIntegration.getSafeInfo().s2sPublication || '',
+        pinataJwt: import.meta.env.VITE_PINATA_JWT || '',
+        pinataGateway: 'https://neutralpress.mypinata.cloud',
+        filebaseToken: import.meta.env.VITE_FILEBASE_TOKEN || '',
+        kuboToken: import.meta.env.VITE_KUBO_TOKEN || '',
+        onWarn: (message) => console.warn('[website-tree]', message),
+      },
+      result,
+    );
   }
 
   /** Walk + render the tree. `rootOverride` short-circuits the ENS read: it is

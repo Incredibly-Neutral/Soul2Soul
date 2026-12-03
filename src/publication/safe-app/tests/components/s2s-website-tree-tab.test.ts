@@ -82,15 +82,63 @@ const m = vi.hoisted(() => {
   const evmRead = vi.fn();
   const decodeRootCid = vi.fn();
   // Default: a successful reset pipeline that reports a fresh root CID.
-  const renderwithLitActions = vi.fn(async () => ({ success: true, cid: 'bafyfresh' }));
+  const renderwithLitActions = vi.fn<(...args: unknown[]) => Promise<Record<string, unknown>>>(
+    async () => ({ success: true, cid: 'bafyfresh' }),
+  );
 
-  return { makeStore, safeIntegration, evmRead, decodeRootCid, renderwithLitActions };
+  return {
+    makeStore,
+    safeIntegration,
+    evmRead,
+    decodeRootCid,
+    renderwithLitActions,
+    // Durability integration: the real shared helper runs against a fake IPFS
+    // client, so the test sees each CID and the Filecoin uploadTree call.
+    backupCids: [] as string[],
+    dagExports: [] as string[],
+    uploadTree: vi.fn(async (_carBytes: Uint8Array, _owners: string[], _kind: string) => ({
+      rootCid: 'ok',
+      pieceCid: 'piece',
+      copyCount: 2,
+    })),
+  };
 });
 
-vi.mock('@s2s/soul2soul-shared', () => ({
-  LitService: class {},
-  renderwithLitActions: m.renderwithLitActions,
-}));
+vi.mock('@s2s/soul2soul-shared', async () => {
+  // The real helper, imported from its source leaf so the mock keeps the
+  // shared barrel's heavy modules out of the browser test.
+  const { backupRenderCids } = await import(
+    '../../../../shared/src/rendering/durability.js'
+  );
+  class FakeS2SIPFSMethods {
+    async backupToProviders(
+      cid: string,
+      opts: { filecoin?: (cid: string) => Promise<unknown> } = {},
+    ) {
+      m.backupCids.push(cid);
+      let filecoin: 'ok' | 'failed' | 'skipped' = 'skipped';
+      if (opts.filecoin) {
+        try {
+          await opts.filecoin(cid);
+          filecoin = 'ok';
+        } catch {
+          filecoin = 'failed';
+        }
+      }
+      return { filebase: true, pinata: true, filecoin };
+    }
+    async dagExport(cid: string) {
+      m.dagExports.push(cid);
+      return new Uint8Array([1, 2, 3]);
+    }
+  }
+  return {
+    LitService: class {},
+    renderwithLitActions: m.renderwithLitActions,
+    S2SIPFSMethods: FakeS2SIPFSMethods,
+    backupRenderCids,
+  };
+});
 
 vi.mock('@/lib/safe-integration.js', () => ({ SafeIntegration: class {} }));
 vi.mock('@/lib/evm.js', () => ({ evmRead: m.evmRead, getRpcUrl: vi.fn() }));
@@ -108,6 +156,7 @@ import { store } from '../../src/state/index';
 type TreeTab = LitElement & {
   safeIntegration: unknown;
   lit: unknown;
+  storage?: { uploadTree: (carBytes: Uint8Array, owners: string[], kind: string) => Promise<unknown> };
 };
 
 function mountTab(overrides: Partial<TreeTab> = {}) {
@@ -148,10 +197,46 @@ const SITE_LINKS: Record<
   QmAboutDir: [{ Name: 'index.html', Hash: 'QmAboutPage', Size: 45, Type: 2 }],
 };
 
+/** The store + ENS + DAG state a reset needs, with `bafyfresh` as its root. */
+function seedReset() {
+  store.setRecord({ key: 'config', value: 'bafyconfig', type: 'content' });
+  store.setRecord({ key: 'name', value: 's3ntiment.eth', type: 'metadata' });
+  store.setProtocolInfo({ ensRecords: '0xRecords', gateway: 'https://gw' });
+  store.setSafeInfo({ safeAddress: '0xSafe', s2sPublication: '0xPub' });
+  store.setRoot('bafyroot');
+  m.evmRead.mockImplementation(
+    async (_chainId: number, _addr: string, _abi: unknown, method: string, args: unknown[]) =>
+      String(args[1]).startsWith('contenthash_wrapped') ? ROOT_HASH : null,
+  );
+  m.decodeRootCid.mockImplementation((hash: unknown) => (hash === ROOT_HASH ? 'bafyroot' : null));
+  stubKuboLs({
+    ...SITE_LINKS,
+    bafyfresh: [{ Name: 'index.html', Hash: 'QmHome', Size: 10, Type: 2 }],
+  });
+}
+
+/** Mount the tab, wait for the initial tree, then run reset-only. */
+async function runResetOnly(overrides: Partial<TreeTab> = {}) {
+  const el = await mountTab(overrides);
+  const root = el.shadowRoot!;
+  await vi.waitFor(() => expect(root.textContent).toContain('4 entries'));
+
+  const resetBtn = [...root.querySelectorAll('button')].find((b) =>
+    b.textContent?.includes('Reset tree'),
+  )!;
+  resetBtn.click();
+  root.querySelector<HTMLButtonElement>('#reset-only-btn')!.click();
+
+  await vi.waitFor(() => expect(store.getRoot()).toBe('bafyfresh'));
+  return { el, root };
+}
+
 describe('s2s-website-tree-tab', () => {
   beforeEach(() => {
     (store as unknown as { reset: () => void }).reset();
     vi.clearAllMocks();
+    m.backupCids.length = 0;
+    m.dagExports.length = 0;
     localStorage.clear();
     document.body.replaceChildren();
   });
@@ -335,5 +420,38 @@ describe('s2s-website-tree-tab', () => {
     // Re-synced from the fresh root -> root + index.html only.
     await vi.waitFor(() => expect(root.textContent).toContain('2 entries'));
     expect(root.textContent).toContain('1 pages');
+  });
+
+  it('backs up the fresh reset root through Filebase, Pinata and Filecoin', async () => {
+    seedReset();
+
+    await runResetOnly({ storage: { uploadTree: m.uploadTree } });
+
+    await vi.waitFor(() => expect(m.backupCids).toEqual(['bafyfresh']));
+    await vi.waitFor(() => expect(m.uploadTree).toHaveBeenCalledTimes(1));
+    expect(m.dagExports).toEqual(['bafyfresh']);
+    expect(m.uploadTree.mock.calls[0][2]).toBe('render-root');
+    expect(m.uploadTree.mock.calls[0][1]).toEqual(['0xPub']);
+  });
+
+  it('backs up the reset root and the archive when the envelope carries one', async () => {
+    seedReset();
+    m.renderwithLitActions.mockResolvedValueOnce({
+      success: true,
+      cid: 'bafyfresh',
+      maintainCache: { data: { cid: 'bafyarchive' } },
+    });
+
+    await runResetOnly({ storage: { uploadTree: m.uploadTree } });
+
+    await vi.waitFor(() =>
+      expect(m.backupCids).toEqual(['bafyfresh', 'bafyarchive']),
+    );
+    await vi.waitFor(() => expect(m.uploadTree).toHaveBeenCalledTimes(2));
+    expect(m.dagExports).toEqual(['bafyfresh', 'bafyarchive']);
+    expect(m.uploadTree.mock.calls.map((call) => call[2])).toEqual([
+      'render-root',
+      'render-archive',
+    ]);
   });
 });
