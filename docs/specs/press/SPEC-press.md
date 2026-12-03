@@ -153,7 +153,10 @@ absent from the public docs.
   publication's name; this treats extra names as additional doors to one root.
 - **A cache pointer.** A second text record per publication points at a content archive the render
   reads collections from. It is a performance path and is explicitly non-authoritative: a failed
-  read degrades to fetching each item, and correctness never depends on it.
+  read degrades to fetching each item, and correctness never depends on it. It is not disposable,
+  though: after a publish the archive CID is backed up to Filebase, Pinata and Filecoin exactly like
+  the site root, so the pointer resolves through the same durability tier even though it can never
+  make a page correct on its own.
 - **Preview builds.** A request may ask for a build that skips the provenance gate and the ledger
   write. Useful for authors; not a guarantee, and never reachable as a published page.
 - **Publication-owned tree reset.** Recorded in `gates.md` — a holder may clear the site outright.

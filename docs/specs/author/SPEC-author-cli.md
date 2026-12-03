@@ -1707,11 +1707,17 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   predicate; the gate's three paths and their expiry are [SPEC-gates](../gates/SPEC-gates.md)'s.
 - **The retract re-render** goes through the same function with `publish: true`, so it is
   unaffected by encryption, admission or the pin.
-- **Durability** (upload and publish only, never preview): fire-and-forget
+- **Manuscript durability** (upload and publish only, never preview): fire-and-forget
   `backupToProviders` (filebase + pinata) plus the Filecoin leg (`runFilecoinLeg`) with
   `onFilecoinMismatch` CID reporting. The Filecoin leg needs the publication's Safe for the CAR
   recipients, so it resolves the publication lazily inside its own callback — after the Kubo and
   pin work is already done — and reports a warning when the publication cannot be resolved.
+- **Render durability** (publish and revoke re-render only, never preview): after a successful
+  render, shared `backupRenderCids` backs up `res.cid` (site root) and `res.maintainCache.data.cid`
+  (archive pointer) to Filebase and Pinata, and — when a Filecoin key is configured — exports each
+  Kubo DAG with `dagExport` and calls `uploadTree` with `[publication Safe, author Safe]`. The
+  revoke re-render goes through the same `renderContent` path. With no Filecoin key the leg is
+  skipped with one warning and the pins still run; failures warn and never fail the command.
 - **Revoke**: on-chain `retract` **first** (author-caller full withdrawal), then a remove-plumbing
   re-render so the revoked path stops resolving. Revoke-path derivation honors the real on-chain
   `localePaths` (read via Records `getRecord('config')` → config CID → mapping), falling back to

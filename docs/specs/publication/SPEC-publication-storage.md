@@ -88,7 +88,7 @@ Redundancy is a property of **which host published**, not of the publication's c
 | path | Kubo pin | Filebase | Pinata | Filecoin | copies |
 |---|---|---|---|---|---|
 | author-side publish (`neutralpress`) | yes | yes | yes | yes, ≥2 | up to 5 |
-| admin-app Bulk Render | yes | no | no | no | 1 |
+| admin-app publish (Bulk Render / row Publish) | yes | yes | yes | yes, ≥2 | up to 5 |
 | dev or preview render (either host) | yes | no | no | no | 1 |
 
 `backupToProviders(cid, …)` is a `Promise.allSettled` over `['filebase','pinata']` plus a Filecoin leg,
@@ -97,14 +97,23 @@ returning `{ filebase, pinata, filecoin }` where filecoin is one of `'skipped' |
 copies. The Filecoin leg is wrapped in a 120-second timeout because a hung uplink used to be invisible —
 the site was "fine" while nothing landed.
 
-So "five-fold redundancy" is a **best case on one path**. The Filecoin leg only counts as durable when its
-own retry loop committed two copies across provider pairs; `healToFilecoin` treats fewer than two copies as
-failure and returns `{ copyCount: 0 }` rather than pretending. The admin app — the surface a publication
-actually uses — mirrors nothing.
+So "five-fold redundancy" is a **best case on a publish**. The Filecoin leg only counts as durable when
+its own retry loop committed two copies across provider pairs; `healToFilecoin` treats fewer than two
+copies as failure and returns `{ copyCount: 0 }` rather than pretending. With no storage key configured
+the Filecoin leg is skipped with a warning, and the publish still completes with the Kubo, Filebase and
+Pinata copies.
+
+**Both publish paths back up both rendered CIDs.** After the render returns, `backupRenderCids` takes
+`res.cid` (the site root) and `res.maintainCache.data.cid` (the archive the `content_cache_<publication>`
+pointer names), dedupes them when equal, and runs Filebase + Pinata pins plus a Filecoin `uploadTree` for
+each. The archive is included because a reader follows that pointer like any other CID; it is not a
+second-class citizen. A failed publish still backs up the archive the maintain-cache action wrote, but
+never the partial root. Preview and dev renders mirror nothing. The calls are fire-and-forget and never
+block or fail the publish.
 
 Manuscripts have the same shape from the author's side, which makes "page and manuscript are equally
-redundant" approximately true when both went through the author host, and false when the page came from
-the app.
+redundant" true on either publish path, and false only for preview/dev renders or a host with no
+Filecoin key.
 
 ## Preview roots
 
@@ -179,7 +188,7 @@ name, because the ENS record still points at the CID.
 
 - 🟢 batch size and freshness windows in the retrievability pass; heal provider list; UI presentation;
   preview retention/GC (nothing collects previews today — an obvious addition).
-- 🟢 mirror on the admin render path (closes the 1-copy case).
+- 🟢 the Filecoin copy-retry policy (two committed copies is the floor, not the shape).
 - 🔴 the EIP-1577 encode/decode and the six-char strip; the single batched alias write; the PKP as the only
   authorised caller; the `contenthash_wrapped` key; treating `inconclusive` as failure.
 

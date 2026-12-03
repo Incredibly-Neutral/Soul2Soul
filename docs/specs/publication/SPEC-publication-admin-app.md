@@ -159,7 +159,11 @@ its page is what a removal has to reach. Every agreement starts unticked; the se
 plain in-memory set, so a reload clears it and a deal that appears after a sync arrives unticked. The deals
 table's leading header cell carries an `all` checkbox that ticks or unticks the whole deal set and shows the
 partial state, and each deal row's first cell carries that row's checkbox. The result is `console.log`ged — no
-root is set, no header refresh. Details in
+root is set, no header refresh. On a publish the tab then calls shared `backupRenderCids` with the site
+root and the archive CID from the envelope, giving both the same Filebase, Pinata and Filecoin treatment;
+it uses the app's booted `FilecoinStorage` and warns, while still pinning, when storage has not loaded.
+A failed publish still backs up the archive pointer, never the partial root. A preview is not backed up
+at all. Details in
 [the storage child](SPEC-publication-storage.md#rendering-and-what-it-leaves-behind) and
 [the front door §render](SPEC-publication.md).
 

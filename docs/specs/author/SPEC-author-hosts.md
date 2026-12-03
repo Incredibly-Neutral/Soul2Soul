@@ -56,6 +56,7 @@ instances of the pattern (extend, don't replace):
 
 - `TxRunner` + `createTxRunner`/`createL1Runner`/`createL2Runner` bridge — `shared/src/publication/tx-runner.ts`
 - `S2SIPFSMethods` (+ `backupToProviders`, `runFilecoinLeg` with `onFailure` callback) — `shared/src/ipfs/index.ts`
+- `backupRenderCids` (+ injected Filecoin leg and warning sink) — `shared/src/rendering/durability.ts`
 - `NewPublicationDeps` + `buildNewPublicationDeps` — `shared/src/publication/new.ts`
 - `TypedDataSigner` / `decryptFn` — `shared/src/identity/*`
 - `FilecoinCarBuilder` browser/node subpath split — `shared/src/filecoin/car-builder/*`
