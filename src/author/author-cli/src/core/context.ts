@@ -41,6 +41,12 @@ export interface CliContext {
   l2: SharedPublicClient;
   rpcs: RpcEndpoints;
   protocolInfo: S2SManifest;
+  /**
+   * The manifest version `--manifest-version` forced this run to, when given.
+   * It wins over both the protocol's current document (`protocolInfo`) and a
+   * publication's own `manifest_version` pin.
+   */
+  manifestVersion?: string;
   lit: LitService;
   ipfs: S2SIPFSMethods;
   signer: ViemTypedDataSigner;
@@ -128,11 +134,25 @@ function warnEnvShadowsActiveAuthor(out: CliOut, config: CliConfig): void {
  * document can name a different version's action CIDs. A publication that pins
  * nothing runs the current document. The read is cached on the service, so one
  * command asks the chain once per publication.
+ *
+ * `--manifest-version` is outside that mechanism: it answers the forced
+ * document for every read, so neither the pin nor the current document decides
+ * which actions run. A pin naming another version is reported, not followed.
  */
 export async function manifestFor(
   ctx: CliContext,
   service: PublicationService,
 ): Promise<S2SManifest> {
+  if (ctx.manifestVersion) {
+    const pinned = service.manifestVersion?.trim();
+    if (pinned && pinned !== ctx.manifestVersion) {
+      ctx.out.warn(
+        `--manifest-version ${ctx.manifestVersion} overrides the version ${service.subdomain} pins ('${pinned}')`,
+      );
+    }
+    return ctx.protocolInfo;
+  }
+
   const version = service.manifestVersion;
   if (!version || version === ctx.protocolInfo.version) return ctx.protocolInfo;
   if (!service.pinnedManifest) {
@@ -156,7 +176,11 @@ export async function manifestFor(
  * Build the full context. Requires S2S_PRIVATE_KEY for any authoring command;
  * callers that only need `new` still pass the key (it funds the Safe).
  */
-export async function buildContext(out: CliOut, config: CliConfig): Promise<CliContext> {
+export async function buildContext(
+  out: CliOut,
+  config: CliConfig,
+  manifestVersion?: string,
+): Promise<CliContext> {
   const privateKey = requireSetting(config.privateKey, 'S2S_PRIVATE_KEY');
   warnEnvShadowsActiveAuthor(out, config);
 
@@ -172,7 +196,9 @@ export async function buildContext(out: CliOut, config: CliConfig): Promise<CliC
   const l1 = createPublicClient({ chain: mainnet, transport: http(l1Rpc) }) as SharedPublicClient;
   const l2 = createPublicClient({ chain: base, transport: http(l2Rpc) }) as SharedPublicClient;
 
-  const protocolInfo = await getManifest(l1, l2);
+  const protocolInfo = manifestVersion
+    ? await getManifest(l1, l2, manifestVersion)
+    : await getManifest(l1, l2);
   const ensRegistry = (config.ens.registry ?? protocolInfo.ensRegistry) as Address;
   const encryptActionCid = resolveEncryptActionCid(config, protocolInfo);
   const decryptActionCid = resolveDecryptActionCid(config, protocolInfo);
@@ -209,6 +235,7 @@ export async function buildContext(out: CliOut, config: CliConfig): Promise<CliC
     l2,
     rpcs,
     protocolInfo,
+    ...(manifestVersion ? { manifestVersion } : {}),
     lit,
     ipfs,
     signer,

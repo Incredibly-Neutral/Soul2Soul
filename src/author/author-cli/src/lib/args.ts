@@ -45,9 +45,22 @@ export const GLOBAL_FLAGS: FlagSpecs = {
   json: { type: 'boolean', summary: 'emit the result as JSON on stdout (machine-readable)' },
   help: { type: 'boolean', alias: 'h', summary: 'show help for this command' },
   version: { type: 'boolean', summary: 'print the CLI version' },
+  'manifest-version': {
+    type: 'string',
+    alias: 'v',
+    value: '<version>',
+    summary: 'force the manifest document this run uses (overrides the publication pin)',
+  },
 };
 
 const GLOBAL_BOOLEANS = ['json', 'help', 'h', 'version'];
+
+/**
+ * Global flags that consume a value, for the discovery pass only. Its strict
+ * counterpart reads the same fact from `GLOBAL_FLAGS`; discovery runs before
+ * the flag spec is in hand, so the short alias has to be named here too.
+ */
+const GLOBAL_VALUE_FLAGS = ['manifest-version', 'v'];
 
 /**
  * Lenient parse for the discovery pass only: it has to find `group` and
@@ -90,7 +103,14 @@ export function parseArgs(
     }
 
     if (arg.startsWith('-') && arg.length > 1) {
-      flags[arg.slice(1)] = true;
+      const name = arg.slice(1);
+      const next = argv[i + 1];
+      if (GLOBAL_VALUE_FLAGS.includes(name) && next !== undefined && !next.startsWith('-')) {
+        flags[name] = next;
+        i += 1;
+      } else {
+        flags[name] = true;
+      }
       continue;
     }
 

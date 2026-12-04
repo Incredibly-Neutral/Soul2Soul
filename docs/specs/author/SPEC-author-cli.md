@@ -149,13 +149,20 @@ is the one deferred lookup: it runs after the pins, and a
 publication it cannot resolve degrades to a warning rather than failing the upload.
 
 Flags parse anywhere in the argv, and each action declares its own (see
-`src/commands/*.ts`; shared ones in `src/commands/flags.ts`). Only these three are global:
+`src/commands/*.ts`; shared ones in `src/commands/flags.ts`). Only these four are global:
 
 | Flag | Meaning |
 |---|---|
 | `--json` | Emit the final result as JSON on stdout (Neovim contract). Always boolean — never consumes a value token. `--json=false` / `--no-json` mean human output. |
 | `-h`, `--help` | Help for the current level (`s2s`, `s2s author`, `s2s author <action>`). The action level is rendered from that action's flag declaration. |
 | `--version` | Print `s2s v<version>` and exit 0. |
+| `-v`, `--manifest-version <version>` | Force the manifest document this run uses, e.g. `d.0.20`: every action CID and capability comes from that snapshot. It wins over **both** the protocol's current document and the publication's `manifest_version` pin. A publication pinning a different version is still reported on stderr, then overridden. |
+
+The manifest a run uses is otherwise the publication's: a publication pins a version on its records
+module, and a release reaches it only when that pin moves, so the current document may name a
+different version's action CIDs. `--manifest-version` steps outside that: the forced document is
+what `manifestFor` answers for every command, and the encrypt/decrypt leaves are read from it too
+(the config/env leaves still win over the document).
 
 Everything else is per-action, and an undeclared flag is a **usage error (exit 2)**, not a
 silent no-op:
@@ -530,7 +537,9 @@ it. `LIT_ENCRYPT_ACTION_CID` sets the same leaf.
 `litActions.encrypt` from the document — the field
 `press/scripts/lit/update-protocol.ts` writes beside `litActions.decrypt`, read by
 `shared/src/protocol/index.ts :: getManifest` with the rest of it. There is no
-flat key behind it and no second place it can come from. The config surface wins
+flat key behind it and no second place it can come from. A run started with
+`-v, --manifest-version <version>` reads that snapshot instead, so the forced
+version also supplies `litActions.encrypt` and `litActions.decrypt`. The config surface wins
 over the document: `LIT_ENCRYPT_ACTION_CID`, else a config-file
 `lit.encryptActionCid`, else `manifest.litActions.encrypt`. With all three absent
 the encrypt path fails closed and names both remedies:
