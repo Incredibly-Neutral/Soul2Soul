@@ -31,10 +31,14 @@ const PINNED = {
 } as unknown as CliContext['protocolInfo'];
 
 const warn = vi.fn();
-const ctx = { l1: {}, l2: {}, protocolInfo: CURRENT, out: { warn } } as unknown as CliContext;
+const currentCtx = { l1: {}, l2: {}, protocolInfo: CURRENT, out: { warn } } as unknown as CliContext;
+const forcedCtx = {
+  ...currentCtx,
+  manifestVersion: 'd.0.20',
+} as unknown as CliContext;
 
 const serviceWith = (manifestVersion: string | undefined) =>
-  ({ manifestVersion }) as unknown as PublicationService;
+  ({ manifestVersion, subdomain: 'test' }) as unknown as PublicationService;
 
 describe('manifestFor', () => {
   beforeEach(() => vi.clearAllMocks());
@@ -43,9 +47,9 @@ describe('manifestFor', () => {
   it('reads the version the publication pins, not the current document', async () => {
     getManifest.mockResolvedValue(PINNED);
 
-    const manifest = await manifestFor(ctx, serviceWith('0.1.4'));
+    const manifest = await manifestFor(currentCtx, serviceWith('0.1.4'));
 
-    expect(getManifest).toHaveBeenCalledWith(ctx.l1, ctx.l2, '0.1.4');
+    expect(getManifest).toHaveBeenCalledWith(currentCtx.l1, currentCtx.l2, '0.1.4');
     expect(manifest.litActions.prep).toBe('QmPinnedPrep');
   });
 
@@ -53,21 +57,21 @@ describe('manifestFor', () => {
     getManifest.mockResolvedValue(PINNED);
     const service = serviceWith('0.1.4');
 
-    await manifestFor(ctx, service);
-    await manifestFor(ctx, service);
+    await manifestFor(currentCtx, service);
+    await manifestFor(currentCtx, service);
 
     expect(getManifest).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the current document when the pin names it', async () => {
-    const manifest = await manifestFor(ctx, serviceWith('0.1.3'));
+    const manifest = await manifestFor(currentCtx, serviceWith('0.1.3'));
 
     expect(getManifest).not.toHaveBeenCalled();
     expect(manifest).toBe(CURRENT);
   });
 
   it('keeps the current document when the publication pins nothing', async () => {
-    const manifest = await manifestFor(ctx, serviceWith(undefined));
+    const manifest = await manifestFor(currentCtx, serviceWith(undefined));
 
     expect(getManifest).not.toHaveBeenCalled();
     expect(manifest).toBe(CURRENT);
@@ -76,9 +80,35 @@ describe('manifestFor', () => {
   it('runs the current document, loudly, when the module does not carry the pin', async () => {
     getManifest.mockRejectedValue(new Error('VersionNotFound(string version) (d.0.4)'));
 
-    const manifest = await manifestFor(ctx, serviceWith('d.0.4'));
+    const manifest = await manifestFor(currentCtx, serviceWith('d.0.4'));
 
     expect(manifest).toBe(CURRENT);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("pins manifest version 'd.0.4'"));
+  });
+
+  it('returns the forced document without reading the publication pin', async () => {
+    const service = serviceWith('d.0.21');
+
+    const manifest = await manifestFor(forcedCtx, service);
+
+    expect(manifest).toBe(CURRENT);
+    expect(getManifest).not.toHaveBeenCalled();
+    expect(service.pinnedManifest).toBeUndefined();
+  });
+
+  it('warns when the forced version differs from the publication pin', async () => {
+    await manifestFor(forcedCtx, serviceWith('d.0.21'));
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("--manifest-version d.0.20 overrides the version test pins ('d.0.21')"),
+    );
+  });
+
+  it('stays quiet when the pin already names the forced version', async () => {
+    const manifest = await manifestFor(forcedCtx, serviceWith('d.0.20'));
+
+    expect(manifest).toBe(CURRENT);
+    expect(getManifest).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
   });
 });

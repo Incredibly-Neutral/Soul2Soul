@@ -95,6 +95,11 @@ describe('parseArgs (discovery)', () => {
   it('offers --flag=value', () => {
     expect(parseArgs(['--repo=a/b']).flags.repo).toBe('a/b');
   });
+
+  it('keeps the value of -v out of the positionals', () => {
+    const { positionals } = parseArgs(['-v', 'd.0.20', 'author', 'publish']);
+    expect(positionals).toEqual(['author', 'publish']);
+  });
 });
 
 describe('flag helpers', () => {
@@ -146,5 +151,44 @@ describe('help rendered from the spec', () => {
     const rows = flagRows({}, GLOBAL_FLAGS);
     expect(rows.match(/show help for this command/g)).toHaveLength(1);
     expect(rows).toContain('-h, --help');
+  });
+
+  it('renders --manifest-version with its -v alias and placeholder', () => {
+    const rows = flagRows({}, GLOBAL_FLAGS);
+    expect(rows).toContain('-v, --manifest-version <version>');
+    // the CLI-version boolean is a separate flag and keeps its own row
+    expect(rows).toContain('--version');
+  });
+});
+
+describe('--manifest-version', () => {
+  it('parses the short alias with a value', () => {
+    const { flags, positionals } = parseCommandArgs(
+      ['-v', 'd.0.20', 'note.md'],
+      PUBLISH_FLAGS,
+    );
+    expect(flags['manifest-version']).toBe('d.0.20');
+    expect(flagBool(flags, 'version')).toBe(false);
+    expect(positionals).toEqual(['note.md']);
+  });
+
+  it('parses the long flag with a separate value', () => {
+    const { flags, positionals } = parseCommandArgs(
+      ['--manifest-version', 'd.0.20', 'note.md'],
+      PUBLISH_FLAGS,
+    );
+    expect(flags['manifest-version']).toBe('d.0.20');
+    expect(positionals).toEqual(['note.md']);
+  });
+
+  it('parses --manifest-version=value', () => {
+    const { flags } = parseCommandArgs(['--manifest-version=d.0.20'], PUBLISH_FLAGS);
+    expect(flags['manifest-version']).toBe('d.0.20');
+  });
+
+  it('rejects a missing value', () => {
+    expect(() => parseCommandArgs(['--manifest-version'], PUBLISH_FLAGS)).toThrow(
+      /--manifest-version requires a value \(<version>\)/,
+    );
   });
 });

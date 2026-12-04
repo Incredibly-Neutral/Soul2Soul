@@ -13,7 +13,7 @@
 // a strict pass that rejects unknown flags. `--help` renders from that same spec.
 // ============================================================================
 
-import { commandHelp, flagBool, parseArgs, parseCommandArgs } from './lib/args';
+import { commandHelp, flagBool, flagString, parseArgs, parseCommandArgs } from './lib/args';
 import { CliError, UsageError, ActionError, describeError } from './lib/errors';
 import { loadEnvFiles } from './lib/env';
 import { nodeVersionError } from './lib/node-version';
@@ -67,9 +67,10 @@ Commands:
   setup         Configure this machine: accept the provided defaults or paste your own keys
 
 Global flags:
-  --json        emit the result as JSON on stdout (machine-readable)
-  -h, --help    show help for the current level
-  --version     print the CLI version
+  --json                            emit the result as JSON on stdout (machine-readable)
+  -h, --help                        show help for the current level
+  --version                         print the CLI version
+  -v, --manifest-version <version>  force the manifest document this run uses for every action CID
 
 Run "s2s author --help", "s2s drafts --help", "s2s works --help", "s2s signer --help" or "s2s publication --help" for the actions.`;
 
@@ -138,7 +139,11 @@ async function runContextCommand(
   }
 
   const parsed = parseCommandArgs(argv, command.flags);
-  const context = await buildContext(out, loadConfig());
+  const context = await buildContext(
+    out,
+    loadConfig(),
+    flagString(parsed.flags, 'manifest-version'),
+  );
   const code = await command.run(context, {
     flags: parsed.flags,
     positionals: parsed.positionals.slice(options.offset),
