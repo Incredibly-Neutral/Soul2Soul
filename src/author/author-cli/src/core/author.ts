@@ -1081,14 +1081,11 @@ export async function renderEncryption(
  * unsigned. The action's decrypt gate is the only admission, so a refusal
  * surfaces from the render result. This function makes no chain read.
  */
-export async function previewMode(
-  _ctx: CliContext,
-  _service: PublicationService,
-  _genesis: string,
+export function previewMode(
   encryption: RenderEncryption,
   publish: boolean,
   protocolInfo: S2SManifest,
-): Promise<PreviewModeChoice> {
+): PreviewModeChoice {
   return choosePreviewMode({
     publish,
     noteEncrypted: encryption.noteEncrypted,
@@ -1117,7 +1114,7 @@ export async function renderContent(
   // prep after a release and looks like a fix that did nothing.
   const protocolInfo = await manifestFor(ctx, service);
 
-  const choice = await previewMode(ctx, service, objectId, encryption, opts.publish, protocolInfo);
+  const choice = previewMode(encryption, opts.publish, protocolInfo);
   if (choice.notice) ctx.out.warn(choice.notice);
 
   const res = await renderwithLitActions(

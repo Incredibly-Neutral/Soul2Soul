@@ -500,6 +500,26 @@ describe('evm-update — reset and preview', () => {
     expect(canPublish).not.toHaveBeenCalled();
   });
 
+  it('preview with no previous root and one ADD job does not prewarm canPublish', async () => {
+    // The prewarm runs for a request whose every job is an ADD because there is
+    // no tree to copy. A preview's jobs are ADDs too, but it never asks the add
+    // gate, so the prewarm must not fire either.
+    mocks.prevEncoded = '';
+    mocks.pages = {};
+    mocks.canPublish = false;
+
+    const result: any = await main({
+      ...baseInput,
+      preview: true,
+      jobs: [makeJob('/hello-world')],
+      signature: await makeSignature(),
+    });
+
+    expect(result.ok).toBe(true);
+    const { canPublish } = await import('../libs/gates');
+    expect(canPublish).not.toHaveBeenCalled();
+  });
+
   it('preview is never a refresh and never asks canPublish', async () => {
     // The destination page carries this job's identifier — but a preview writes
     // nothing to the publication tree, so the job is judged neither as a

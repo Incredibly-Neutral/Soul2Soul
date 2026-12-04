@@ -116,10 +116,7 @@ beforeEach(() => {
 describe('previewMode', () => {
   it('does not ask the gate for a publish', async () => {
     const ctx = fakeCtx();
-    const choice = await previewMode(
-      ctx,
-      service,
-      GENESIS,
+    const choice = previewMode(
       { noteEncrypted: true, published: { encrypted: true } },
       true,
       manifest(true),
@@ -130,10 +127,7 @@ describe('previewMode', () => {
 
   it('does not ask the gate for a plaintext published version', async () => {
     const ctx = fakeCtx();
-    const choice = await previewMode(
-      ctx,
-      service,
-      GENESIS,
+    const choice = previewMode(
       { noteEncrypted: true, published: { encrypted: false } },
       false,
       manifest(true),
@@ -144,10 +138,7 @@ describe('previewMode', () => {
 
   it('chooses preview for a ciphertext published version and reads no chain', async () => {
     const ctx = fakeCtx();
-    const choice = await previewMode(
-      ctx,
-      service,
-      GENESIS,
+    const choice = previewMode(
       { noteEncrypted: true, published: { encrypted: true } },
       false,
       manifest(true),
@@ -157,10 +148,7 @@ describe('previewMode', () => {
   });
 
   it('takes dev with the pin line when the capability is absent', async () => {
-    const choice = await previewMode(
-      fakeCtx(),
-      service,
-      GENESIS,
+    const choice = previewMode(
       { noteEncrypted: true, published: { encrypted: true } },
       false,
       manifest(false),
@@ -170,14 +158,8 @@ describe('previewMode', () => {
 
   it('does not ask the gate when the version read failed', async () => {
     const ctx = fakeCtx();
-    const choice = await previewMode(
-      ctx,
-      service,
-      GENESIS,
-      {
-        noteEncrypted: true,
-        unreadable: { kind: 'failed', reason: 'the gateway read timed out' },
-      },
+    const choice = previewMode(
+      { noteEncrypted: true, unreadable: { kind: 'failed', reason: 'the gateway read timed out' } },
       false,
       manifest(true),
     );
@@ -189,10 +171,7 @@ describe('previewMode', () => {
   });
 
   it('names a failed read even when the note is plaintext', async () => {
-    const choice = await previewMode(
-      fakeCtx(),
-      service,
-      GENESIS,
+    const choice = previewMode(
       {
         noteEncrypted: false,
         unreadable: { kind: 'failed', reason: 'the gateway read timed out' },
@@ -208,10 +187,7 @@ describe('previewMode', () => {
   });
 
   it('is silent when no version exists and the note is plaintext', async () => {
-    const choice = await previewMode(
-      fakeCtx(),
-      service,
-      GENESIS,
+    const choice = previewMode(
       { noteEncrypted: false, unreadable: { kind: 'absent' } },
       false,
       manifest(true),
@@ -220,10 +196,7 @@ describe('previewMode', () => {
   });
 
   it('says no version exists when the note is ciphertext', async () => {
-    const choice = await previewMode(
-      fakeCtx(),
-      service,
-      GENESIS,
+    const choice = previewMode(
       { noteEncrypted: true, unreadable: { kind: 'absent' } },
       false,
       manifest(true),
@@ -265,7 +238,7 @@ describe('renderEncryption', () => {
       note({ encryption: false }),
       false,
     );
-    const choice = await previewMode(ctx, service, GENESIS, state, false, manifest(true));
+    const choice = previewMode(state, false, manifest(true));
     expect(choice).toEqual({ mode: 'preview' });
   });
 
@@ -284,7 +257,7 @@ describe('renderEncryption', () => {
       kind: 'failed',
       reason: "the publication's latest entry could not be read (rpc down)",
     });
-    const choice = await previewMode(ctx, service, GENESIS, state, false, manifest(true));
+    const choice = previewMode(state, false, manifest(true));
     expect(choice.mode).toBe('dev');
     expect(choice.notice).toContain('latest entry could not be read');
     expect(choice.notice).not.toContain('nothing was decrypted');
@@ -428,10 +401,7 @@ describe('renderContent', () => {
       [SAFE, SAFE],
       [SAFE, SAFE],
     ]);
-    expect(uploadTree.mock.calls.map((call) => call[2])).toEqual([
-      'render-root',
-      'render-archive',
-    ]);
+    expect(uploadTree.mock.calls.map((call) => call[2])).toEqual(['render-root', 'render-archive']);
   });
 
   it('prints the unreadable line and passes dev', async () => {
