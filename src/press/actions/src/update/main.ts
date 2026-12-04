@@ -384,9 +384,12 @@ async function main(input: EvmUpdateInput): Promise<ActionResult<EvmUpdateData>>
     // A tree with no previous root has nothing at any destination, so every job
     // in this request is an ADD and the publish gate WILL be asked: start it
     // alongside the page reads rather than during the first job. A reset never
-    // asks it (canReset already judged the signer) and a tree that already holds
-    // pages may be all-refresh, so those runs keep asking lazily.
-    if (!reset && !hasPrevRoot && jobs.length > 0) mayPublish().catch(() => undefined);
+    // asks it (canReset already judged the signer), a preview never asks it
+    // (nothing reaches the publication tree, and admission belongs to the
+    // decrypt stage), and a tree that already holds pages may be all-refresh,
+    // so those runs keep asking lazily.
+    if (!preview && !reset && !hasPrevRoot && jobs.length > 0)
+      mayPublish().catch(() => undefined);
 
     // Decode before anything is copied or written: a base mismatch is a
     // refusal, and the refusal must land before the temp tree is built. Only
@@ -554,7 +557,11 @@ async function main(input: EvmUpdateInput): Promise<ActionResult<EvmUpdateData>>
         const isRefresh = !preview && existingPage?.identifier === signerId;
         if (isRefresh) {
           trace.push(`refresh: ${filePath}`);
-        } else if (!reset && !(await mayPublish())) {
+        } else if (!preview && !reset && !(await mayPublish())) {
+          // A preview writes the caller's page into a temp copy of the
+          // publication tree and never touches the live root, so the publish
+          // gate has nothing to protect there. Gated bytes were already judged
+          // by `canPreview` at the decrypt stage.
           throw 'cannot publish';
         }
 

@@ -1,8 +1,9 @@
 // ============================================================================
 // s2s author preview <note> — upload + a preview of the publication's current
 // version.
-// An admitted encrypted note renders on Lit so its body can be decrypted when
-// the pinned action runs unsigned; everything else stays on the dev runner.
+// A ciphertext note renders on Lit so its body can be decrypted when the
+// publication's pinned action runs unsigned; everything else stays on the dev
+// runner. The CLI asks no gate: the action's decrypt gate is the only admission.
 // Off-chain: no on-chain offer and no prod mutation (SPEC-author-hosts AD-4).
 // ============================================================================
 
@@ -15,7 +16,7 @@ import { NOTE_FLAGS } from './flags';
 export const preview: CommandSpec = {
   name: 'preview',
   summary:
-    "Upload a note and preview the publication's current version (Lit for an admitted encrypted note, dev runner otherwise; no on-chain offer, no prod mutation).",
+    "Upload a note and preview the publication's current version (Lit for a ciphertext version whose pinned action runs unsigned, dev runner otherwise; no on-chain offer, no prod mutation, no gate).",
   params: '<note>',
   flags: NOTE_FLAGS,
   async run(ctx, args) {

@@ -1,28 +1,22 @@
 // ============================================================================
 // The preview wiring: which mode reaches the renderer, which read supplies the
-// cid, and when the gate is asked at all.
+// cid, and that the CLI asks no gate.
 //
 // `previewMode`, `renderEncryption` and `renderContent` are driven directly
-// with a fake context. The gate and the renderer are mocked, so the assertions
-// are about the CLI's own choices, not about chain reads or Lit.
+// with a fake context. The renderer is mocked, so the assertions are about the
+// CLI's own choices, not about chain reads or Lit.
 // ============================================================================
 
 import type { Address } from 'viem';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { canPreview, renderwithLitActions, createFilecoinStorage, uploadTree } = vi.hoisted(() => ({
-  canPreview: vi.fn(),
+const { renderwithLitActions, createFilecoinStorage, uploadTree } = vi.hoisted(() => ({
   renderwithLitActions: vi.fn(),
   createFilecoinStorage: vi.fn(),
   uploadTree: vi.fn(),
 }));
 
 vi.mock('../src/adapters/filecoin', () => ({ createFilecoinStorage }));
-
-vi.mock('@s2s/soul2soul-shared/gates', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@s2s/soul2soul-shared/gates')>();
-  return { ...actual, canPreview };
-});
 
 vi.mock('@s2s/soul2soul-shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@s2s/soul2soul-shared')>();
@@ -42,7 +36,6 @@ import {
   UNSIGNED_PREVIEW_NOTICE,
   absentVersionNotice,
   failedVersionNotice,
-  previewRefusedNotice,
 } from '../src/core/preview-mode';
 import type { PublicationService } from '../src/core/service';
 
@@ -115,7 +108,6 @@ function fakeCtx(): CliContext {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  canPreview.mockResolvedValue(true);
   renderwithLitActions.mockResolvedValue({ success: true, cid: ROOT, path: '/note/' });
   createFilecoinStorage.mockResolvedValue(undefined);
   uploadTree.mockResolvedValue({ rootCid: 'ok', pieceCid: 'piece', copyCount: 2 });
@@ -123,57 +115,40 @@ beforeEach(() => {
 
 describe('previewMode', () => {
   it('does not ask the gate for a publish', async () => {
-    const choice = await previewMode(
-      fakeCtx(),
-      service,
-      GENESIS,
+    const ctx = fakeCtx();
+    const choice = previewMode(
       { noteEncrypted: true, published: { encrypted: true } },
       true,
       manifest(true),
     );
     expect(choice).toEqual({ mode: 'publish' });
-    expect(canPreview).not.toHaveBeenCalled();
+    expect(ctx.l2.readContract).not.toHaveBeenCalled();
   });
 
   it('does not ask the gate for a plaintext published version', async () => {
-    const choice = await previewMode(
-      fakeCtx(),
-      service,
-      GENESIS,
+    const ctx = fakeCtx();
+    const choice = previewMode(
       { noteEncrypted: true, published: { encrypted: false } },
       false,
       manifest(true),
     );
     expect(choice).toEqual({ mode: 'dev' });
-    expect(canPreview).not.toHaveBeenCalled();
+    expect(ctx.l2.readContract).not.toHaveBeenCalled();
   });
 
-  it('asks the gate for a ciphertext published version and renders on Lit when admitted', async () => {
-    const choice = await previewMode(
-      fakeCtx(),
-      service,
-      GENESIS,
+  it('chooses preview for a ciphertext published version and reads no chain', async () => {
+    const ctx = fakeCtx();
+    const choice = previewMode(
       { noteEncrypted: true, published: { encrypted: true } },
       false,
       manifest(true),
     );
-    expect(canPreview).toHaveBeenCalledTimes(1);
-    expect(canPreview).toHaveBeenCalledWith(
-      expect.any(Function),
-      expect.any(Function),
-      GENESIS,
-      MODULE,
-      EOA,
-      expect.any(Function),
-    );
+    expect(ctx.l2.readContract).not.toHaveBeenCalled();
     expect(choice).toEqual({ mode: 'preview' });
   });
 
   it('takes dev with the pin line when the capability is absent', async () => {
-    const choice = await previewMode(
-      fakeCtx(),
-      service,
-      GENESIS,
+    const choice = previewMode(
       { noteEncrypted: true, published: { encrypted: true } },
       false,
       manifest(false),
@@ -181,32 +156,14 @@ describe('previewMode', () => {
     expect(choice).toEqual({ mode: 'dev', notice: UNSIGNED_PREVIEW_NOTICE });
   });
 
-  it('takes dev with the address-specific refusal when not admitted', async () => {
-    canPreview.mockResolvedValue(false);
-    const choice = await previewMode(
-      fakeCtx(),
-      service,
-      GENESIS,
-      { noteEncrypted: true, published: { encrypted: true } },
-      false,
-      manifest(true),
-    );
-    expect(choice).toEqual({ mode: 'dev', notice: previewRefusedNotice(EOA) });
-  });
-
   it('does not ask the gate when the version read failed', async () => {
-    const choice = await previewMode(
-      fakeCtx(),
-      service,
-      GENESIS,
-      {
-        noteEncrypted: true,
-        unreadable: { kind: 'failed', reason: 'the gateway read timed out' },
-      },
+    const ctx = fakeCtx();
+    const choice = previewMode(
+      { noteEncrypted: true, unreadable: { kind: 'failed', reason: 'the gateway read timed out' } },
       false,
       manifest(true),
     );
-    expect(canPreview).not.toHaveBeenCalled();
+    expect(ctx.l2.readContract).not.toHaveBeenCalled();
     expect(choice).toEqual({
       mode: 'dev',
       notice: failedVersionNotice('the gateway read timed out', true),
@@ -214,10 +171,7 @@ describe('previewMode', () => {
   });
 
   it('names a failed read even when the note is plaintext', async () => {
-    const choice = await previewMode(
-      fakeCtx(),
-      service,
-      GENESIS,
+    const choice = previewMode(
       {
         noteEncrypted: false,
         unreadable: { kind: 'failed', reason: 'the gateway read timed out' },
@@ -233,10 +187,7 @@ describe('previewMode', () => {
   });
 
   it('is silent when no version exists and the note is plaintext', async () => {
-    const choice = await previewMode(
-      fakeCtx(),
-      service,
-      GENESIS,
+    const choice = previewMode(
       { noteEncrypted: false, unreadable: { kind: 'absent' } },
       false,
       manifest(true),
@@ -245,28 +196,12 @@ describe('previewMode', () => {
   });
 
   it('says no version exists when the note is ciphertext', async () => {
-    const choice = await previewMode(
-      fakeCtx(),
-      service,
-      GENESIS,
+    const choice = previewMode(
       { noteEncrypted: true, unreadable: { kind: 'absent' } },
       false,
       manifest(true),
     );
     expect(choice).toEqual({ mode: 'dev', notice: absentVersionNotice() });
-  });
-
-  it('says it could not ask the gate when canPreview throws', async () => {
-    canPreview.mockRejectedValue(new Error('rpc down'));
-    const choice = await previewMode(
-      fakeCtx(),
-      service,
-      GENESIS,
-      { noteEncrypted: true, published: { encrypted: true } },
-      false,
-      manifest(true),
-    );
-    expect(choice).toEqual({ mode: 'dev', notice: 'could not ask the preview gate: rpc down' });
   });
 });
 
@@ -303,7 +238,7 @@ describe('renderEncryption', () => {
       note({ encryption: false }),
       false,
     );
-    const choice = await previewMode(ctx, service, GENESIS, state, false, manifest(true));
+    const choice = previewMode(state, false, manifest(true));
     expect(choice).toEqual({ mode: 'preview' });
   });
 
@@ -322,7 +257,7 @@ describe('renderEncryption', () => {
       kind: 'failed',
       reason: "the publication's latest entry could not be read (rpc down)",
     });
-    const choice = await previewMode(ctx, service, GENESIS, state, false, manifest(true));
+    const choice = previewMode(state, false, manifest(true));
     expect(choice.mode).toBe('dev');
     expect(choice.notice).toContain('latest entry could not be read');
     expect(choice.notice).not.toContain('nothing was decrypted');
@@ -331,8 +266,9 @@ describe('renderEncryption', () => {
 
 describe('renderContent', () => {
   it('passes the chosen preview mode to renderwithLitActions', async () => {
+    const ctx = fakeCtx();
     await renderContent(
-      fakeCtx(),
+      ctx,
       service,
       PUBLICATION,
       GENESIS,
@@ -341,11 +277,29 @@ describe('renderContent', () => {
       { noteEncrypted: true, published: { encrypted: true } },
     );
     expect(renderwithLitActions.mock.calls[0]?.[0]).toBe('preview');
+    expect(ctx.l2.readContract).not.toHaveBeenCalled();
+  });
+
+  it('builds the preview URL on the preview gateway', async () => {
+    const CID = 'bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy';
+    const ctx = fakeCtx();
+    renderwithLitActions.mockResolvedValue({ success: true, cid: CID, path: '/note/' });
+    const res = await renderContent(
+      ctx,
+      service,
+      PUBLICATION,
+      GENESIS,
+      SAFE,
+      { render: true, publish: false, offer: false },
+      { noteEncrypted: true, published: { encrypted: true } },
+    );
+    expect(res.previewUrl).toBe(`https://${CID}.preview.transport-union.dev/note/`);
   });
 
   it('passes publish unchanged, without asking the gate', async () => {
+    const ctx = fakeCtx();
     await renderContent(
-      fakeCtx(),
+      ctx,
       service,
       PUBLICATION,
       GENESIS,
@@ -354,7 +308,7 @@ describe('renderContent', () => {
       { noteEncrypted: true },
     );
     expect(renderwithLitActions.mock.calls[0]?.[0]).toBe('publish');
-    expect(canPreview).not.toHaveBeenCalled();
+    expect(ctx.l2.readContract).not.toHaveBeenCalled();
   });
 
   it('backs up the publish root and archive, and warns that Filecoin is off', async () => {
@@ -447,10 +401,7 @@ describe('renderContent', () => {
       [SAFE, SAFE],
       [SAFE, SAFE],
     ]);
-    expect(uploadTree.mock.calls.map((call) => call[2])).toEqual([
-      'render-root',
-      'render-archive',
-    ]);
+    expect(uploadTree.mock.calls.map((call) => call[2])).toEqual(['render-root', 'render-archive']);
   });
 
   it('prints the unreadable line and passes dev', async () => {
