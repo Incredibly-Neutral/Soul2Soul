@@ -13,7 +13,8 @@
  *     once per request however many pages are added.
  *   - remove — a repair, decided by isOutOfForce (via verifyRevocable) alone.
  *   - reset — canReset only.
- *   - preview — every job is an ADD, so preview still needs canPublish.
+ *   - preview — every job is an ADD, but nothing is written to the publication
+ *     tree, so no publish gate is asked.
  *
  * The on-chain modules (ens.factory / protocol.factory / config.ctrl / evm /
  * gates) are mocked; `verifyProvenance` is mocked (it needs a real PKP
@@ -499,9 +500,10 @@ describe('evm-update — reset and preview', () => {
     expect(canPublish).not.toHaveBeenCalled();
   });
 
-  it('preview is never a refresh: a page already at the destination still needs canPublish', async () => {
+  it('preview is never a refresh and never asks canPublish', async () => {
     // The destination page carries this job's identifier — but a preview writes
-    // nothing, so the job is only ever judged as an ADD.
+    // nothing to the publication tree, so the job is judged neither as a
+    // refresh nor as a gated ADD. Admission already happened at decrypt.
     mocks.pages = { '/hello-world/index.html': pageHtml(GENESIS) };
     mocks.canPublish = false;
 
@@ -512,8 +514,10 @@ describe('evm-update — reset and preview', () => {
       signature: await makeSignature(),
     });
 
-    expect(result.ok).toBe(false);
-    expect(result.error).toBe('cannot publish');
+    expect(result.ok).toBe(true);
+    expect(result.data.cid).toBe('QmNewRoot');
+    const { canPublish } = await import('../libs/gates');
+    expect(canPublish).not.toHaveBeenCalled();
     // No destination read was needed: preview does not classify by page.
     expect(readsOf('/hello-world/index.html')).toBe(0);
   });

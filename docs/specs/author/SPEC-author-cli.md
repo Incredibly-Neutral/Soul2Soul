@@ -1493,7 +1493,7 @@ lists the env names; every one is also settable in a config file as a dotted pat
 | `S2S_KUBO_TOKEN` | token-gated | — | Kubo bearer token (renders use it as `_ipfsGatewayAuth`). |
 | `S2S_PINATA_JWT` / `S2S_PINATA_GATEWAY` | backups | — | Pinata pinning leg. |
 | `S2S_FILEBASE_TOKEN` | backups | — | Filebase pinning leg. |
-| `S2S_RUNNER_URL` | preview in `dev` mode | `https://run.transport-union.dev/run` | Lit-action runner. A preview renders through it when the publication's latest entry is plaintext or unreadable, when no entry exists (silently for a plaintext note), when the gate refuses, or when the pinned render action cannot run unsigned. |
+| `S2S_RUNNER_URL` | preview in `dev` mode | `https://run.transport-union.dev/run` | Lit-action runner. A preview renders through it when the publication's latest entry is plaintext or unreadable, when no entry exists (silently for a plaintext note), or when the pinned render action cannot run unsigned. |
 | `S2S_RPC_L1` / `S2S_RPC_L2` | — | fallback chain | Explicit comma-separated L1/L2 RPC lists. Set **both** ⇒ they replace the derived chains; one alone heads its own chain and keeps the failover behind it. |
 | `MAINNET_RPC_URL` / `BASE_RPC_URL` | — | fallback chain | Not aliases of the two above: they take the head of their own chain (the DRPC slot of shared `buildFallbackRpcs`), so an explicit endpoint never costs the Alchemy/Infura/public fallbacks. |
 | `S2S_ENS_REGISTRY` | — | protocolInfo | Override the ENS OpenSubdomainRegistry address. |
@@ -1517,7 +1517,7 @@ src/
   cli.ts            top-level dispatch (s2s <group> <action>), json/help/version, error envelope
   lib/              args parser, command spec, errors, output contract, frontmatter write-back
   core/             configschema (the nested shape + field registry), config (the merger), configfile (config-file IO), defaults (the shipped layer — S2S_DEFAULTS_FILE seam), authors (the multi-identity store), context (clients), service, author write/revoke, encrypt seam, preview-mode (the render mode decision, pure)
-  adapters/         signer (viem EOA), tx-runner (EOA + permissionless Safe), safe-tx (Safe Transaction Service + the signed struct), ipfs, lit, rpc, filecoin, gate-read (viem view calls behind shared's gate predicates)
+  adapters/         signer (viem EOA), tx-runner (EOA + permissionless Safe), safe-tx (Safe Transaction Service + the signed struct), ipfs, lit, rpc, filecoin
   commands/         upload / offer / preview / publish / revoke (author), new / switch / list / rm (author store), new (publication), config set/get/unset/list/path, setup
 ```
 
@@ -1525,8 +1525,7 @@ Reused from shared (only): `parseMarkdownNote`, `extractFrontmatter`, `buildSign
 `noOpEncrypt`, `renderwithLitActions`, `revokedPathFor`, `runFilecoinLeg`,
 `toPreviewLabel`, `resolvePublicationSafe`, `resolvePublicationModules`, `subdomainOf`,
 `newPublicationSafe` + `buildNewPublicationDeps`, `S2SPublication`, `TxRunner`, `buildFallbackRpcs`,
-the protocol generated ABIs, `toBytes32Id`, and `canPreview` (the `gates` subpath — the preview
-admission is asked, never re-derived).
+and the protocol generated ABIs, `toBytes32Id`.
 
 Written fresh (nothing imported from neutralpress/0xobsidian):
 
@@ -1557,9 +1556,10 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   gates (which then check `isOwner(authorSafe, recovered)`), and owns the Safe. Sending an author
   write from the EOA reverts `OnlySafe()` on a genesis's first version and would permanently
   write `genesisAuthor = EOA`, locking the Safe and 0xobsidian out of that document.
-  (`preview` writes nothing on chain; every preview reads the publication module's `getLatest` for
-  the genesis, and a ciphertext version then asks `canPreview` for this signer. `upload`'s one
-  chain write is the drafts append, sent by the author Safe; it makes no offer.)
+  (`preview` writes nothing on chain and asks no gate: it reads the publication module's `getLatest`
+  for the genesis to learn the encryption state, and the action's decrypt gate is the only
+  admission. `upload`'s one chain write is the drafts append, sent by the author Safe; it makes no
+  offer.)
 - **Identity everywhere else** — the item's `public.author`, frontmatter `author`, the render action's
   `authorSafeAddress`, and the Filecoin piece attribution (`[publicationSafe, authorSafe]`) all
   carry the author Safe. `s2s author info`/`config` print the EOA only as the Safe's owner.
@@ -1702,18 +1702,15 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   carrying the decryption clause only when the note is ciphertext, since a plaintext note over a
   ciphertext entry is exactly the page that would come back revoked unexplained. When the entry is
   readable: a plaintext version passes `dev` and keeps the cheap runner; a ciphertext version asks
-  shared's `canPreview` whether this signer may decrypt the genesis, and the **pinned** manifest
-  whether `capabilities.unsignedRender` is advertised. Admitted with the capability passes
-  `preview`, costing one render stage on Lit, unsigned (the only runtime that opens the body).
-  Admitted without it passes `dev` with the pin line: the pinned action predates unsigned previews,
-  and the fix is a newer release, unnamed because `0.1.4` is described in the release notes but not
-  yet filed. Refused passes `dev` with a line naming the refused address and the three identities
-  the gate admits: a listed reviewer, the manuscript's author, an owner of the publication Safe. A
-  `canPreview` that throws means the gate could not be asked at all, which is its own line, not a
-  refusal. No mode writes on chain: a preview reads `getLatest` once before anything else, and only
-  a ciphertext version goes on to `canPreview`, which makes its own reads. Admission is asked
-  through `canPreview`, not re-derived here, so the CLI and the decrypt action read the same
-  predicate; the gate's three paths and their expiry are [SPEC-gates](../gates/SPEC-gates.md)'s.
+  the **pinned** manifest whether `capabilities.unsignedRender` is advertised. With the capability
+  it passes `preview`, costing one render stage on Lit, unsigned (the only runtime that opens the
+  body). Without it it passes `dev` with the pin line: the pinned action predates unsigned
+  previews, and the fix is a newer release, unnamed because `0.1.4` is described in the release
+  notes but not yet filed. **The CLI chooses the runner and asks no gate.** The action's decrypt
+  gate is the only admission, so a refusal surfaces from the render result rather than from a CLI
+  line; the gate's three paths and their expiry are [SPEC-gates](../gates/SPEC-gates.md)'s. No mode
+  writes on chain: a preview reads `getLatest` once to learn the encryption state and makes no
+  other read to choose the mode.
 - **The retract re-render** goes through the same function with `publish: true`, so it is
   unaffected by encryption, admission or the pin.
 - **Manuscript durability** (upload and publish only, never preview): fire-and-forget
@@ -1854,12 +1851,11 @@ directory, never cwd), the `privateKey` file fallback (env and store still
 win; one stderr warning per file; `config unset privateKey` removing it, refusing to create an empty
 file, and naming a copy left in the legacy file), `s2s setup` (`--accept-defaults` writing nothing
 on a non-TTY, pasted values landing only in `custom.json`, never asking about lit/ens/github/
-privateKey), the preview-mode decision (`test/preview-mode.test.ts`: plaintext on `dev`, an admitted
-encrypted preview on `preview` when the pin advertises the capability, the pin line when it does
-not, the address-specific refusal, the absent and failed unreadable cases with and without a
-ciphertext note, and `publish` ignoring all of it; `test/preview-mode-wiring.test.ts`: which mode
-reaches the renderer, that the gate is asked only for a ciphertext version, and the unreadable
-fallbacks), and the author store
+privateKey), the preview-mode decision (`test/preview-mode.test.ts`: plaintext on `dev`, an encrypted preview
+on `preview` when the pin advertises the capability, the pin line when it does not, the absent and
+failed unreadable cases with and without a ciphertext note, and `publish` ignoring all of it;
+`test/preview-mode-wiring.test.ts`: which mode reaches the renderer and that no gate is asked, plus
+the preview-gateway URL and the unreadable fallbacks), and the author store
 (`test/authors.test.ts`: file round-trip at mode 0600, XDG path resolution, tolerant reads of
 missing/corrupt/malformed files, pet-name validation and case-insensitive uniqueness, one key one
 name, switch, active-slot reassignment on `rm`, Safe write-back, the `env > project > store > user`

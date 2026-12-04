@@ -29,7 +29,6 @@ import {
   toBytes32Id,
   toPreviewLabel,
 } from '@s2s/soul2soul-shared';
-import { canPreview } from '@s2s/soul2soul-shared/gates';
 import type {
   ParsedNote,
   RenderDurabilityEnvelope,
@@ -42,7 +41,6 @@ import { S2SPublicationModuleV0_1 } from '@s2s/publication-contracts';
 import type { Address } from 'viem';
 
 import { createFilecoinStorage } from '../adapters/filecoin';
-import { createGateReads } from '../adapters/gate-read';
 import {
   CID_KEY,
   ENCRYPTED_KEY,
@@ -1077,65 +1075,26 @@ export async function renderEncryption(
  * The render mode for this run, and the line to print when a preview has to
  * fall back to the cheap runner.
  *
- * Only a preview of a ciphertext version asks the chain: publish names its own
- * mode, a plaintext version never decrypts, and an unreadable version cannot
- * be guessed at. Admission is asked through shared's `canPreview`, never
- * answered here, so the CLI and the decrypt action read the same offer,
- * agreement and drafts rules. A `canPreview` that throws means the CLI could
- * not ask at all; that is its own line, not a refusal.
+ * The CLI chooses the runner and asks no gate: publish names its own mode, a
+ * plaintext version never decrypts, an unreadable version cannot be guessed,
+ * and a ciphertext version renders on Lit only when the pinned action runs
+ * unsigned. The action's decrypt gate is the only admission, so a refusal
+ * surfaces from the render result. This function makes no chain read.
  */
 export async function previewMode(
-  ctx: CliContext,
-  service: PublicationService,
-  genesis: string,
+  _ctx: CliContext,
+  _service: PublicationService,
+  _genesis: string,
   encryption: RenderEncryption,
   publish: boolean,
   protocolInfo: S2SManifest,
 ): Promise<PreviewModeChoice> {
-  const unsignedRender = protocolInfo.capabilities?.unsignedRender === true;
-  const { noteEncrypted, published, unreadable } = encryption;
-  const signerAddress = ctx.eoaAddress;
-
-  if (publish || unreadable || !published?.encrypted) {
-    return choosePreviewMode({
-      publish,
-      noteEncrypted,
-      published,
-      unreadable,
-      admitted: false,
-      unsignedRender,
-      signerAddress,
-    });
-  }
-
-  // `PublicationService.init` throws without a publication module, so this is
-  // the same address every other resolved read uses. No branch hides a miss.
-  const module = service.publicationModule!;
-  const { read, readValue } = createGateReads(
-    (target, abi, fn, args) =>
-      ctx.l2.readContract({
-        address: target as Address,
-        abi,
-        functionName: fn,
-        args,
-      } as never) as Promise<unknown>,
-  );
-
-  let admitted: boolean;
-  try {
-    admitted = await canPreview(read, readValue, genesis, module, signerAddress, toBytes32Id);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return { mode: 'dev', notice: `could not ask the preview gate: ${message}` };
-  }
-
   return choosePreviewMode({
     publish,
-    noteEncrypted,
-    published,
-    admitted,
-    unsignedRender,
-    signerAddress,
+    noteEncrypted: encryption.noteEncrypted,
+    published: encryption.published,
+    unreadable: encryption.unreadable,
+    unsignedRender: protocolInfo.capabilities?.unsignedRender === true,
   });
 }
 
@@ -1202,7 +1161,7 @@ export async function renderContent(
   // prints with a doubled slash (`https://polyphony.soul2soul.eth//1-intro/`).
   const join = (root: string, path: string) =>
     `${root.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
-  const previewUrl = join(`https://${toPreviewLabel(cid)}.ipfs.transport-union.dev`, res.path);
+  const previewUrl = join(`https://${toPreviewLabel(cid)}.preview.transport-union.dev`, res.path);
   const ipfsUrl = join(ipfsUri(cid), res.path);
   const prodUrl = opts.publish ? join(`https://${publication}`, res.path) : undefined;
 

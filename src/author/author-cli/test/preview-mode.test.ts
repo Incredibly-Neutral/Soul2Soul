@@ -5,19 +5,15 @@ import {
   absentVersionNotice,
   choosePreviewMode,
   failedVersionNotice,
-  previewRefusedNotice,
 } from '../src/core/preview-mode';
 
-const SIGNER = '0x1111111111111111111111111111111111111111';
 const REASON = 'the gateway read timed out (Failed to fetch from IPFS: timeout)';
 
 const base = {
   publish: false,
   noteEncrypted: true,
   published: { encrypted: true },
-  admitted: false,
   unsignedRender: false,
-  signerAddress: SIGNER,
 };
 
 describe('choosePreviewMode', () => {
@@ -25,8 +21,8 @@ describe('choosePreviewMode', () => {
     expect(choosePreviewMode({ ...base, published: { encrypted: false } })).toEqual({ mode: 'dev' });
   });
 
-  it('renders an admitted ciphertext version on Lit when the pinned action runs unsigned', () => {
-    const choice = choosePreviewMode({ ...base, admitted: true, unsignedRender: true });
+  it('renders a ciphertext version on Lit when the pinned action runs unsigned', () => {
+    const choice = choosePreviewMode({ ...base, unsignedRender: true });
     expect(choice).toEqual({ mode: 'preview' });
   });
 
@@ -35,20 +31,20 @@ describe('choosePreviewMode', () => {
       ...base,
       noteEncrypted: false,
       published: { encrypted: true },
-      admitted: true,
       unsignedRender: true,
     });
     expect(choice).toEqual({ mode: 'preview' });
   });
 
   it('falls back to dev with the pin line when the pinned action predates unsigned previews', () => {
-    const choice = choosePreviewMode({ ...base, admitted: true });
+    const choice = choosePreviewMode({ ...base });
     expect(choice).toEqual({ mode: 'dev', notice: UNSIGNED_PREVIEW_NOTICE });
   });
 
-  it('falls back to dev with the address-specific refusal when the gate refuses', () => {
-    const choice = choosePreviewMode({ ...base });
-    expect(choice).toEqual({ mode: 'dev', notice: previewRefusedNotice(SIGNER) });
+  it('does not decide a refusal: a ciphertext version never falls back for admission', () => {
+    const choice = choosePreviewMode({ ...base, unsignedRender: true });
+    expect(choice.mode).toBe('preview');
+    expect(choice.notice).toBeUndefined();
   });
 
   it('is silent when no version exists and the note is plaintext', () => {
@@ -91,28 +87,25 @@ describe('choosePreviewMode', () => {
     expect(choice.notice).toContain('nothing was decrypted');
   });
 
-  it('publishes regardless of encryption, admission, unreadability or the capability', () => {
+  it('publishes regardless of encryption, unreadability or the capability', () => {
     for (const noteEncrypted of [false, true]) {
       for (const published of [undefined, { encrypted: false }, { encrypted: true }]) {
-        for (const admitted of [false, true]) {
-          for (const unsignedRender of [false, true]) {
-            for (const unreadable of [
-              undefined,
-              { kind: 'absent' as const },
-              { kind: 'failed' as const, reason: 'x' },
-            ]) {
-              expect(
-                choosePreviewMode({
-                  ...base,
-                  publish: true,
-                  noteEncrypted,
-                  published,
-                  admitted,
-                  unsignedRender,
-                  unreadable,
-                }),
-              ).toEqual({ mode: 'publish' });
-            }
+        for (const unsignedRender of [false, true]) {
+          for (const unreadable of [
+            undefined,
+            { kind: 'absent' as const },
+            { kind: 'failed' as const, reason: 'x' },
+          ]) {
+            expect(
+              choosePreviewMode({
+                ...base,
+                publish: true,
+                noteEncrypted,
+                published,
+                unsignedRender,
+                unreadable,
+              }),
+            ).toEqual({ mode: 'publish' });
           }
         }
       }
@@ -122,15 +115,6 @@ describe('choosePreviewMode', () => {
   it('names a newer release, not a hardcoded version, in the pin line', () => {
     expect(UNSIGNED_PREVIEW_NOTICE).toContain('pin a newer release');
     expect(UNSIGNED_PREVIEW_NOTICE).not.toMatch(/\b0\.\d+\.\d+\b/);
-  });
-
-  it('names the refused address and the three admitted identities, not one command', () => {
-    const notice = previewRefusedNotice(SIGNER);
-    expect(notice).toContain(SIGNER);
-    expect(notice).toContain('reviewer');
-    expect(notice).toContain('its author');
-    expect(notice).toContain('owner of the publication Safe');
-    expect(notice).not.toContain('s2s author offer');
   });
 
   it('does not claim a published version existed when there was none to read', () => {

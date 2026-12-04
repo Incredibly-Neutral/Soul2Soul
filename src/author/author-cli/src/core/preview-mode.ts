@@ -2,10 +2,10 @@
 // Preview render mode — the decision, made before the renderer is called.
 //
 // The mode is a function of facts and nothing else: is this a publish, what is
-// the encryption state of the version the renderer will read, did the gate
-// admit this signer to the genesis, and does the publication's PINNED manifest
-// advertise an unsigned render. Keeping it pure means the cases and the
-// refusals are asserted without a chain.
+// the encryption state of the version the renderer will read, and does the
+// publication's PINNED manifest advertise an unsigned render. Keeping it pure
+// means the cases are asserted without a chain, and the CLI asks no gate: the
+// action's decrypt gate is the only admission.
 //
 // Every fallback to the cheap runner says why. A ciphertext page that looks
 // merely broken is the failure this module exists to prevent.
@@ -50,12 +50,8 @@ export interface RenderEncryption {
 export interface PreviewModeInputs extends RenderEncryption {
   /** `publish` names its own mode; the other facts are then unused. */
   publish: boolean;
-  /** Did shared's `canPreview` admit this signer for this genesis? */
-  admitted: boolean;
   /** Does the PINNED manifest advertise `capabilities.unsignedRender`? */
   unsignedRender: boolean;
-  /** The address the gate was asked about; named when it refuses. */
-  signerAddress: string;
 }
 
 export interface PreviewModeChoice {
@@ -72,18 +68,6 @@ export interface PreviewModeChoice {
  */
 export const UNSIGNED_PREVIEW_NOTICE =
   'the publication pins a render action that predates unsigned previews — pin a newer release to decrypt on Lit';
-
-/**
- * The gate admits a listed reviewer, the manuscript's author, or an owner of
- * the publication Safe. Naming an address keeps the line from implying one
- * identity or one command.
- */
-export function previewRefusedNotice(signerAddress: string): string {
-  return (
-    `preview not admitted for ${signerAddress}: the genesis needs an offer or a live agreement, ` +
-    'and the signer must be its reviewer, its author or an owner of the publication Safe'
-  );
-}
 
 /**
  * No entry exists for this genesis. A ciphertext note says nothing was
@@ -117,11 +101,12 @@ export function failedVersionNotice(reason: string, noteEncrypted: boolean): str
  *     failure (with the decryption clause when the note is ciphertext)
  *   - the published version is plaintext       → `dev` (the cheap runner stays)
  *   - the published version is ciphertext,
- *     admitted, unsigned render advertised     → `preview` (decrypt on Lit)
+ *     unsigned render advertised               → `preview` (decrypt on Lit)
  *   - the published version is ciphertext,
- *     admitted, no unsigned render             → `dev` + the pin line
- *   - the published version is ciphertext,
- *     refused                                  → `dev` + the address-specific line
+ *     no unsigned render                       → `dev` + the pin line
+ *
+ * A refusal is not decided here: the action's decrypt gate answers that, and
+ * a refusal surfaces from the render result.
  */
 export function choosePreviewMode(inputs: PreviewModeInputs): PreviewModeChoice {
   if (inputs.publish) return { mode: 'publish' };
@@ -136,7 +121,6 @@ export function choosePreviewMode(inputs: PreviewModeInputs): PreviewModeChoice 
     };
   }
   if (!inputs.published?.encrypted) return { mode: 'dev' };
-  if (inputs.admitted && inputs.unsignedRender) return { mode: 'preview' };
-  if (inputs.admitted) return { mode: 'dev', notice: UNSIGNED_PREVIEW_NOTICE };
-  return { mode: 'dev', notice: previewRefusedNotice(inputs.signerAddress) };
+  if (inputs.unsignedRender) return { mode: 'preview' };
+  return { mode: 'dev', notice: UNSIGNED_PREVIEW_NOTICE };
 }
