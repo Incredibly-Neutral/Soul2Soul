@@ -137,6 +137,10 @@ const m = vi.hoisted(() => {
   // existing tests keep seeing a config with no templateCid.
   let templateCid: string | null = null;
 
+  // Whatever buildAssets resolves as the branch head is echoed here so a test
+  // can assert buildConfig received the same SHA (no second branch-head read).
+  const assetsCommitSha = 'sha-assets-head';
+
   // Build-stage failure seam: the mocked builders throw these when set, so a
   // test can fail the build half of updateConfig without touching the proposal.
   let assetsBuildFailure: Error | null = null;
@@ -150,6 +154,8 @@ const m = vi.hoisted(() => {
     storage,
     evmRead,
     buildConfigCalls: [] as any[][],
+    assetsBuildCalls: [] as any[][],
+    assetsCommitSha,
     setTemplateCid: (v: string | null) => {
       templateCid = v;
     },
@@ -185,10 +191,11 @@ vi.mock('@s2s/soul2soul-shared/safe-app', () => ({
   },
   AssetsBuilder: class {
     constructor() {}
-    buildAssets = vi.fn(async () => {
+    buildAssets = vi.fn(async (...args: any[]) => {
       const failure = m.getAssetsBuildFailure();
       if (failure) throw failure;
-      return { cid: 'assets-cid' };
+      m.assetsBuildCalls.push(args);
+      return { cid: 'assets-cid', commitSha: m.assetsCommitSha };
     });
   },
   S2SIPFSMethods: class {
@@ -365,6 +372,7 @@ describe('s2s-records-tab', () => {
     (store as unknown as { reset: () => void }).reset();
     vi.clearAllMocks();
     m.buildConfigCalls = [];
+    m.assetsBuildCalls = [];
     m.setTemplateCid(null);
     m.setBuildFailure('assets', null);
     m.setBuildFailure('config', null);
@@ -1122,6 +1130,31 @@ describe('s2s-records-tab', () => {
     expect(m.buildConfigCalls[0][0]).toBe('Joera');
     expect(m.buildConfigCalls[0][1]).toBe('website-starter');
     expect(m.buildConfigCalls[0][2]).toBe('dev');
+  });
+
+  it('passes the existing config CID to buildAssets and reuses the assets commit SHA in buildConfig', async () => {
+    // The chain already holds this config; the builder mock echoes it as the
+    // rebuilt cid, so a content-aware assets pass had nothing to change.
+    setChainRecord('config', 'config-cid');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const el = await mountTab();
+      await el.updateConfig(undefined, { suppressQueueOpen: true });
+
+      expect(m.assetsBuildCalls).toHaveLength(1);
+      // buildAssets(owner, repoName, branch, publicationUrl, pub, existingCid)
+      expect(m.assetsBuildCalls[0][5]).toBe('config-cid');
+      // buildConfig(owner, repo, branch, pub, addr, assetsCid, existingCid,
+      //             domain, aliases, commitSha) — the SHA buildAssets resolved
+      // reaches it, so the config build does not resolve the head again.
+      expect(m.buildConfigCalls).toHaveLength(1);
+      expect(m.buildConfigCalls[0][9]).toBe(m.assetsCommitSha);
+      expect(warn).toHaveBeenCalledWith(
+        '[config] rebuild produced the existing CID; no asset, template or mapping change reached it.',
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

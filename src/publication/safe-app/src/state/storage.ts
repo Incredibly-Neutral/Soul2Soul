@@ -54,10 +54,26 @@ export function saveRecordToStorage(record: RecordMap | null): void {
   }
 }
 
+/**
+ * JSON turns a Date into an ISO string, so a persisted deal or offer comes
+ * back with `creationDate` / `modifiedDate` as strings. Revive those two
+ * fields to Date on the way in; a value that does not parse stays as it was,
+ * and the row formatter renders the em dash.
+ */
+function reviveDealDates(key: string, value: unknown): unknown {
+  if (key === 'creationDate' || key === 'modifiedDate') {
+    if (typeof value === 'string' && value.trim() !== '') {
+      const date = new Date(value);
+      if (!Number.isNaN(date.getTime())) return date;
+    }
+  }
+  return value;
+}
+
 export function loadDealsFromStorage(): DealMap | null {
   try {
     const stored = localStorage.getItem(DEALS_STORAGE_KEY);
-    if (stored) return JSON.parse(stored);
+    if (stored) return JSON.parse(stored, reviveDealDates);
   } catch (e) {
     console.warn('Failed to load deals from localStorage:', e);
   }
@@ -79,7 +95,7 @@ export function saveDealsToStorage(deals: DealMap | null): void {
 export function loadOffersFromStorage(): DealMap | null {
   try {
     const stored = localStorage.getItem(OFFERS_STORAGE_KEY);
-    if (stored) return JSON.parse(stored);
+    if (stored) return JSON.parse(stored, reviveDealDates);
   } catch (e) {
     console.warn('Failed to load offers from localStorage:', e);
   }
