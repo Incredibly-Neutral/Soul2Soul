@@ -1685,6 +1685,11 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   `custom`. The read side is otherwise untouched: `Boolean(frontmatter.encryption)` in
   `shared/src/authoring/note.ts` still means a note carrying the string `'false'` encrypts, and the
   write-back's `true` then makes the file truthful.
+  It also records `post_type`: a note with no usable one — the key absent, its value `null`, or a
+  string that is only whitespace — gains `post_type: post` on the same write-back, recording the
+  parser's default so the file names a usable type instead of the unusable value. An explicit
+  value is untouched, including a non-string: `false`, `0` and anything else present are left as
+  written.
   `offer` appends the CID to the drafts log, then re-resolves the note's on-chain identity
   (`genesis`, else `content_id`) and sends
   the `makeOffer(objectId, cid)` for `--cid` if given, else the stored `cid`; it

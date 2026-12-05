@@ -1112,6 +1112,70 @@ describe('authorWrite honors frontmatter encryption', () => {
   });
 
   // -------------------------------------------------------------------------
+  // `post_type`: the file states the type it was published as
+  // -------------------------------------------------------------------------
+
+  it('writes exactly one `post_type: post` for a note that names none', async () => {
+    const path = noteWith(['title: Hello', 'encrypted: false']);
+    const { ctx, uploaded } = fakeCtx({});
+    vi.mocked(authorSafeState).mockResolvedValueOnce(FAKE_SAFE);
+    await authorWrite(ctx, path, 'test.soul2soul.eth', opts);
+
+    expect((JSON.parse(uploaded[0] ?? '') as S2SContentItemV3).public.postType).toBe('post');
+    expect(writtenFrontmatter(path).post_type).toBe('post');
+    expect(keyCount(path, 'post_type')).toBe(1);
+    expect(readFileSync(path, 'utf8')).toContain('\npost_type: post\n');
+  });
+
+  it('keeps an explicit `post_type: chapter` and writes no duplicate', async () => {
+    const path = noteWith(['title: Hello', 'encrypted: false', 'post_type: chapter']);
+    const { ctx } = fakeCtx({});
+    vi.mocked(authorSafeState).mockResolvedValueOnce(FAKE_SAFE);
+    await authorWrite(ctx, path, 'test.soul2soul.eth', opts);
+
+    expect(writtenFrontmatter(path).post_type).toBe('chapter');
+    expect(keyCount(path, 'post_type')).toBe(1);
+    expect(readFileSync(path, 'utf8')).not.toMatch(/^post_type: post$/m);
+  });
+
+  it('treats a blank `post_type:` as absent and writes `post`', async () => {
+    const path = noteWith(['title: Hello', 'encrypted: false', 'post_type:']);
+    const { ctx, uploaded } = fakeCtx({});
+    vi.mocked(authorSafeState).mockResolvedValueOnce(FAKE_SAFE);
+    await authorWrite(ctx, path, 'test.soul2soul.eth', opts);
+
+    expect((JSON.parse(uploaded[0] ?? '') as S2SContentItemV3).public.postType).toBe('post');
+    expect(writtenFrontmatter(path).post_type).toBe('post');
+    expect(keyCount(path, 'post_type')).toBe(1);
+    expect(readFileSync(path, 'utf8')).toContain('\npost_type: post\n');
+  });
+
+  it('treats a whitespace-only `post_type` as absent and writes `post`', async () => {
+    // The parser's `|| 'post'` keeps the spaces: they are truthy, so the raw
+    // value has to be trimmed before it can be called usable. Normalizing before
+    // signing is what keeps the item and the file on the same type.
+    const path = noteWith(['title: Hello', 'encrypted: false', 'post_type: "   "']);
+    const { ctx, uploaded } = fakeCtx({});
+    vi.mocked(authorSafeState).mockResolvedValueOnce(FAKE_SAFE);
+    await authorWrite(ctx, path, 'test.soul2soul.eth', opts);
+
+    expect((JSON.parse(uploaded[0] ?? '') as S2SContentItemV3).public.postType).toBe('post');
+    expect(writtenFrontmatter(path).post_type).toBe('post');
+    expect(keyCount(path, 'post_type')).toBe(1);
+    expect(readFileSync(path, 'utf8')).toContain('\npost_type: post\n');
+  });
+
+  it('leaves an explicit non-string `post_type` untouched', async () => {
+    const path = noteWith(['title: Hello', 'encrypted: false', 'post_type: false']);
+    const { ctx } = fakeCtx({});
+    vi.mocked(authorSafeState).mockResolvedValueOnce(FAKE_SAFE);
+    await authorWrite(ctx, path, 'test.soul2soul.eth', opts);
+
+    expect(writtenFrontmatter(path).post_type).toBe(false);
+    expect(keyCount(path, 'post_type')).toBe(1);
+  });
+
+  // -------------------------------------------------------------------------
   // `label`: public, unsigned, and never a shift of the objectId
   // -------------------------------------------------------------------------
   const FIXED_NOW = 1_700_000_000;
