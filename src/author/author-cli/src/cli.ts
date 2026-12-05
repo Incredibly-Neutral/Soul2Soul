@@ -39,6 +39,7 @@ import {
   worksRead,
 } from './commands';
 import { findConfigCommand, runConfigGroup } from './commands/config';
+import { findGatewayCommand, runGatewayGroup } from './commands/gateway';
 import { setup, setupHelp } from './commands/setup';
 
 const VERSION = '0.1.3';
@@ -57,6 +58,7 @@ Groups:
   signer        Add or rotate a key on a Safe, list the queue, confirm a proposal
   publication   Create publications
   config        Manage CLI settings (bring-your-own RPC, Kubo, keys)
+  gateway       Enrol with the assisted-access gateway (login/status/logout)
 
 Commands:
   upload        Upload a note to IPFS and append it to the drafts log (no offer)
@@ -195,6 +197,20 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
+  // `gateway` is the session half of the same machine: login signs with the
+  // stored author key and needs no context build.
+  if (group === 'gateway') {
+    const gatewayCommand = action ? findGatewayCommand(action) : undefined;
+    const parsed = gatewayCommand
+      ? parseCommandArgs(argv, gatewayCommand.flags)
+      : { flags: {}, positionals: [] };
+    await runGatewayGroup(out, wantHelp, action, gatewayCommand, {
+      flags: parsed.flags,
+      positionals: parsed.positionals.slice(2),
+    });
+    return 0;
+  }
+
   // `setup` is a top-level command (not a member of `author`/`publication`) and
   // is dispatched before buildContext for the same reason `config` is: it is
   // how a machine gets configured in the first place.
@@ -304,7 +320,7 @@ async function main(argv: string[]): Promise<number> {
 
   if (group !== 'author' && group !== 'publication' && group !== 'drafts') {
     throw new UsageError(
-      `unknown command group '${group}' — expected 'author', 'drafts', 'works', 'signer', 'publication', 'config', or 'setup'`,
+      `unknown command group '${group}' — expected 'author', 'drafts', 'works', 'signer', 'publication', 'config', 'gateway', or 'setup'`,
     );
   }
 

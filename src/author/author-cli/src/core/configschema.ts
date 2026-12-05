@@ -107,6 +107,19 @@ export interface FileConfig {
   ens?: { registry?: string };
   github?: { token?: string };
   /**
+   * The assisted-access gateway session: where it lives, the token it issued,
+   * when that token expires, and the Safe + chain it was issued for. The token
+   * is a secret; the Safe and expiry are stored so `gateway status` can answer
+   * without a network call.
+   */
+  gateway?: {
+    url?: string;
+    token?: string;
+    expiresAt?: string;
+    safe?: string;
+    chainId?: number;
+  };
+  /**
    * Protocol contracts this CLI installs through, per environment. The
    * `AuthorFactory` deployed once and shared: every author Safe is installed
    * through it.
@@ -137,6 +150,11 @@ export interface ConfigFieldSpec {
   url?: boolean;
   /** Comma-separated on the command line / in env, a JSON array in the file. */
   list?: boolean;
+  /**
+   * Settable, but never rendered by `config get` / `config list`: the gateway
+   * Safe is session state, not a preference, and status reports it on purpose.
+   */
+  hidden?: boolean;
   /** Builtin fallback (never a secret). */
   default?: string;
   enumValues?: readonly string[];
@@ -205,6 +223,19 @@ export const CONFIG_FIELDS: readonly ConfigFieldSpec[] = [
   { path: 'lit.decryptActionCid', env: ['LIT_DECRYPT_ACTION_CID'] },
   { path: 'ens.registry', env: ['S2S_ENS_REGISTRY'] },
   { path: 'github.token', env: ['GITHUB_TOKEN', 'S2S_GITHUB_TOKEN'], secret: true },
+  // The assisted-access gateway. `url` defaults to the pimlico-proxy host; the
+  // token is written by `s2s gateway login`, not by hand, and `safe` is the
+  // session's Safe (hidden from get/list, printed by `gateway status`).
+  {
+    path: 'gateway.url',
+    env: ['S2S_GATEWAY_URL'],
+    default: 'https://pimlico.transport-union.dev',
+    url: true,
+  },
+  { path: 'gateway.token', env: ['S2S_GATEWAY_TOKEN'], secret: true },
+  { path: 'gateway.expiresAt', env: ['S2S_GATEWAY_EXPIRES_AT'] },
+  { path: 'gateway.safe', env: ['S2S_GATEWAY_SAFE'], hidden: true },
+  { path: 'gateway.chainId', env: ['S2S_GATEWAY_CHAIN_ID'] },
   // The deployed `AuthorFactory` on Base. A protocol constant with a shipped
   // default, not a preference — overridable so a dev deployment (or a redeploy)
   // does not need a new CLI build.
@@ -268,6 +299,9 @@ export const BUILTIN_FILE_CONFIG: FileConfig = {
   // field registry: a missing or replaced defaults file must not leave the
   // signer commands without a transport.
   safeTx: { url: 'https://safe-transaction-base.safe.global' },
+  // The assisted-access gateway host, below `defaults.json` and above nothing:
+  // `gateway login` can run with no configuration at all.
+  gateway: { url: 'https://pimlico.transport-union.dev' },
   // The deployed `AuthorFactory` (Base). Typed here as well as in
   // `defaults.json` and the field registry, exactly as the gateway and the
   // Filecoin RPC are: a missing or replaced defaults file must not leave the
@@ -411,6 +445,16 @@ export function textValue(value: unknown): string | undefined {
   return trimmed === '' ? undefined : trimmed;
 }
 
+/** A non-negative integer from a number or a decimal string; else absent. */
+function integerValue(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value;
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    const parsed = Number(value.trim());
+    return Number.isSafeInteger(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
 /** A plain JSON object, or undefined for arrays / scalars / null. */
 function objectValue(value: unknown): Record<string, unknown> | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
@@ -539,6 +583,16 @@ export function normalizeFileConfig(raw: Record<string, unknown> | undefined): F
 
   const github = compact({ token: textValue(objectValue(raw.github)?.token) });
   if (github) out.github = github;
+
+  const gatewayRaw = objectValue(raw.gateway);
+  const gateway = compact({
+    url: textValue(gatewayRaw?.url),
+    token: textValue(gatewayRaw?.token),
+    expiresAt: textValue(gatewayRaw?.expiresAt),
+    safe: textValue(gatewayRaw?.safe),
+    chainId: integerValue(gatewayRaw?.chainId),
+  });
+  if (gateway) out.gateway = gateway;
 
   const contracts = compact({
     authorFactory: textValue(objectValue(raw.contracts)?.authorFactory),

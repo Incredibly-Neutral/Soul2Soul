@@ -189,6 +189,9 @@ function writeTarget(args: ParsedArgs): { file: string; local: boolean; label: s
 /** Masks the leaves the registry marks secret (or carries a URL credential). */
 function maskDeep(value: unknown, path = ''): unknown {
   const spec = path.length > 0 ? matchField(path)?.spec : undefined;
+  // A hidden leaf is stored but not printed: omit it rather than showing a
+  // placeholder that looks like a value.
+  if (spec?.hidden === true) return undefined;
   if (Array.isArray(value)) {
     return spec?.url
       ? value.map((item) => (typeof item === 'string' ? maskUrlCredential(item) : item))
@@ -196,10 +199,11 @@ function maskDeep(value: unknown, path = ''): unknown {
   }
   if (value !== null && typeof value === 'object') {
     return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>).map(([key, child]) => [
-        key,
-        maskDeep(child, path ? `${path}.${key}` : key),
-      ]),
+      Object.entries(value as Record<string, unknown>).flatMap(([key, child]) => {
+        const childPath = path ? `${path}.${key}` : key;
+        const masked = maskDeep(child, childPath);
+        return masked === undefined ? [] : [[key, masked]];
+      }),
     );
   }
   // An empty leaf is not a credential: masking it would invent one.

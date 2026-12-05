@@ -110,6 +110,18 @@ export interface CliConfig {
   /** GitHub token for the `new` command's assets/config build. */
   github: { token: string | undefined };
   /**
+   * The assisted-access gateway session. `url` is an origin; the token and
+   * expiry are written by `gateway login`; `safe` + `chainId` name the Safe the
+   * session was issued for.
+   */
+  gateway: {
+    url: string | undefined;
+    token: string | undefined;
+    expiresAt: string | undefined;
+    safe: string | undefined;
+    chainId: number | undefined;
+  };
+  /**
    * Protocol contracts this CLI installs through: the author factory, deployed
    * once and shared by every author Safe.
    */
@@ -311,6 +323,9 @@ function mergeLayers(layers: readonly FileConfig[]): FileConfig {
 
   const github = mergeFields(layers.map((layer) => layer.github));
   if (github) out.github = github;
+
+  const gateway = mergeFields(layers.map((layer) => layer.gateway));
+  if (gateway) out.gateway = gateway;
 
   const contracts = mergeFields(layers.map((layer) => layer.contracts));
   if (contracts) out.contracts = contracts;
@@ -639,6 +654,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: LoadConfi
     },
     ens: { registry: file.ens?.registry },
     github: { token: file.github?.token },
+    gateway: {
+      url: unset.has('gateway.url') ? '' : (file.gateway?.url ?? defaultForPath('gateway.url')),
+      token: file.gateway?.token,
+      expiresAt: file.gateway?.expiresAt,
+      safe: file.gateway?.safe,
+      chainId: file.gateway?.chainId,
+    },
     contracts: {
       authorFactory: file.contracts?.authorFactory,
       registry: file.contracts?.registry,
@@ -698,6 +720,8 @@ export function configKeyValue(
   // Settable keys resolve through the wildcard matcher; the env-only ones
   // (`entryPoint`) have no `config set` path but are still readable.
   if (!matchField(key) && !fieldByPath(key)) return undefined;
+  // Session state (`gateway.safe`) is stored but never rendered here.
+  if (fieldByPath(key)?.hidden === true) return undefined;
   return displayValue(readPath(configSections(env, opts), key));
 }
 
