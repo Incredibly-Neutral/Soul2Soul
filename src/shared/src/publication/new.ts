@@ -203,7 +203,7 @@ export async function newPublicationSafe(
   const existingConfigCid = publication.configCid; // may be undefined on first create
 
   const assetsBuilder = new AssetsBuilder(deps.ipfs, deps.githubToken);
-  const { cid: assetsCid } = await assetsBuilder.buildAssets(
+  const { cid: assetsCid, commitSha: assetsCommitSha } = await assetsBuilder.buildAssets(
     owner,
     repoName,
     effectiveBranch,
@@ -221,6 +221,9 @@ export async function newPublicationSafe(
     publicationAddress2,
     assetsCid,
     existingConfigCid,
+    undefined,
+    undefined,
+    assetsCommitSha,
   );
 
   publication.configCid = configCid;

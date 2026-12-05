@@ -336,6 +336,229 @@ describe('ConfigBuilder', () => {
       }
     });
 
+    it('lists and fetches templates at the resolved SHA, and mapping at the same SHA', async () => {
+      const fetchMock = vi.fn((url: string) => {
+        if (url.includes('/commits/')) {
+          return Promise.resolve(makeResponse({ sha: 'sha-one' }));
+        }
+        if (url.includes('/contents/templates')) {
+          return Promise.resolve(
+            makeResponse([
+              {
+                path: 'templates/post.hbs',
+                // A branch URL in download_url must be ignored.
+                download_url:
+                  'https://raw.githubusercontent.com/owner/repo/main/templates/post.hbs',
+                type: 'file',
+              },
+            ]),
+          );
+        }
+        if (url.includes('api.github.com/repos')) {
+          return Promise.resolve(makeResponse([]));
+        }
+        if (url.includes('raw.githubusercontent.com')) {
+          if (url.endsWith('mapping.json')) {
+            return Promise.resolve(
+              makeResponse(JSON.stringify({ templateConfig: [], ripples: [] })),
+            );
+          }
+          return Promise.resolve(makeResponse('Hello {{name}}'));
+        }
+        return Promise.resolve(makeResponse(''));
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const ipfs = mockIPFS();
+      ipfs.fetchFromKubo.mockResolvedValue({});
+      const builder = makeBuilder(ipfs);
+
+      await builder.buildConfig(
+        'owner',
+        'repo',
+        'main',
+        'test.soul2soul.eth',
+        '0x1234',
+        'cid',
+      );
+
+      const urls = fetchMock.mock.calls.map(([url]: string[]) => url);
+      const listingUrls = urls.filter((url) => url.includes('/contents/'));
+      expect(listingUrls.length).toBeGreaterThan(0);
+      for (const url of listingUrls) {
+        expect(url).toContain('?ref=sha-one');
+      }
+
+      const rawUrls = urls.filter((url) => url.includes('raw.githubusercontent.com'));
+      expect(rawUrls).toContain(
+        'https://raw.githubusercontent.com/owner/repo/sha-one/templates/post.hbs',
+      );
+      expect(rawUrls).toContain(
+        'https://raw.githubusercontent.com/owner/repo/sha-one/mapping.json',
+      );
+      for (const url of rawUrls) {
+        expect(url).not.toContain('/main/');
+      }
+    });
+
+    it('picks up a moved branch head on the next build', async () => {
+      let head = 'head-one';
+      const fetchMock = vi.fn((url: string) => {
+        if (url.includes('/commits/')) {
+          return Promise.resolve(makeResponse({ sha: head }));
+        }
+        if (url.includes('api.github.com/repos')) {
+          return Promise.resolve(makeResponse([]));
+        }
+        if (url.includes('raw.githubusercontent.com')) {
+          return Promise.resolve(
+            makeResponse(JSON.stringify({ templateConfig: [], ripples: [] })),
+          );
+        }
+        return Promise.resolve(makeResponse(''));
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const builder = makeBuilder(mockIPFS());
+      await builder.buildConfig(
+        'owner',
+        'repo',
+        'main',
+        'test.soul2soul.eth',
+        '0x1234',
+        'cid',
+      );
+
+      head = 'head-two';
+      await builder.buildConfig(
+        'owner',
+        'repo',
+        'main',
+        'test.soul2soul.eth',
+        '0x1234',
+        'cid',
+      );
+
+      const rawUrls = fetchMock.mock.calls
+        .map(([url]: string[]) => url)
+        .filter((url) => url.includes('raw.githubusercontent.com'));
+      expect(rawUrls).toContain(
+        'https://raw.githubusercontent.com/owner/repo/head-one/mapping.json',
+      );
+      expect(rawUrls).toContain(
+        'https://raw.githubusercontent.com/owner/repo/head-two/mapping.json',
+      );
+    });
+
+    it('uses a caller-supplied assets SHA for one snapshot and skips the commits endpoint', async () => {
+      const fetchMock = vi.fn((url: string) => {
+        if (url.includes('/commits/')) {
+          return Promise.resolve(makeResponse({ sha: 'a-different-head' }));
+        }
+        if (url.includes('api.github.com/repos')) {
+          return Promise.resolve(makeResponse([]));
+        }
+        if (url.includes('raw.githubusercontent.com')) {
+          return Promise.resolve(
+            makeResponse(JSON.stringify({ templateConfig: [], ripples: [] })),
+          );
+        }
+        return Promise.resolve(makeResponse(''));
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const builder = makeBuilder(mockIPFS());
+      await builder.buildConfig(
+        'owner',
+        'repo',
+        'main',
+        'test.soul2soul.eth',
+        '0x1234',
+        'cid',
+        undefined,
+        undefined,
+        undefined,
+        'assets-resolved-sha',
+      );
+
+      const urls = fetchMock.mock.calls.map(([url]: string[]) => url);
+      expect(urls.some((url) => url.includes('/commits/'))).toBe(false);
+      expect(
+        urls.some((url) => url.includes('/contents/templates?ref=assets-resolved-sha')),
+      ).toBe(true);
+      expect(
+        urls.some((url) =>
+          url.includes(
+            'https://raw.githubusercontent.com/owner/repo/assets-resolved-sha/mapping.json',
+          ),
+        ),
+      ).toBe(true);
+    });
+
+    it('throws when the commits endpoint fails and issues no listing', async () => {
+      const fetchMock = vi.fn((url: string) => {
+        if (url.includes('/commits/')) {
+          return Promise.resolve(
+            makeResponse({ message: 'boom' }, 500),
+          );
+        }
+        return Promise.resolve(makeResponse([]));
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const builder = makeBuilder(mockIPFS());
+      await expect(
+        builder.buildConfig(
+          'owner',
+          'repo',
+          'main',
+          'test.soul2soul.eth',
+          '0x1234',
+          'cid',
+        ),
+      ).rejects.toThrow(/Failed to get commit/);
+
+      const listingCalls = fetchMock.mock.calls.filter(([url]: string[]) =>
+        url.includes('/contents/'),
+      );
+      expect(listingCalls).toHaveLength(0);
+    });
+
+    it('throws when a template blob fetch fails instead of building a stale config', async () => {
+      const fetchMock = vi.fn((url: string) => {
+        if (url.includes('/commits/')) {
+          return Promise.resolve(makeResponse({ sha: 'sha-one' }));
+        }
+        if (url.includes('/contents/templates')) {
+          return Promise.resolve(
+            makeResponse([{ path: 'templates/post.hbs', type: 'file' }]),
+          );
+        }
+        if (url.includes('raw.githubusercontent.com')) {
+          return Promise.resolve(
+            new Response('missing', { status: 404, statusText: 'Not Found' }),
+          );
+        }
+        return Promise.resolve(makeResponse([]));
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const ipfs = mockIPFS();
+      const builder = makeBuilder(ipfs);
+      await expect(
+        builder.buildConfig(
+          'owner',
+          'repo',
+          'main',
+          'test.soul2soul.eth',
+          '0x1234',
+          'cid',
+        ),
+      ).rejects.toThrow(/Failed to fetch file/);
+
+      expect(ipfs.dagPut).not.toHaveBeenCalled();
+    });
+
     it('loads existing config when existingConfigCid is provided', async () => {
       const ipfs = mockIPFS();
       ipfs.fetchFromKubo.mockResolvedValue({

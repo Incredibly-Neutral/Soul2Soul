@@ -2,11 +2,9 @@
 // Moved from safe-app/src/lib/assets-builder.ts. D1-D4 resolved.
 
 import { S2SIPFSMethods } from '../ipfs';
-import { authenticatedGitHubFetch, parseGitHubUrl } from './config-builder';
+import { authenticatedGitHubFetch, githubRawFileUrl, parseGitHubUrl } from './config-builder';
 import type { GitHubFile } from './config-builder';
 
-// Top-level entries that must be reconciled file-by-file (additions + removals detected)
-const SYNC_BY_FILENAME = new Set(['fonts', 'img', 'svg']);
 // Top-level entries whose files are always re-fetched from GitHub (overwrite)
 const ALWAYS_SYNC_FROM_GITHUB = new Set(['js', 'css']);
 
@@ -30,10 +28,10 @@ export class AssetsBuilder {
   async getGitHubFiles(
     owner: string,
     repo: string,
-    branch: string,
+    ref: string,
     path = '',
   ): Promise<GitHubFile[]> {
-    const url = `https://api.github.com/repos/${owner}/${repo}/contents/${path}?ref=${branch}`;
+    const url = `https://api.github.com/repos/${owner}/${repo}/contents/${path}?ref=${encodeURIComponent(ref)}`;
     const response = await authenticatedGitHubFetch(url, this.githubToken);
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
@@ -48,17 +46,17 @@ export class AssetsBuilder {
   async getAllFilesRecursive(
     owner: string,
     repo: string,
-    branch: string,
+    ref: string,
     path = '',
   ): Promise<GitHubFile[]> {
-    const files = await this.getGitHubFiles(owner, repo, branch, path);
+    const files = await this.getGitHubFiles(owner, repo, ref, path);
     let allFiles: GitHubFile[] = [];
 
     for (const file of files) {
       if (file.type === 'file') {
         allFiles.push(file);
       } else if (file.type === 'dir') {
-        const subFiles = await this.getAllFilesRecursive(owner, repo, branch, file.path);
+        const subFiles = await this.getAllFilesRecursive(owner, repo, ref, file.path);
         allFiles = allFiles.concat(subFiles);
       }
     }
@@ -82,10 +80,13 @@ export class AssetsBuilder {
   }
 
   async getLatestCommitSHA(owner: string, repo: string, branch: string): Promise<string> {
-    const url = `https://api.github.com/repos/${owner}/${repo}/commits/${branch}`;
+    const url = `https://api.github.com/repos/${owner}/${repo}/commits/${encodeURIComponent(branch)}`;
     const response = await authenticatedGitHubFetch(url, this.githubToken);
     if (!response.ok) {
-      throw new Error(`Failed to get commit: ${response.statusText}`);
+      const data = await response.json().catch(() => ({}));
+      throw new Error(
+        `Failed to get commit: ${response.status} - ${data.message || response.statusText}`,
+      );
     }
     const data = await response.json();
     return data.sha;
@@ -123,6 +124,54 @@ export class AssetsBuilder {
     return m;
   }
 
+  /**
+   * Map each GitHub asset path (relative to `assets/`) to its CID in the old
+   * assets DAG. Only paths that still exist on GitHub are looked up; a path
+   * whose directory is no longer in the DAG simply has no entry.
+   */
+  private async getExistingFileCids(
+    existingTopLevel: Map<string, string>,
+    assetFiles: GitHubFile[],
+  ): Promise<Map<string, string>> {
+    const dirPaths = new Set<string>();
+    for (const file of assetFiles) {
+      const relativePath = file.path.replace(/^assets\//, '');
+      const parts = relativePath.split('/');
+      for (let i = 1; i < parts.length; i++) {
+        dirPaths.add(parts.slice(0, i).join('/'));
+      }
+    }
+
+    const dirCids = new Map<string, string>();
+    const fileCids = new Map<string, string>();
+    for (const [name, cid] of existingTopLevel) {
+      if (dirPaths.has(name)) {
+        dirCids.set(name, cid);
+      } else {
+        fileCids.set(name, cid);
+      }
+    }
+
+    const orderedDirs = [...dirPaths].sort(
+      (a, b) => a.split('/').length - b.split('/').length,
+    );
+    for (const dir of orderedDirs) {
+      const dirCid = dirCids.get(dir);
+      if (!dirCid) continue;
+      const children = await this.getDirChildren(dirCid);
+      for (const [name, childCid] of children) {
+        const childPath = `${dir}/${name}`;
+        if (dirPaths.has(childPath)) {
+          dirCids.set(childPath, childCid);
+        } else {
+          fileCids.set(childPath, childCid);
+        }
+      }
+    }
+
+    return fileCids;
+  }
+
   async buildAssets(
     github_account: string,
     repo: string,
@@ -130,8 +179,13 @@ export class AssetsBuilder {
     publicationName: string,
     contractAddress: string,
     configCid?: string,
-  ): Promise<{ cid: string }> {
+  ): Promise<{ cid: string; commitSha: string }> {
     // console.log("Processing assets...");
+
+    // Resolve the branch head once: every listing and every blob in this build
+    // reads that one snapshot, so a push landing mid-build cannot mix bytes.
+    const commitSha = await this.getLatestCommitSHA(github_account, repo, branch);
+    console.log(`Resolved branch head: ${commitSha}`);
 
     // Fetch existing config to get the old assetsCid
     let existingAssetsCid: string | undefined;
@@ -161,13 +215,17 @@ export class AssetsBuilder {
       }
     }
 
-    const assetFiles = await this.getAllFilesRecursive(github_account, repo, branch, 'assets');
+    const assetFiles = await this.getAllFilesRecursive(github_account, repo, commitSha, 'assets');
     console.log(`Found ${assetFiles.length} files in GitHub assets`);
 
     const githubTopLevel = new Set(
       assetFiles.map((f) => f.path.replace(/^assets\//, '').split('/')[0]),
     );
     console.log(`GitHub top-level entries: ${[...githubTopLevel].join(', ')}`);
+
+    // Exact path → CID in the old assets DAG. Entries absent from GitHub are
+    // never restored, so a deleted file disappears from the new root.
+    const existingFileCids = await this.getExistingFileCids(existingCids, assetFiles);
 
     const tempDirName = `safe-app-${Date.now()}`;
     const tmpPath = await this.ipfs.prepareTempMfs('', tempDirName);
@@ -184,49 +242,13 @@ export class AssetsBuilder {
       }
     }
 
-    // For per-file dirs, preload existing children CIDs so we can restore unchanged files by name
-    const childMaps = new Map<string, Map<string, string>>();
-    for (const [name, cid] of existingCids) {
-      if (SYNC_BY_FILENAME.has(name) && githubTopLevel.has(name)) {
-        childMaps.set(name, await this.getDirChildren(cid));
-        // console.log(
-        //   `Preloaded ${childMaps.get(name)!.size} existing files for: ${name}`,
-        // );
-      }
-    }
-
-    // Restore whole-dir entries NOT handled per-file and NOT force-synced
-    const restoredWhole = new Set<string>();
-    for (const [name, cid] of existingCids) {
-      if (!githubTopLevel.has(name)) {
-        // console.log(`✗ removed (not in GitHub): ${name}`);
-        continue;
-      }
-      if (SYNC_BY_FILENAME.has(name) || ALWAYS_SYNC_FROM_GITHUB.has(name)) {
-        continue; // handled in the file loop
-      }
-      const destPath = `${tmpPath}/${name}`;
-      const ok = await this.ipfs.mfsCp(cid, destPath);
-      if (ok) {
-        // console.log(`✓ restored whole dir from IPFS: ${name}`);
-        restoredWhole.add(name);
-      } else {
-        console.error(`Failed cp from IPFS: ${name}`);
-      }
-    }
-
-    // File loop
+    // File loop: every file is compared by content hash, never by name alone.
     for (const asset of assetFiles) {
       const relativePath = asset.path.replace(/^assets\//, '');
       const parts = relativePath.split('/');
       const topLevelName = parts[0];
       const assetName = parts[parts.length - 1];
-      const ext = assetName.split('.').pop()?.toLowerCase() ?? '';
       const cpPath = `${tmpPath}/${relativePath}`;
-
-      if (restoredWhole.has(topLevelName)) {
-        continue;
-      }
 
       // Ensure parent dir exists
       if (parts.length > 1) {
@@ -239,11 +261,21 @@ export class AssetsBuilder {
           .catch(() => {});
       }
 
-      // Per-filename dirs: if the file exists in the old child map, restore from IPFS by name
-      if (SYNC_BY_FILENAME.has(topLevelName) && !ALWAYS_SYNC_FROM_GITHUB.has(ext)) {
-        const childMap = childMaps.get(topLevelName);
-        const existingFileCid = childMap?.get(assetName);
-        if (existingFileCid) {
+      const assetUrl = githubRawFileUrl(
+        github_account,
+        repo,
+        commitSha,
+        asset.path,
+      );
+      const assetBlob = await this.fetchGitHubBlob(assetUrl);
+
+      // js/css are always re-read, even when the bytes hash to the old CID.
+      const alwaysSync = ALWAYS_SYNC_FROM_GITHUB.has(topLevelName);
+      const existingFileCid = existingFileCids.get(relativePath);
+
+      if (!alwaysSync) {
+        const hashCid = await this.ipfs.addToKubo(assetBlob, assetName, true);
+        if (existingFileCid && existingFileCid === hashCid) {
           const ok = await this.ipfs.mfsCp(existingFileCid, cpPath);
           if (ok) {
             // console.log(`✓ restored file from IPFS: ${relativePath}`);
@@ -258,14 +290,11 @@ export class AssetsBuilder {
           if (fallback.includes('already has entry')) {
             continue;
           }
-          // fall through to GitHub
+          // fall through to a full add of the fetched bytes
         }
       }
 
-      // Otherwise fetch from GitHub
       // console.log(`Fetching from GitHub: ${relativePath}`);
-      const assetBlob = await this.fetchGitHubBlob(asset.download_url);
-
       const cid = await this.ipfs.addToKubo(assetBlob, assetName);
 
       const cpRes = await this.ipfs.kuboPost(
@@ -294,6 +323,6 @@ export class AssetsBuilder {
     const newRootCid = flushRes.cid;
     console.log(`Flushed assets CID: ${newRootCid}`);
 
-    return { cid: newRootCid };
+    return { cid: newRootCid, commitSha };
   }
 }
