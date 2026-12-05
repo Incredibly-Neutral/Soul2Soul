@@ -153,25 +153,27 @@ and the reason a path-gateway URL in content breaks a site.
 ## From repository to config
 
 `ConfigBuilder.buildConfig(github_account, repo, branch, publicationName, contractAddress, assetsCid,
-existingConfigCid?, domain?, aliases?)` lives in `shared/src/publication/config-builder.ts`:
+existingConfigCid?, domain?, aliases?, commitSha?)` lives in `shared/src/publication/config-builder.ts`:
 
 1. load the existing config by CID (this is how `aliases` and `localePaths` survive);
-2. resolve the branch head commit SHA once, then `AssetsBuilder.buildAssets` lists `assets/` at that SHA
-   and fetches every blob at it; an asset is restored from the previous `assetsCid` only when the
-   fetched bytes hash to the CID recorded there, and is otherwise added from the fetched bytes →
-   `assetsCid`;
-3. walk `templates/` at the same SHA, fetch each file at it, strip newlines, add each to Kubo, `dagPut`
-   a dag-json array with real IPLD `link` fields → `templateCid`;
-4. read `mapping.json` at the same SHA (`raw.githubusercontent.com/<owner>/<repo>/<sha>/…`);
+2. `AssetsBuilder.buildAssets` resolves the branch head commit SHA and returns it beside the assets
+   CID; it lists `assets/` at that SHA and fetches every blob at it. `js/` and `css/` are always
+   re-added from the fetched bytes; any other asset is restored from the previous `assetsCid` only
+   when the fetched bytes hash to the recorded child CID, and is otherwise added from the fetched
+   bytes → `{ cid: assetsCid, commitSha }`;
+3. `buildConfig` walks `templates/` at the passed SHA, fetches each file at it, strips newlines, adds
+   each to Kubo, and `dagPut`s a dag-json array with real IPLD `link` fields → `templateCid`;
+4. `buildConfig` reads `mapping.json` at the same SHA (`raw.githubusercontent.com/<owner>/<repo>/<sha>/…`);
 5. mirror the config to Filebase + Pinata (fire-and-forget) and pin the templates DAG by CID;
 6. assemble and `add` the final config to Kubo — its CID is the one that goes on chain;
 7. one `setRecord('config', <cid>)` proposal.
 
-**One commit SHA per build.** The build resolves the branch head once and reads the asset listing, the
-template listing, every asset and template blob, and `mapping.json` at that SHA. A push landing mid-build
-cannot yield a config whose mapping names a template the `templateCid` lacks. Restore is content-checked,
-so a push that changes an asset byte produces a new `assetsCid`; only a commit that changes nothing in
-`assets/` leaves it unchanged.
+**One commit SHA per build.** `buildAssets` resolves the branch head once; the caller passes the
+returned SHA into `buildConfig`, which reads the template listing, every template blob and
+`mapping.json` at it without resolving again. Assets, templates and mapping therefore come from one
+snapshot, and a push landing mid-build cannot yield a config whose mapping names a template the
+`templateCid` lacks. Restore is content-checked, so a push that changes an asset byte produces a new
+`assetsCid`; only a commit that changes nothing in `assets/` leaves it unchanged.
 
 **A config update with no render changes nothing observable.** Only a render writes the ENS root.
 
