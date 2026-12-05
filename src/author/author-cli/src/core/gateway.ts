@@ -8,8 +8,10 @@
 //   drpc      https://lb.drpc.live/<net>/<key>                → <gw>/drpc/rpc/<chainId>
 //   pinata    https://api.pinata.cloud/pinning/…              → <gw>/pinata/pinning/…
 //   kubo      https://<kubo-host>/api/v0/…                    → <gw>/kubo/api/v0/…
-//   safetx    https://<service>/api/v1/…                      → <gw>/safetx/api/v1/…
-//   filecoin  https://api.node.glif.io/rpc/v1                 → <gw>/filecoin/rpc/v1
+//   filecoin  https://api.node.glif.io/rpc/v1                 → <gw>/filecoin/rpc/<chainId>
+//
+// `safeTx` stays direct: the gateway accepts POST only, and the Safe
+// Transaction Service is read with GETs.
 //
 // The gateway injects the upstream secret, so a routed request carries only
 // `Authorization: Bearer <gateway.token>` — the provider key/JWT is dropped
@@ -101,20 +103,8 @@ export function gatewayDrpcUrl(session: GatewaySession, chainId: number): string
   return `${base(session)}/drpc/rpc/${String(chainId)}`;
 }
 
-export function gatewayKuboUrl(session: GatewaySession): string {
-  return `${base(session)}/kubo`;
-}
-
-export function gatewayPinataUrl(session: GatewaySession): string {
-  return `${base(session)}/pinata/pinning`;
-}
-
-export function gatewaySafeTxUrl(session: GatewaySession): string {
-  return `${base(session)}/safetx`;
-}
-
-export function gatewayFilecoinUrl(session: GatewaySession): string {
-  return `${base(session)}/filecoin/rpc/v1`;
+export function gatewayFilecoinUrl(session: GatewaySession, chainId: number): string {
+  return `${base(session)}/filecoin/rpc/${String(chainId)}`;
 }
 
 /**
@@ -162,9 +152,24 @@ export function routeDrpcChain(
   return chain.map((url) => (url === derived ? gatewayDrpcUrl(session, chainId) : url));
 }
 
-/** Filecoin RPC moves only when it is the Glif default. */
+/**
+ * Filecoin's chain id: the URL wins when it names one (`calibration`,
+ * `314159`), otherwise the configured chain decides. Mainnet is 314 and
+ * calibration is 314159.
+ */
+export function filecoinChainId(
+  rpcUrl: string,
+  chain: 'mainnet' | 'calibration',
+): number {
+  const lower = rpcUrl.toLowerCase();
+  if (lower.includes('314159') || lower.includes('calibration')) return 314159;
+  return chain === 'calibration' ? 314159 : 314;
+}
+
+/** Filecoin RPC moves only when it is a Glif endpoint. */
 export function routeFilecoinRpc(
   rpcUrl: string,
+  chain: 'mainnet' | 'calibration',
   session: GatewaySession | undefined,
 ): string {
   if (session === undefined) return rpcUrl;
@@ -174,7 +179,8 @@ export function routeFilecoinRpc(
   } catch {
     return rpcUrl;
   }
-  return host === 'api.node.glif.io' ? gatewayFilecoinUrl(session) : rpcUrl;
+  if (!host.endsWith('.node.glif.io')) return rpcUrl;
+  return gatewayFilecoinUrl(session, filecoinChainId(rpcUrl, chain));
 }
 
 export function gatewayUnauthorized(): CliError {

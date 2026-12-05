@@ -32,7 +32,7 @@ export async function createFilecoinStorage(
     const raw = readFileSync(filecoin.sessionKeyFile, 'utf8');
     const skData = JSON.parse(raw) as FilecoinSessionKeyData;
     const storage = new FilecoinStorage({}, nodeFilecoinBuilder);
-    const rpcUrl = routeFilecoinRpc(filecoin.rpcUrl, gatewaySession(config));
+    const rpcUrl = routeFilecoinRpc(filecoin.rpcUrl, filecoin.chain, gatewaySession(config));
     await storage.initWithSessionKey(skData, rpcUrl, filecoin.chain);
     return storage;
   }

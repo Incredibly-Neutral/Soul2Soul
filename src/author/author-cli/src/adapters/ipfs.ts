@@ -32,6 +32,13 @@ function pinningFor(config: CliConfig, provider: string): { key: string; url?: s
   return { key: entry.key, url: entry.url };
 }
 
+/** `kubo.example` or `https://kubo.example/` → `https://kubo.example/api/v0`. */
+function publicKuboApiUrl(url: string | undefined): string | undefined {
+  const trimmed = url?.trim();
+  if (trimmed === undefined || trimmed === '') return undefined;
+  return `https://${trimmed.replace(/^https?:\/\//, '').replace(/\/+$/, '')}/api/v0`;
+}
+
 function assertGatewayOk(response: Response, what: string): Response {
   if (response.status === 401) throw gatewayUnauthorized();
   if (!response.ok) {
@@ -47,12 +54,22 @@ function assertGatewayOk(response: Response, what: string): Response {
  */
 class GatewayIpfs extends S2SIPFSMethods {
   private readonly session: GatewaySession;
+  /**
+   * The public Kubo API a pinning provider must pull from. Pinata fetches this
+   * URL itself, without the session bearer, so it is never the gateway.
+   */
+  private readonly kuboApiUrl: string | undefined;
 
-  constructor(session: GatewaySession, filebaseToken: string | undefined) {
+  constructor(
+    session: GatewaySession,
+    kuboUrl: string | undefined,
+    filebaseToken: string | undefined,
+  ) {
     // The real Kubo host never enters the constructor: every fetch below is
     // built from the session, and the gateway is what terminates it.
     super(session.url, '', '', filebaseToken, undefined);
     this.session = session;
+    this.kuboApiUrl = publicKuboApiUrl(kuboUrl);
   }
 
   private authHeaders(extra?: Record<string, string>): Record<string, string> {
@@ -159,9 +176,9 @@ class GatewayIpfs extends S2SIPFSMethods {
         body: JSON.stringify({
           hashToPin: hash,
           pinataMetadata: { name: `pinned-${String(Date.now())}` },
-          pinataOptions: {
-            sourceIpfs: { apiUrl: `${remote ?? this.session.url}/api/v0` },
-          },
+          ...(this.kuboApiUrl === undefined
+            ? {}
+            : { pinataOptions: { sourceIpfs: { apiUrl: this.kuboApiUrl } } }),
         }),
       });
       assertGatewayOk(response, 'Pinata pin');
@@ -182,7 +199,7 @@ export function createIpfs(config: CliConfig): S2SIPFSMethods {
   const pinata = pinningFor(config, 'pinata');
   const filebase = pinningFor(config, 'filebase');
 
-  if (session !== undefined) return new GatewayIpfs(session, filebase?.key);
+  if (session !== undefined) return new GatewayIpfs(session, primary?.url, filebase?.key);
 
   return new S2SIPFSMethods(
     primary?.url ?? '',

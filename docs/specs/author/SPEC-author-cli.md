@@ -396,12 +396,19 @@ stays in config; routing ignores it rather than deleting it.
 | the URL `rpc.drpc.key` derives, `https://lb.drpc.live/<net>/<key>` | `<gateway>/drpc/rpc/<chainId>` |
 | `pinning.pinata` (upload and pin-by-hash) | `<gateway>/pinata/pinning/…` |
 | `ipfs.kubo` writes | `<gateway>/kubo/api/v0/…` |
-| `safeTx.url` | `<gateway>/safetx/api/…` |
-| `filecoin.rpcUrl`, when it is the Glif default | `<gateway>/filecoin/rpc/v1` |
+| `filecoin.rpcUrl`, when it is a Glif endpoint | `<gateway>/filecoin/rpc/<chainId>` |
 
 Only those endpoints move. An explicit RPC URL, a drpc URL reached through `rpc.custom.*`, a
-non-Pimlico bundler/paymaster, a non-Glif Filecoin RPC, and Filebase stay direct with their own
-credentials. The Filecoin direct-signer path (`init(chain)`) takes no RPC URL and stays direct.
+non-Pimlico bundler/paymaster, a non-Glif Filecoin RPC, Filebase and `safeTx.url` stay direct with
+their own credentials. The Safe Transaction Service is read with GETs, and the gateway accepts POST
+only, so reads cannot go through it. The Filecoin chain id is 314 for mainnet and 314159 for
+calibration, taken from the Glif URL when it names one and from `filecoin.chain` otherwise. The
+Filecoin direct-signer path (`init(chain)`) takes no RPC URL and stays direct.
+
+Pinata's pin-by-hash request goes to the gateway, but its `sourceIpfs.apiUrl` is the configured
+public Kubo gateway (`<ipfs.kubo.url>/api/v0`), not the assisted-access gateway: Pinata fetches
+that URL server-side without the session bearer. When no Kubo URL is configured, `sourceIpfs` is
+omitted.
 
 A 401 from the gateway is `gateway_unauthorized`, naming `s2s gateway login`: the session expired
 or was revoked, and retrying cannot fix it. No error or log line prints the token.

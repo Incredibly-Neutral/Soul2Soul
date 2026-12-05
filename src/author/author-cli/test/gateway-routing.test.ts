@@ -191,6 +191,19 @@ describe('rpc routing', () => {
     });
     expect(resolved.rpc.l2[0]).toBe('https://my-own-base.example');
   });
+
+  it('turns a gateway 401 into a message that names `s2s gateway login`', async () => {
+    const resolved = config({ S2S_DRPC_KEY: DRPC_KEY });
+    configureGatewayFetch(gatewaySession(resolved));
+    stub.reply(401, { error: 'expired' });
+    await expect(
+      fetch(required(resolved.rpc.l2[0], 'rpc endpoint'), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      }),
+    ).rejects.toThrow(/s2s gateway login/);
+  });
 });
 
 describe('bundler routing', () => {
@@ -254,6 +267,21 @@ describe('ipfs routing', () => {
     expect(JSON.stringify(seen.headers)).not.toContain(PINATA_JWT);
   });
 
+  it('gives Pinata the public Kubo source, never the gateway', async () => {
+    stub.reply(200, {});
+    const ok = await createIpfs(config(ipfsEnv)).pinCidRemote('bafypin', 'pinata');
+    expect(ok).toBe(true);
+
+    const seen = lastReceived();
+    expect(seen.path).toBe('/pinata/pinning/pinByHash');
+    expect(seen.headers.authorization).toBe(`Bearer ${TOKEN}`);
+    const body = JSON.parse(seen.body) as {
+      pinataOptions?: { sourceIpfs?: { apiUrl?: string } };
+    };
+    expect(body.pinataOptions?.sourceIpfs?.apiUrl).toBe('https://kubo.example/api/v0');
+    expect(JSON.stringify(body)).not.toContain(stub.url);
+  });
+
   it('keeps the configured provider with no session', () => {
     const direct = createIpfs(noSession(ipfsEnv));
     expect(direct.gateway).toBe('kubo.example');
@@ -261,16 +289,20 @@ describe('ipfs routing', () => {
 });
 
 describe('safe transaction routing', () => {
-  it('moves the service under /safetx with only the session bearer', async () => {
+  it('is untouched by a live gateway session', async () => {
     stub.reply(200, { count: 0, results: [], next: null });
-    const service = makeSafeTxService({ config: config({ S2S_SAFE_TX_API_KEY: SAFE_KEY }) });
-    const queue = await service.pending(SAFE);
-    expect(queue.records).toEqual([]);
+    const service = makeSafeTxService({
+      config: config({
+        S2S_SAFE_TX_URL: `${stub.url}/direct`,
+        S2S_SAFE_TX_API_KEY: SAFE_KEY,
+      }),
+    });
+    await service.pending(SAFE);
 
     const seen = lastReceived();
-    expect(seen.path).toBe(`/safetx/api/v1/safes/${SAFE}/multisig-transactions/?executed=false&ordering=nonce&limit=100`);
-    expect(seen.headers.authorization).toBe(`Bearer ${TOKEN}`);
-    expect(JSON.stringify(seen.headers)).not.toContain(SAFE_KEY);
+    expect(seen.path).toBe(`/direct/api/v1/safes/${SAFE}/multisig-transactions/?executed=false&ordering=nonce&limit=100`);
+    expect(seen.headers.authorization).toBe(`Bearer ${SAFE_KEY}`);
+    expect(seen.headers.authorization).not.toContain(TOKEN);
   });
 
   it('keeps the direct service URL and its key with no session', async () => {
@@ -288,24 +320,25 @@ describe('safe transaction routing', () => {
     expect(seen.headers.authorization).toBe(`Bearer ${SAFE_KEY}`);
   });
 
-  it('turns a 401 into a message that names `s2s gateway login`', async () => {
-    stub.reply(401, { detail: 'expired' });
-    const service = makeSafeTxService({ config: config() });
-    await expect(service.pending(SAFE)).rejects.toThrow(/s2s gateway login/);
-  });
 });
 
 describe('filecoin routing', () => {
-  it('moves the Glif endpoint, and only the Glif endpoint', () => {
+  it('moves the Glif endpoint to the chain path, and only the Glif endpoint', () => {
     const session = gatewaySession(config());
     expect(session).toBeDefined();
-    expect(routeFilecoinRpc('https://api.node.glif.io/rpc/v1', session)).toBe(
-      `${stub.url}/filecoin/rpc/v1`,
+    expect(routeFilecoinRpc('https://api.node.glif.io/rpc/v1', 'mainnet', session)).toBe(
+      `${stub.url}/filecoin/rpc/314`,
     );
-    expect(routeFilecoinRpc('https://glif.example/rpc/v1', session)).toBe(
+    expect(
+      routeFilecoinRpc('https://api.calibration.node.glif.io/rpc/v1', 'mainnet', session),
+    ).toBe(`${stub.url}/filecoin/rpc/314159`);
+    expect(routeFilecoinRpc('https://api.node.glif.io/rpc/v1', 'calibration', session)).toBe(
+      `${stub.url}/filecoin/rpc/314159`,
+    );
+    expect(routeFilecoinRpc('https://glif.example/rpc/v1', 'mainnet', session)).toBe(
       'https://glif.example/rpc/v1',
     );
-    expect(routeFilecoinRpc('https://api.node.glif.io/rpc/v1', undefined)).toBe(
+    expect(routeFilecoinRpc('https://api.node.glif.io/rpc/v1', 'mainnet', undefined)).toBe(
       'https://api.node.glif.io/rpc/v1',
     );
   });
