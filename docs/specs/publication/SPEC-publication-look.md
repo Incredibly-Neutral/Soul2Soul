@@ -156,19 +156,22 @@ and the reason a path-gateway URL in content breaks a site.
 existingConfigCid?, domain?, aliases?)` lives in `shared/src/publication/config-builder.ts`:
 
 1. load the existing config by CID (this is how `aliases` and `localePaths` survive);
-2. `AssetsBuilder.buildAssets` → `assetsCid` (`js/` and `css/` always re-read from GitHub;
-   `fonts`/`img`/`svg` reconciled against the previous `assetsCid`'s child map);
-3. walk `templates/` via the GitHub contents API, strip newlines, add each to Kubo, `dagPut` a dag-json
-   array with real IPLD `link` fields → `templateCid`;
-4. read `mapping.json` at a **pinned commit SHA** (`raw.githubusercontent.com/<owner>/<repo>/<sha>/…`);
+2. resolve the branch head commit SHA once, then `AssetsBuilder.buildAssets` lists `assets/` at that SHA
+   and fetches every blob at it; an asset is restored from the previous `assetsCid` only when the
+   fetched bytes hash to the CID recorded there, and is otherwise added from the fetched bytes →
+   `assetsCid`;
+3. walk `templates/` at the same SHA, fetch each file at it, strip newlines, add each to Kubo, `dagPut`
+   a dag-json array with real IPLD `link` fields → `templateCid`;
+4. read `mapping.json` at the same SHA (`raw.githubusercontent.com/<owner>/<repo>/<sha>/…`);
 5. mirror the config to Filebase + Pinata (fire-and-forget) and pin the templates DAG by CID;
 6. assemble and `add` the final config to Kubo — its CID is the one that goes on chain;
 7. one `setRecord('config', <cid>)` proposal.
 
-**Commit-pinning hole:** the mapping is read at a SHA resolved *after* the template walk, while templates
-came through `download_url` at listing time. A commit landing between the two yields a config whose
-mapping names a file the `templateCid` lacks — failing at render time, on one page, with
-`template file not found`.
+**One commit SHA per build.** The build resolves the branch head once and reads the asset listing, the
+template listing, every asset and template blob, and `mapping.json` at that SHA. A push landing mid-build
+cannot yield a config whose mapping names a template the `templateCid` lacks. Restore is content-checked,
+so a push that changes an asset byte produces a new `assetsCid`; only a commit that changes nothing in
+`assets/` leaves it unchanged.
 
 **A config update with no render changes nothing observable.** Only a render writes the ENS root.
 
