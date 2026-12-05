@@ -573,7 +573,7 @@ export class S2SRecordsTab extends LitElement {
 
     const [owner, repoName] = repo.split('/').slice(3);
 
-    const { cid: assetsCid } = await assets.buildAssets(
+    const { cid: assetsCid, commitSha: assetsCommitSha } = await assets.buildAssets(
       owner,
       repoName,
       branch,
@@ -594,6 +594,7 @@ export class S2SRecordsTab extends LitElement {
       existingCid,
       undefined, // legacy `domain` — the tab now manages the multi-alias list
       aliasesOverride,
+      assetsCommitSha, // reuse the head buildAssets resolved — no second lookup
     );
 
     console.log('[config] templateCid from builder:', publicationConfig.templateCid);
