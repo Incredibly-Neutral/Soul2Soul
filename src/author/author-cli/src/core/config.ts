@@ -499,12 +499,15 @@ function resolveRpcs(
   if (infura !== undefined) keys.VITE_INFURA_KEY = infura;
 
   const fallback = buildFallbackRpcs(keys);
-  const l1 = file.rpc?.custom?.l1 ?? [];
-  const l2 = file.rpc?.custom?.l2 ?? [];
-  if (l1.length > 0 && l2.length > 0) return { l1, l2 };
 
   // Only the drpc URL the configured key derives moves; a custom or explicit
-  // endpoint stays where the operator put it.
+  // endpoint stays where the operator put it. The custom lists get the same
+  // treatment: a legacy `rpcL1`/`rpcL2` that is the derived drpc URL routes,
+  // while any other custom URL stays direct.
+  const l1 = routeDrpcChain(file.rpc?.custom?.l1 ?? [], 'eth', 1, drpc, gateway);
+  const l2 = routeDrpcChain(file.rpc?.custom?.l2 ?? [], 'base', 8453, drpc, gateway);
+  if (l1.length > 0 && l2.length > 0) return { l1, l2 };
+
   const routed = {
     l1: routeDrpcChain(fallback.L1, 'eth', 1, drpc, gateway),
     l2: routeDrpcChain(fallback.L2, 'base', 8453, drpc, gateway),

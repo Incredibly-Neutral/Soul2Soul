@@ -184,6 +184,60 @@ describe('rpc routing', () => {
     expect(resolved.rpc.l2[0]).toBe(`https://lb.drpc.live/base/${DRPC_KEY}`);
   });
 
+  it('routes derived drpc URLs in the custom lists with only the session bearer', async () => {
+    const resolved = config({
+      S2S_DRPC_KEY: DRPC_KEY,
+      S2S_RPC_L1: `https://lb.drpc.live/eth/${DRPC_KEY}`,
+      S2S_RPC_L2: `https://lb.drpc.live/base/${DRPC_KEY}`,
+    });
+    expect(resolved.rpc.l1[0]).toBe(`${stub.url}/drpc/rpc/1`);
+    expect(resolved.rpc.l2[0]).toBe(`${stub.url}/drpc/rpc/8453`);
+
+    configureGatewayFetch(gatewaySession(resolved));
+    stub.reply(200, { jsonrpc: '2.0', id: 1, result: '0x1' });
+    await fetch(required(resolved.rpc.l1[0], 'l1 rpc endpoint'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    const l1 = lastReceived();
+    expect(l1.path).toBe('/drpc/rpc/1');
+    expect(l1.headers.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(l1.path).not.toContain(DRPC_KEY);
+
+    await fetch(required(resolved.rpc.l2[0], 'l2 rpc endpoint'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    const l2 = lastReceived();
+    expect(l2.path).toBe('/drpc/rpc/8453');
+    expect(l2.headers.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(l2.path).not.toContain(DRPC_KEY);
+  });
+
+  it('keeps a non-drpc custom URL direct while routing the derived one', () => {
+    const resolved = config({
+      S2S_DRPC_KEY: DRPC_KEY,
+      S2S_RPC_L1: `https://lb.drpc.live/eth/${DRPC_KEY}`,
+      S2S_RPC_L2: 'https://my-own-base.example',
+    });
+    expect(resolved.rpc.l1[0]).toBe(`${stub.url}/drpc/rpc/1`);
+    expect(resolved.rpc.l2[0]).toBe('https://my-own-base.example');
+  });
+
+  it('keeps derived drpc URLs in the custom lists direct with no session', () => {
+    const l1 = `https://lb.drpc.live/eth/${DRPC_KEY}`;
+    const l2 = `https://lb.drpc.live/base/${DRPC_KEY}`;
+    const resolved = noSession({
+      S2S_DRPC_KEY: DRPC_KEY,
+      S2S_RPC_L1: l1,
+      S2S_RPC_L2: l2,
+    });
+    expect(resolved.rpc.l1[0]).toBe(l1);
+    expect(resolved.rpc.l2[0]).toBe(l2);
+  });
+
   it('leaves an explicit RPC URL direct', () => {
     const resolved = config({
       S2S_DRPC_KEY: DRPC_KEY,
