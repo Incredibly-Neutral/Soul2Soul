@@ -37,6 +37,12 @@
 import { buildFallbackRpcs } from '@s2s/soul2soul-shared';
 
 import {
+  gatewaySessionFrom,
+  routeDrpcChain,
+  routePimlicoUrl,
+  type GatewaySession,
+} from './gateway';
+import {
   activeAuthorRecord,
   readAuthors,
   type AuthorKeySource,
@@ -476,7 +482,11 @@ function resolveEntryPoint(env: NodeJS.ProcessEnv): EntryPointVersion {
  * list is not a state anyone asked for. One alone heads its own chain, which is
  * the useful reading of a half-configured override and never drops it silently.
  */
-function resolveRpcs(env: NodeJS.ProcessEnv, file: FileConfig): { l1: string[]; l2: string[] } {
+function resolveRpcs(
+  env: NodeJS.ProcessEnv,
+  file: FileConfig,
+  gateway: GatewaySession | undefined,
+): { l1: string[]; l2: string[] } {
   const keys: NodeJS.ProcessEnv = {
     MAINNET_RPC_URL: env.MAINNET_RPC_URL,
     BASE_RPC_URL: env.BASE_RPC_URL,
@@ -492,9 +502,16 @@ function resolveRpcs(env: NodeJS.ProcessEnv, file: FileConfig): { l1: string[]; 
   const l1 = file.rpc?.custom?.l1 ?? [];
   const l2 = file.rpc?.custom?.l2 ?? [];
   if (l1.length > 0 && l2.length > 0) return { l1, l2 };
+
+  // Only the drpc URL the configured key derives moves; a custom or explicit
+  // endpoint stays where the operator put it.
+  const routed = {
+    l1: routeDrpcChain(fallback.L1, 'eth', 1, drpc, gateway),
+    l2: routeDrpcChain(fallback.L2, 'base', 8453, drpc, gateway),
+  };
   return {
-    l1: head(fallback.L1, l1),
-    l2: head(fallback.L2, l2),
+    l1: head(routed.l1, l1),
+    l2: head(routed.l2, l2),
   };
 }
 
@@ -667,7 +684,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: LoadConfi
     },
     pinning,
     ipfs: { entries, primary: entries[0] },
-    rpc: resolveRpcs(env, file),
+    rpc: resolveRpcs(env, file, gatewaySessionFrom(file.gateway)),
     paymaster: { key: file.paymaster?.key, url: file.paymaster?.url },
     bundler: { url: file.bundler?.url },
     safeTx: {
@@ -870,9 +887,12 @@ export function bundlerEndpoints(
 ): BundlerEndpoints | undefined {
   const key = config.paymaster.key;
   const pimlico = key ? pimlicoRpcUrl(key, chainId) : undefined;
-  const bundlerUrl = config.bundler.url ?? pimlico;
+  const session = gatewaySessionFrom(config.gateway);
+  const route = (url: string | undefined): string | undefined =>
+    url === undefined ? undefined : routePimlicoUrl(url, session);
+  const bundlerUrl = route(config.bundler.url ?? pimlico);
   if (!bundlerUrl) return undefined;
-  return { bundlerUrl, paymasterUrl: config.paymaster.url ?? pimlico };
+  return { bundlerUrl, paymasterUrl: route(config.paymaster.url ?? pimlico) };
 }
 
 // The schema is shared with the config commands and the tests; re-exported so

@@ -22,6 +22,7 @@ import type { CliOut } from './lib/out';
 import type { CommandSpec } from './lib/command';
 import { loadConfig } from './core/config';
 import { buildContext } from './core/context';
+import { configureGatewayFetch, gatewaySession } from './core/gateway';
 import {
   TOP_LEVEL_CONTENT_VERBS,
   authorHelpEntries,
@@ -223,6 +224,15 @@ async function main(argv: string[]): Promise<number> {
     const parsed = parseCommandArgs(argv, setup.flags);
     await setup.run(out, { flags: parsed.flags, positionals: parsed.positionals.slice(1) });
     return 0;
+  }
+
+  // Every remaining group talks to providers. Install the gateway fetch guard
+  // once, before the first request: routed URLs are built during config
+  // resolution, and this is what attaches the session bearer to them. Help and
+  // the context-free groups above skip it, so no config warning leaks into a
+  // help page.
+  if (!wantHelp && action !== undefined) {
+    configureGatewayFetch(gatewaySession(loadConfig()));
   }
 
   // `signer` is a group of store commands: adding or rotating a key on an

@@ -21,6 +21,7 @@ import {
 import { nodeFilecoinBuilder } from '@s2s/soul2soul-shared/filecoin/car-builder/node';
 
 import type { CliConfig } from '../core/config';
+import { gatewaySession, routeFilecoinRpc } from '../core/gateway';
 
 export async function createFilecoinStorage(
   config: CliConfig,
@@ -31,11 +32,15 @@ export async function createFilecoinStorage(
     const raw = readFileSync(filecoin.sessionKeyFile, 'utf8');
     const skData = JSON.parse(raw) as FilecoinSessionKeyData;
     const storage = new FilecoinStorage({}, nodeFilecoinBuilder);
-    await storage.initWithSessionKey(skData, filecoin.rpcUrl, filecoin.chain);
+    const rpcUrl = routeFilecoinRpc(filecoin.rpcUrl, gatewaySession(config));
+    await storage.initWithSessionKey(skData, rpcUrl, filecoin.chain);
     return storage;
   }
 
   if (filecoin.privateKey) {
+    // `init(chain)` picks the chain's own RPC and takes no URL, so this path
+    // cannot be routed through the gateway without changing the shared SDK
+    // call. It stays direct.
     const user: FilecoinUser = { user: { private_key: filecoin.privateKey } };
     const storage = new FilecoinStorage(user, nodeFilecoinBuilder);
     await storage.init(filecoin.chain);

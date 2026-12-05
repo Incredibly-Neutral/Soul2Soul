@@ -41,6 +41,7 @@ import { safeAbi } from '@s2s/soul2soul-shared';
 
 import { SAFE_L2_SINGLETON } from '../core/author-safe';
 import type { CliConfig } from '../core/config';
+import { gatewaySafeTxUrl, gatewaySession, gatewayUnauthorized } from '../core/gateway';
 import { CliError, describeError, UsageError } from '../lib/errors';
 
 /** Safe v1.4.1 CompatibilityFallbackHandler on Base (paired with the singleton). */
@@ -712,7 +713,9 @@ function pagePath(next: unknown): string | undefined {
 }
 
 export function makeSafeTxService(opts: SafeTxServiceOptions): SafeTxService {
-  const base = opts.config.safeTx.url.trim().replace(/\/+$/, '');
+  const session = gatewaySession(opts.config);
+  const configured = opts.config.safeTx.url.trim().replace(/\/+$/, '');
+  const base = session !== undefined ? gatewaySafeTxUrl(session) : configured;
   if (base === '') {
     // An unset endpoint is a configuration mistake, not a transport failure:
     // `fetch('/api/...')` would report a bare "fetch failed" from a relative URL
@@ -721,14 +724,17 @@ export function makeSafeTxService(opts: SafeTxServiceOptions): SafeTxService {
       '`safeTx.url` is not set. Run `s2s config set safeTx.url https://safe-transaction-base.safe.global` or set S2S_SAFE_TX_URL.',
     );
   }
-  const key = opts.config.safeTx.key;
+  // The gateway injects the upstream key, so a routed request sends only the
+  // session bearer; the configured key stays in place for the direct path.
+  const key = session === undefined ? opts.config.safeTx.key : undefined;
   const chainId = opts.chainId ?? SAFE_TX_CHAIN_ID;
   const doFetch = opts.fetchImpl ?? fetch;
 
   const raw = async (method: string, path: string, body?: unknown): Promise<RawResponse> => {
     const headers: Record<string, string> = { accept: 'application/json' };
     if (body !== undefined) headers['content-type'] = 'application/json';
-    if (key !== undefined && key !== '') headers.authorization = `Bearer ${key}`;
+    if (session !== undefined) headers.authorization = `Bearer ${session.token}`;
+    else if (key !== undefined && key !== '') headers.authorization = `Bearer ${key}`;
 
     let response: Response;
     try {
@@ -752,6 +758,7 @@ export function makeSafeTxService(opts: SafeTxServiceOptions): SafeTxService {
   };
 
   const fail = (method: string, path: string, response: RawResponse): never => {
+    if (session !== undefined && response.status === 401) throw gatewayUnauthorized();
     const bodyText = response.text.trim();
     throw new CliError(
       `Safe Transaction Service ${method} ${path} failed: ${String(response.status)}${

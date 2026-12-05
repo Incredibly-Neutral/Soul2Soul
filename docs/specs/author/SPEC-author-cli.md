@@ -350,9 +350,9 @@ effect *and where it comes from* (`custom: pi…abcd`, `legacy: …`, `defaults:
 ### `s2s gateway` (the assisted-access session)
 
 The gateway is the pimlico-proxy host the assisted-access path uses. This group is the session
-half: it obtains a token for the active author Safe and keeps it in the config, without changing
-any adapter or URL routing. It is dispatched before `buildContext`, like `config` and `setup`, so
-it needs no Lit keys, publication, bundler or RPC read.
+half: it obtains a token for the active author Safe and keeps it in the config. It is dispatched
+before `buildContext`, like `config` and `setup`, so it needs no Lit keys, publication, bundler or
+RPC read. With a live session the rest of the CLI routes provider calls through it (below).
 
 - **`login` signs up with the active author-store key.** It reads the active author's key and
   recorded Safe from `authors.json`; a missing author or Safe is a usage error naming `s2s author
@@ -384,6 +384,27 @@ gateway.expiresAt` and the merge precedence apply. The env names are `S2S_GATEWA
 `gateway.token` is a secret and is masked wherever config values are rendered. `gateway.safe` is
 **hidden**: `config get` returns no value and `config list` omits it, because the Safe is session
 state, not a preference; `gateway status` is the command that reports it.
+
+**Routing.** When `gateway.url` and a non-expired `gateway.token` are both present, provider calls
+move under that origin, and every routed request carries `Authorization: Bearer <gateway.token>`
+and none of the provider credential — the gateway injects the upstream secret. The provider key
+stays in config; routing ignores it rather than deleting it.
+
+| from | to |
+|---|---|
+| `bundler.url` / `paymaster.url` at `https://api.pimlico.io/v2/<chain>/rpc?apikey=…` | `<gateway>/pimlico/rpc/<chain>`, query dropped |
+| the URL `rpc.drpc.key` derives, `https://lb.drpc.live/<net>/<key>` | `<gateway>/drpc/rpc/<chainId>` |
+| `pinning.pinata` (upload and pin-by-hash) | `<gateway>/pinata/pinning/…` |
+| `ipfs.kubo` writes | `<gateway>/kubo/api/v0/…` |
+| `safeTx.url` | `<gateway>/safetx/api/…` |
+| `filecoin.rpcUrl`, when it is the Glif default | `<gateway>/filecoin/rpc/v1` |
+
+Only those endpoints move. An explicit RPC URL, a drpc URL reached through `rpc.custom.*`, a
+non-Pimlico bundler/paymaster, a non-Glif Filecoin RPC, and Filebase stay direct with their own
+credentials. The Filecoin direct-signer path (`init(chain)`) takes no RPC URL and stays direct.
+
+A 401 from the gateway is `gateway_unauthorized`, naming `s2s gateway login`: the session expired
+or was revoked, and retrying cannot fix it. No error or log line prints the token.
 
 ### The author store (several identities)
 
