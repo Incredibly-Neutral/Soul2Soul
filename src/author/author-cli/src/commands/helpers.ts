@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
-import { COLLECTION_MANIFEST_FILENAME, parseMarkdownNote } from '@s2s/soul2soul-shared';
+import { COLLECTION_MANIFEST_FILENAME, parseMarkdownNote, S2S_ENS_SUFFIX } from '@s2s/soul2soul-shared';
 
 import { flagString, type ParsedArgs } from '../lib/args';
 import { UsageError } from '../lib/errors';
@@ -38,8 +38,39 @@ export function requireNotePath(args: ParsedArgs): string {
 }
 
 /**
+ * The first usable entry of the frontmatter `publications` key: a YAML
+ * sequence of strings or a single string. Entries are trimmed and lowercased;
+ * blanks and non-strings are skipped. A dot-free entry is a bare subdomain and
+ * gains the s2s ENS suffix. An entry under `.soul2soul.eth` is kept only when
+ * exactly one non-empty, dot-free, whitespace-free label precedes the suffix:
+ * a deeper name would lose everything but its leftmost label in the ENS lookup.
+ * A dot-free entry is likewise refused when it contains whitespace. Any other
+ * dotted name is refused. This normalisation is CLI policy, not shared policy.
+ */
+function frontmatterPublication(value: unknown): string | undefined {
+  const entries = Array.isArray(value) ? value : [value];
+  for (const entry of entries) {
+    if (typeof entry !== 'string') continue;
+    const trimmed = entry.trim();
+    if (trimmed === '') continue;
+    const name = trimmed.toLowerCase();
+    if (name.endsWith(S2S_ENS_SUFFIX)) {
+      const label = name.slice(0, -S2S_ENS_SUFFIX.length);
+      if (label !== '' && !label.includes('.') && !/\s/.test(label)) return name;
+    } else if (!name.includes('.') && !/\s/.test(name)) {
+      return name + S2S_ENS_SUFFIX;
+    }
+    throw new UsageError(
+      `invalid publications entry "${trimmed}": use a bare subdomain or exactly one label under ${S2S_ENS_SUFFIX}`,
+    );
+  }
+  return undefined;
+}
+
+/**
  * Resolve the target publication: explicit `--publication <ens>` flag wins,
- * otherwise the first `--s2s` publication tag in the note's frontmatter.
+ * otherwise the first `--s2s` publication tag in the note's frontmatter,
+ * otherwise the first usable `publications` frontmatter entry.
  */
 export async function resolvePublication(
   ctx: CliContext,
@@ -51,12 +82,14 @@ export async function resolvePublication(
 
   const parsed = await parseMarkdownNote(readFileSync(notePath, 'utf8'), basename(notePath));
   const fromTags = parsed.publications[0];
-  if (!fromTags) {
-    throw new UsageError(
-      'could not determine the publication: pass --publication <ens> or add a `--s2s` publication tag to the note',
-    );
-  }
-  return fromTags;
+  if (fromTags) return fromTags;
+
+  const fromFrontmatter = frontmatterPublication(parsed.frontmatter.publications);
+  if (fromFrontmatter) return fromFrontmatter;
+
+  throw new UsageError(
+    'could not determine the publication: pass --publication <ens>, add a `--s2s` publication tag, or set `publications` in the note\'s frontmatter',
+  );
 }
 
 /**

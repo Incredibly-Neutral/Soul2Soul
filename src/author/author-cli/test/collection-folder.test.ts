@@ -59,7 +59,16 @@ describe('loadCollectionDocument', () => {
   it('reads members in filename order and inherits only the manifest post type', async () => {
     write(
       '01-a.md',
-      ['---', 'title: First', 'tags: [alpha]', 'customkey: one', '---', '# First', ''].join('\n'),
+      [
+        '---',
+        'title: First',
+        'tags: [alpha]',
+        'customkey: one',
+        'publications: [book.soul2soul.eth]',
+        '---',
+        '# First',
+        '',
+      ].join('\n'),
     );
     write(
       '02-b.md',
@@ -90,6 +99,7 @@ describe('loadCollectionDocument', () => {
     expect(document.items[1]?.postType).toBe('appendix');
 
     // Position defaults to folder order; tags and custom belong to the member.
+    // `publications` addresses the note and must not be signed into the member.
     expect(document.items.map((item) => item.position)).toEqual([1, 2]);
     expect(document.items[0]?.tags).toEqual(['alpha']);
     expect(document.items[1]?.tags).toEqual([]);
@@ -213,6 +223,22 @@ describe('noteSigningInputs collection', () => {
 
     expect(pub.mediaType).toBe('text/markdown');
     expect('collection' in body).toBe(false);
+  });
+
+  it('strips the publications addressing key from the signed custom bag', async () => {
+    const path = write(
+      'plain.md',
+      ['---', 'title: Plain', 'publications: [book.soul2soul.eth]', '---', '# Plain', ''].join('\n'),
+    );
+    const parsed = await parseMarkdownNote(readFileSync(path, 'utf8'), 'plain.md');
+
+    const { body } = noteSigningInputs(parsed, {
+      subdomain: 'book',
+      creationDate: 1700000000,
+      modifiedDate: 1700000600,
+    });
+
+    expect(body.custom).not.toHaveProperty('publications');
   });
 });
 

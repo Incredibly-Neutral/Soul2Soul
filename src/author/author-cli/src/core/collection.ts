@@ -50,6 +50,9 @@ export async function loadCollectionDocument(
     if (!('post_type' in member.frontmatter)) member.postType = manifest.postType;
     if (!('language' in member.frontmatter)) member.locale = manifest.locale;
     if (!('parent' in member.frontmatter)) member.parent = manifest.parent;
+    // `publications` addresses the note via resolvePublication; it is not
+    // template data, so a member never signs it into the bundle body.
+    delete member.custom.publications;
     members.push(member);
     filesBySlug.set(member.slug, [...(filesBySlug.get(member.slug) ?? []), name]);
   }

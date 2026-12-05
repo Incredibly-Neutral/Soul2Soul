@@ -169,7 +169,7 @@ silent no-op:
 
 | Flag | Meaning | Declared by |
 |---|---|---|
-| `--publication <ens>` | Target publication ENS (`name.soul2soul.eth`). Defaults to the first `--s2s` publication tag in the note's frontmatter. | upload, offer, preview, publish, revoke |
+| `--publication <ens>` | Target publication ENS (`name.soul2soul.eth`). Defaults to the first `--s2s` publication tag in the note's frontmatter, else the first usable `publications` frontmatter entry. | upload, offer, preview, publish, revoke |
 | `--cid <cid>` | Explicit content CID. Defaults to the `cid` the last `upload` wrote to the note's frontmatter; a usage error if neither is present. | offer |
 | `--allow-plaintext` | Accept a plaintext write the encryption downgrade guard refuses: the note says `encrypted: false` while the previous revision of the same identity (`genesis`, else `content_id`) was encrypted, could not be read to check, or cannot even be located because the frontmatter records no `cid`. It skips only that guard — offer's "note says `encrypted: true`, anchored item is plaintext" refusal and its refusal of a stored body that is not JSON ciphertext still apply. | upload, offer, preview, publish, works append |
 | `--repo <owner/repo>` | Dev repository of the publication — required. | publication new |
@@ -1168,7 +1168,7 @@ Shared field meanings:
 | Field | Meaning |
 |---|---|
 | `note` | Path to the note (frontmatter + body). |
-| `publication` | Resolved publication ENS (flag, else first `--s2s` frontmatter tag). |
+| `publication` | Resolved publication ENS (flag, else first `--s2s` frontmatter tag, else first usable `publications` frontmatter entry). |
 | `subdomain` | Publication subdomain (bytes32 → string via shared `subdomainOf`). |
 | `objectId` | Stable on-chain content identity (frontmatter `genesis`, else signed item id). |
 | `cid` | Content-addressed CID from Kubo (2-space `JSON.stringify` parity). |
@@ -1628,6 +1628,24 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   author's. A note whose frontmatter already carried `label` signed it into the body's `custom`;
   the key is stripped now, so the next publish signs a different body and that version's objectId
   differs.
+- **The publication address key**: frontmatter `publications` is a YAML sequence of strings, or a
+  single string, that names the target publication when the note carries no `--s2s` tag. Precedence
+  is `--publication`, then the first `--s2s` tag, then the first usable entry. Normalisation is CLI
+  policy, not a shared rule: entries are trimmed and lowercased, blanks and non-strings are
+  skipped, an empty sequence or `null` is absent, and a dot-free entry gains `.soul2soul.eth`.
+  The suffix form follows an exactly-one-label rule: the part before `.soul2soul.eth` must be
+  non-empty, dot-free and whitespace-free, so `.soul2soul.eth`, `acme .soul2soul.eth` and
+  `a.b.soul2soul.eth` are `UsageError`s, as is any other dotted name (only its leftmost label
+  would reach the ENS lookup). A bare entry must likewise be whitespace-free. The tag source preserves
+  case while this key lowercases: `tags: [Acme--s2s]` yields `Acme.soul2soul.eth` and
+  `publications: [Acme]` yields `acme.soul2soul.eth`. The key is not in shared
+  `KNOWN_FRONTMATTER_KEYS`, so `parseMarkdownNote` puts it in `custom`; `author.ts`
+  (`noteSigningInputs`) and `collection.ts` (`loadCollectionDocument`) delete it from the signed
+  body for the same reason `label` stays out — it is addressing metadata, and signing it would
+  change the objectId. A note that already carried `publications` in its `custom` bag signed it
+  into the body; stripping it changes that version's objectId on the next publish, and `drafts
+  fetch` does not restore the key because it is local addressing metadata. The normaliser itself
+  stays in author-cli (`commands/helpers.ts`); it is not part of shared `tags.ts`.
 - **The split**: `upload` ends at Kubo + pins + the drafts append (its result carries no offer
   `txHash`, only `draft.txHash`). The Safe is checked and the drafts module resolved *before* the
   pin, so a run that cannot append uploads nothing. The append runs after the bytes are pinned and

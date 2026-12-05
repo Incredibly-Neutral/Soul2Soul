@@ -250,6 +250,10 @@ export function noteSigningInputs(
   extra: { collection?: S2SCollectionDocument } = {},
 ): NoteSigningInputs {
   const custom = { ...parsed.custom };
+  // `publications` is addressing metadata consumed by resolvePublication, not
+  // template data. Keep it out of the signed body for the same reason `label`
+  // stays out: it would change the objectId of any note that carries it.
+  delete custom.publications;
   if (parsed.summary !== undefined) custom.summary = parsed.summary;
 
   return {
