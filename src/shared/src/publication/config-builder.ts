@@ -31,6 +31,21 @@ export async function authenticatedGitHubFetch(url: string, token: string): Prom
 }
 
 /**
+ * Build a raw.githubusercontent.com URL pinned to a resolved ref (commit SHA).
+ * Never pass a branch name here: the branch can move between the listing and
+ * the blob fetch, which is exactly the mixed-snapshot bug this pins shut.
+ */
+export function githubRawFileUrl(
+  owner: string,
+  repo: string,
+  ref: string,
+  path: string,
+): string {
+  const encodedPath = path.split('/').map(encodeURIComponent).join('/');
+  return `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(ref)}/${encodedPath}`;
+}
+
+/**
  * Parse a GitHub URL (github.com/owner/repo or github.com/owner/repo/tree/branch)
  * into owner, repo name, and branch. The canonical parser for the codebase.
  */
@@ -75,10 +90,10 @@ export class ConfigBuilder {
   async getGitHubFiles(
     owner: string,
     repo: string,
-    branch: string,
+    ref: string,
     path = '',
   ): Promise<GitHubFile[]> {
-    const url = `https://api.github.com/repos/${owner}/${repo}/contents/${path}?ref=${branch}`;
+    const url = `https://api.github.com/repos/${owner}/${repo}/contents/${path}?ref=${encodeURIComponent(ref)}`;
     const response = await authenticatedGitHubFetch(url, this.githubToken);
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
@@ -93,17 +108,17 @@ export class ConfigBuilder {
   async getAllFilesRecursive(
     owner: string,
     repo: string,
-    branch: string,
+    ref: string,
     path = '',
   ): Promise<GitHubFile[]> {
-    const files = await this.getGitHubFiles(owner, repo, branch, path);
+    const files = await this.getGitHubFiles(owner, repo, ref, path);
     let allFiles: GitHubFile[] = [];
 
     for (const file of files) {
       if (file.type === 'file') {
         allFiles.push(file);
       } else if (file.type === 'dir') {
-        const subFiles = await this.getAllFilesRecursive(owner, repo, branch, file.path);
+        const subFiles = await this.getAllFilesRecursive(owner, repo, ref, file.path);
         allFiles = allFiles.concat(subFiles);
       }
     }
@@ -120,10 +135,13 @@ export class ConfigBuilder {
   }
 
   async getLatestCommitSHA(owner: string, repo: string, branch: string): Promise<string> {
-    const url = `https://api.github.com/repos/${owner}/${repo}/commits/${branch}`;
+    const url = `https://api.github.com/repos/${owner}/${repo}/commits/${encodeURIComponent(branch)}`;
     const response = await authenticatedGitHubFetch(url, this.githubToken);
     if (!response.ok) {
-      throw new Error(`Failed to get commit: ${response.statusText}`);
+      const data = await response.json().catch(() => ({}));
+      throw new Error(
+        `Failed to get commit: ${response.status} - ${data.message || response.statusText}`,
+      );
     }
     const data = await response.json();
     return data.sha;
@@ -143,7 +161,14 @@ export class ConfigBuilder {
     existingConfigCid?: string,
     domain?: string,
     aliases?: string[],
+    commitSha?: string,
   ): Promise<{ config: S2SPublicationConfig; cid: string }> {
+    // Resolve the branch head once for the whole build. Passing the SHA that
+    // AssetsBuilder already resolved keeps assets, templates and mapping on one
+    // snapshot; without it, resolve here before the first listing.
+    const commitSHA = commitSha ?? (await this.getLatestCommitSHA(github_account, repo, branch));
+    console.log(`[config-builder] commit SHA: ${commitSHA}`);
+
     // Load existing config or create new one
     let config: any = {};
     if (existingConfigCid) {
@@ -163,14 +188,15 @@ export class ConfigBuilder {
     const templateFiles = await this.getAllFilesRecursive(
       github_account,
       repo,
-      branch,
+      commitSHA,
       'templates',
     );
 
     for (const template of templateFiles) {
       if (template.type !== 'file') continue;
 
-      let content = await this.fetchGitHubFile(template.download_url);
+      const templateUrl = githubRawFileUrl(github_account, repo, commitSHA, template.path);
+      let content = await this.fetchGitHubFile(templateUrl);
       content = content.replace(/\n/g, '');
       content = content.replace(/\\([^\\])/g, '$1');
 
@@ -238,9 +264,8 @@ export class ConfigBuilder {
         console.warn('[config-builder] Pinata templateCid pin failed (non-fatal):', err);
       });
 
-    // --- Fetch mapping.json at the pinned commit SHA ---
-    const commitSHA = await this.getLatestCommitSHA(github_account, repo, branch);
-    const mappingUrl = `https://raw.githubusercontent.com/${github_account}/${repo}/${commitSHA}/mapping.json`;
+    // --- Fetch mapping.json at the same pinned commit SHA ---
+    const mappingUrl = githubRawFileUrl(github_account, repo, commitSHA, 'mapping.json');
     const mappingContent = await this.fetchGitHubFile(mappingUrl);
     const mapping = JSON.parse(mappingContent);
 
