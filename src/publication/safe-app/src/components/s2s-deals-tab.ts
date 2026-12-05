@@ -102,17 +102,35 @@ function pad(value: number, width = 2): string {
 }
 
 /**
+ * Coerce a stored date to a Date, or undefined when it cannot be read. Rows
+ * hydrated from localStorage carry ISO strings, and a bad value must render
+ * the em dash rather than throw in the UTC getters.
+ */
+function coerceDate(value: Date | string | number | undefined): Date | undefined {
+  if (value === undefined) return undefined;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? undefined : value;
+  if (typeof value === 'string' && value.trim() === '') return undefined;
+  if (typeof value === 'string' || typeof value === 'number') {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? undefined : date;
+  }
+  return undefined;
+}
+
+/**
  * The created cell: `YYYY-MM-DD`. Padded arithmetic in UTC, not
  * `toLocaleString`, so neither the browser's locale (which would append AM/PM)
  * nor its time zone can change what the same stored seconds say.
  */
-function formatDate(date: Date | undefined): string {
+function formatDate(value: Date | string | number | undefined): string {
+  const date = coerceDate(value);
   if (date === undefined) return '—';
   return `${pad(date.getUTCFullYear(), 4)}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
 }
 
 /** The modified cell: `YYYY-MM-DD HH:MM`, 24-hour, UTC. Never AM/PM. */
-function formatDateTime(date: Date | undefined): string {
+function formatDateTime(value: Date | string | number | undefined): string {
+  const date = coerceDate(value);
   if (date === undefined) return '—';
   return `${formatDate(date)} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
 }

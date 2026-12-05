@@ -2230,6 +2230,35 @@ describe('s2s-deals-tab', () => {
     }
   });
 
+  it('renders a persisted deal whose dates are ISO strings without throwing', async () => {
+    // A Deal is written to localStorage with JSON.stringify, so its Date fields
+    // come back as strings. The cached row paints before the chain answers;
+    // that paint must not throw in the UTC getters.
+    m.safeIntegration.getAllDealsAndOffers.mockImplementation(() => new Promise(() => {}));
+    (store as unknown as { setDeals(d: unknown[]): void }).setDeals([
+      {
+        genesis: '0xPersisted',
+        author: '0xAuthorDeal',
+        cid: 'cid-0xPersisted',
+        status: 'deal',
+        postType: 'post',
+        tags: [],
+        creationDate: '2023-11-14T22:13:20.000Z',
+        modifiedDate: '2024-01-01T08:05:00.000Z',
+      },
+    ]);
+
+    const el = await mountTab();
+    const root = el.shadowRoot!;
+    await vi.waitFor(() => expect(root.textContent).toContain('Active Agreements (1)'));
+
+    const cells = cellTexts(root, '0xPersisted');
+    // Same UTC cells a Date would produce; no throw and no Invalid Date.
+    expect(cells[3]).toBe('2023-11-14');
+    expect(cells[4]).toBe('2024-01-01 08:05');
+    expect(root.textContent).not.toContain('Invalid Date');
+  });
+
   it('heads both tables with the short column labels', async () => {
     m.safeIntegration.getAllDealsAndOffers.mockResolvedValue({
       deals: [rawDeal('0xDeal1', '0xAuthorDeal')],

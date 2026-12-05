@@ -26,6 +26,27 @@ describe('DealStore', () => {
     expect(s.allPending).toEqual([OFFER]);
   });
 
+  it('revives persisted date strings to Date on hydration', () => {
+    const creationDate = '2023-11-14T22:13:20.000Z';
+    const modifiedDate = '2024-01-01T08:05:00.000Z';
+    ls.setItem(
+      'deals',
+      JSON.stringify({ g1: { ...DEAL, creationDate, modifiedDate } }),
+    );
+    ls.setItem(
+      'offers',
+      JSON.stringify({ g2: { ...OFFER, creationDate, modifiedDate } }),
+    );
+    const s = new DealStore();
+
+    for (const deal of [s.all[0], s.allPending[0]]) {
+      expect(deal.creationDate).toBeInstanceOf(Date);
+      expect(deal.modifiedDate).toBeInstanceOf(Date);
+      expect(deal.creationDate!.toISOString()).toBe(creationDate);
+      expect(deal.modifiedDate!.toISOString()).toBe(modifiedDate);
+    }
+  });
+
   it('set replaces the deal list', () => {
     const s = new DealStore();
     s.set([DEAL]);

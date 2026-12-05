@@ -579,6 +579,7 @@ export class S2SRecordsTab extends LitElement {
       branch,
       publicationUrl,
       this.safeIntegration.getSafeInfo().s2sPublication || '',
+      existingCid,
     );
 
     const config = new ConfigBuilder(ipfs, import.meta.env.VITE_GITHUB_TOKEN);
@@ -597,6 +598,11 @@ export class S2SRecordsTab extends LitElement {
 
     console.log('[config] templateCid from builder:', publicationConfig.templateCid);
     console.log('[config] configCid from builder:', configCid);
+    if (configCid === existingCid) {
+      console.warn(
+        '[config] rebuild produced the existing CID; no asset, template or mapping change reached it.',
+      );
+    }
     // Keep the current write-targets in sync with what we just built. Without
     // an override the existing config's aliases (or legacy domain) are carried
     // through, so previously-set targets survive later plain 'Update' runs.
