@@ -344,6 +344,10 @@ export async function authorWrite(
   // Shared's parser only knows the legacy one, so resolve both here and let the
   // one value drive the encryptor, the downgrade guard and the write-back.
   parsed.encryption = resolveEncryption(parsed.frontmatter);
+  // A whitespace-only or null `post_type` is not a type. Normalize to the
+  // parser's default before anything signs it, so the item and the write-back
+  // below agree on the type that was published.
+  if (missingPostType(parsed.frontmatter)) parsed.postType = 'post';
   // A folder is one signed manuscript: its manifest is the note, and its
   // members travel in the body. Loaded before any chain or IPFS work, so a
   // folder that cannot be read as a collection fails as a usage error.
@@ -580,6 +584,13 @@ export async function authorWrite(
     // is truthy under `Boolean()` and would silently encrypt.
     [ENCRYPTED_KEY]: parsed.encryption,
   };
+  // A note whose post type is absent, null, or only whitespace gets the
+  // parser's default `post` written back, so the file names a usable type
+  // instead of the unusable value; any explicit value, including a non-string,
+  // is left alone.
+  if (missingPostType(parsed.frontmatter)) {
+    updates.post_type = parsed.postType;
+  }
   frontmatterWritten =
     writeNoteFrontmatter(notePath, updates, [LEGACY_CID_KEY, LEGACY_ENCRYPTED_KEY]) ||
     frontmatterWritten;
@@ -1557,4 +1568,15 @@ function nonEmptyString(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   return trimmed === '' ? undefined : trimmed;
+}
+
+/**
+ * True when the raw `post_type` is unusable: the key is absent, the value is
+ * `null`, or the value is a string that is only whitespace. Any other value,
+ * including a non-string, is an explicit type and is left alone.
+ */
+function missingPostType(frontmatter: Record<string, unknown>): boolean {
+  if (!('post_type' in frontmatter)) return true;
+  const value = frontmatter['post_type'];
+  return value === null || (typeof value === 'string' && value.trim() === '');
 }
