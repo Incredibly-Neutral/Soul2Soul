@@ -31,17 +31,17 @@
     "@typescript-eslint/eslint-plugin": "5.29.0",
     "@typescript-eslint/parser": "5.29.0",
     "dotenv": "^17.4.2",
-    "eslint": "^10.7.0",
-    "eslint-config-prettier": "^10.1.8",
-    "prettier": "^3.8.3",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "prettier": "^3.10.2",
     "ts-morph": "^28.0.0",
     "ts-node": "^10.9.2",
-    "tsx": "^4.21.0",
-    "typescript-eslint": "^8.63.0",
-    "vitest": "^4.1.9",
-    "typescript": "5.9.3"
+    "tsx": "^4.23.15",
+    "typescript": "5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^4.1.12"
   },
   "dependencies": {
-    "repomix": "^1.14.1"
+    "repomix": "^1.19.0"
   }
 }
