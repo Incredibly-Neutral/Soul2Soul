@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AssetsBuilder } from './assets-builder';
+import { ConfigBuilder } from './config-builder';
 
 // =============================================================================
 // Helpers
@@ -12,7 +13,8 @@ function mockIPFS(): any {
     addToKubo: vi.fn().mockResolvedValue('new-cid-from-github'),
     dagPut: vi.fn(),
     dagGet: vi.fn().mockResolvedValue({ Links: [] }),
-    uploadToPinata: vi.fn(),
+    uploadToPinata: vi.fn().mockResolvedValue('mock-pinata-hash'),
+    pinCidRemote: vi.fn().mockResolvedValue(true),
     kuboPost: vi.fn().mockResolvedValue({ ok: true, json: () => ({}), text: () => '' }),
     mfsCp: vi.fn().mockResolvedValue(true),
     mfsFlush: vi.fn().mockResolvedValue({ ok: true, cid: 'flushed-root-cid' }),
@@ -455,7 +457,158 @@ describe('AssetsBuilder', () => {
   });
 
   // ---------------------------------------------------------------------------
-  // 9. Returns the flushed root CID from mfsFlush
+  // 9. Failure paths throw and never fall back to stale bytes
+  // ---------------------------------------------------------------------------
+  it('throws when the commits endpoint fails and issues no listing', async () => {
+    const ipfs = mockIPFS();
+    ipfs.fetchFromKubo.mockResolvedValue({ assetsCid: 'existing-root' });
+
+    const failedFetch = vi.fn((url: string) => {
+      if (url.includes('/commits/')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ message: 'boom' }), { status: 500 }),
+        );
+      }
+      return Promise.resolve(new Response('[]', { status: 200 }));
+    });
+    vi.stubGlobal('fetch', failedFetch);
+
+    const builder = makeBuilder(ipfs);
+    await expect(
+      builder.buildAssets('owner', 'repo', 'main', 'test.soul2soul.eth', '0x1234', 'cfg'),
+    ).rejects.toThrow(/Failed to get commit/);
+
+    const listingCalls = failedFetch.mock.calls.filter(([url]: string[]) =>
+      url.includes('/contents/'),
+    );
+    expect(listingCalls).toHaveLength(0);
+  });
+
+  it('throws when a blob fetch fails instead of restoring the old child', async () => {
+    const ipfs = mockIPFS();
+    existingDag(
+      ipfs,
+      { img: 'QmImgDir' },
+      { QmImgDir: { 'logo.png': 'QmLogoOld' } },
+    );
+
+    const failedFetch = vi.fn((url: string) => {
+      if (url.includes('/commits/')) {
+        return Promise.resolve(new Response(JSON.stringify({ sha: 'sha-one' }), { status: 200 }));
+      }
+      const listingPath = url.split('?')[0];
+      if (
+        listingPath.endsWith('/contents/assets') ||
+        listingPath.endsWith('/contents/assets/img')
+      ) {
+        const listing = listingPath.endsWith('/contents/assets')
+          ? [{ name: 'img', path: 'assets/img', type: 'dir' }]
+          : [{ name: 'logo.png', path: 'assets/img/logo.png', type: 'file' }];
+        return Promise.resolve(new Response(JSON.stringify(listing), { status: 200 }));
+      }
+      if (url.includes('raw.githubusercontent.com')) {
+        return Promise.resolve(
+          new Response('missing', { status: 404, statusText: 'Not Found' }),
+        );
+      }
+      return Promise.resolve(new Response('[]', { status: 200 }));
+    });
+    vi.stubGlobal('fetch', failedFetch);
+
+    const builder = makeBuilder(ipfs);
+    await expect(
+      builder.buildAssets('owner', 'repo', 'main', 'test.soul2soul.eth', '0x1234', 'cfg'),
+    ).rejects.toThrow(/Failed to fetch file/);
+
+    // The stale child was available but must not have been copied.
+    expect(ipfs.mfsCp).not.toHaveBeenCalledWith('QmLogoOld', '/tmp/mock/img/logo.png');
+  });
+
+  // ---------------------------------------------------------------------------
+  // 10. One commits call across buildAssets + a SHA-threaded buildConfig
+  // ---------------------------------------------------------------------------
+  it('resolves a single commit across buildAssets and buildConfig when the SHA is threaded', async () => {
+    const fetchMock = vi.fn((url: string) => {
+      if (url.includes('/commits/')) {
+        return Promise.resolve(new Response(JSON.stringify({ sha: 'shared-sha' }), { status: 200 }));
+      }
+      if (url.split('?')[0].endsWith('/contents/assets')) {
+        return Promise.resolve(
+          new Response(JSON.stringify([{ name: 'img', path: 'assets/img', type: 'dir' }]), {
+            status: 200,
+          }),
+        );
+      }
+      if (url.split('?')[0].endsWith('/contents/assets/img')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify([{ name: 'logo.png', path: 'assets/img/logo.png', type: 'file' }]),
+            { status: 200 },
+          ),
+        );
+      }
+      if (url.split('?')[0].endsWith('/contents/templates')) {
+        return Promise.resolve(
+          new Response(JSON.stringify([{ path: 'templates/post.hbs', type: 'file' }]), {
+            status: 200,
+          }),
+        );
+      }
+      if (url.includes('raw.githubusercontent.com')) {
+        if (url.endsWith('mapping.json')) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ templateConfig: [], ripples: [] }), { status: 200 }),
+          );
+        }
+        return Promise.resolve(new Response('bytes', { status: 200 }));
+      }
+      return Promise.resolve(new Response('[]', { status: 200 }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const ipfs = mockIPFS();
+    ipfs.fetchFromKubo.mockResolvedValue({});
+
+    const assets = new AssetsBuilder(ipfs, 'token');
+    const { cid: assetsCid, commitSha } = await assets.buildAssets(
+      'owner',
+      'repo',
+      'main',
+      'test.soul2soul.eth',
+      '0x1234',
+    );
+
+    const config = new ConfigBuilder(ipfs, 'token');
+    await config.buildConfig(
+      'owner',
+      'repo',
+      'main',
+      'test.soul2soul.eth',
+      '0x1234',
+      assetsCid,
+      undefined,
+      undefined,
+      undefined,
+      commitSha,
+    );
+
+    const commitCalls = fetchMock.mock.calls.filter(([url]: string[]) =>
+      url.includes('/commits/'),
+    );
+    expect(commitCalls).toHaveLength(1);
+
+    const urls = fetchMock.mock.calls.map(([url]: string[]) => url);
+    expect(
+      urls.some((url) => url.includes('/shared-sha/assets/img/logo.png')),
+    ).toBe(true);
+    expect(
+      urls.some((url) => url.includes('/shared-sha/templates/post.hbs')),
+    ).toBe(true);
+    expect(urls.some((url) => url.includes('/shared-sha/mapping.json'))).toBe(true);
+  });
+
+  // ---------------------------------------------------------------------------
+  // 11. Returns the flushed root CID from mfsFlush
   // ---------------------------------------------------------------------------
   it('returns the flushed root CID from mfsFlush', async () => {
     const ipfs = mockIPFS();
