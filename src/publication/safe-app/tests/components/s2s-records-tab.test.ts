@@ -150,6 +150,7 @@ const m = vi.hoisted(() => {
     storage,
     evmRead,
     buildConfigCalls: [] as any[][],
+    assetsBuildCalls: [] as any[][],
     setTemplateCid: (v: string | null) => {
       templateCid = v;
     },
@@ -185,9 +186,10 @@ vi.mock('@s2s/soul2soul-shared/safe-app', () => ({
   },
   AssetsBuilder: class {
     constructor() {}
-    buildAssets = vi.fn(async () => {
+    buildAssets = vi.fn(async (...args: any[]) => {
       const failure = m.getAssetsBuildFailure();
       if (failure) throw failure;
+      m.assetsBuildCalls.push(args);
       return { cid: 'assets-cid' };
     });
   },
@@ -365,6 +367,7 @@ describe('s2s-records-tab', () => {
     (store as unknown as { reset: () => void }).reset();
     vi.clearAllMocks();
     m.buildConfigCalls = [];
+    m.assetsBuildCalls = [];
     m.setTemplateCid(null);
     m.setBuildFailure('assets', null);
     m.setBuildFailure('config', null);
@@ -1122,6 +1125,26 @@ describe('s2s-records-tab', () => {
     expect(m.buildConfigCalls[0][0]).toBe('Joera');
     expect(m.buildConfigCalls[0][1]).toBe('website-starter');
     expect(m.buildConfigCalls[0][2]).toBe('dev');
+  });
+
+  it('passes the existing config CID to buildAssets and warns when the rebuild produces that CID', async () => {
+    // The chain already holds this config; the builder mock echoes it as the
+    // rebuilt cid, so a content-aware assets pass had nothing to change.
+    setChainRecord('config', 'config-cid');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const el = await mountTab();
+      await el.updateConfig(undefined, { suppressQueueOpen: true });
+
+      expect(m.assetsBuildCalls).toHaveLength(1);
+      // buildAssets(owner, repoName, branch, publicationUrl, pub, existingCid)
+      expect(m.assetsBuildCalls[0][5]).toBe('config-cid');
+      expect(warn).toHaveBeenCalledWith(
+        '[config] rebuild produced the existing CID; no asset, template or mapping change reached it.',
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
