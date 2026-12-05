@@ -11,7 +11,7 @@
 // one failure a retry cannot fix.
 // ============================================================================
 
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingHttpHeaders, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -236,6 +236,43 @@ describe('rpc routing', () => {
     });
     expect(resolved.rpc.l1[0]).toBe(l1);
     expect(resolved.rpc.l2[0]).toBe(l2);
+  });
+
+  it('routes derived drpc URLs from a legacy config file', () => {
+    const l1 = `https://lb.drpc.live/eth/${DRPC_KEY}`;
+    const l2 = `https://lb.drpc.live/base/${DRPC_KEY}`;
+    writeFileSync(
+      join(dir, 'config.json'),
+      JSON.stringify({ rpcL1: l1, rpcL2: l2 }),
+      { mode: 0o600 },
+    );
+
+    const resolved = config({ S2S_DRPC_KEY: DRPC_KEY });
+    expect(resolved.rpc.l1[0]).toBe(`${stub.url}/drpc/rpc/1`);
+    expect(resolved.rpc.l2[0]).toBe(`${stub.url}/drpc/rpc/8453`);
+  });
+
+  it('routes a lone derived custom URL and dedupes it against the fallback', () => {
+    const resolved = config({
+      S2S_DRPC_KEY: DRPC_KEY,
+      S2S_RPC_L1: `https://lb.drpc.live/eth/${DRPC_KEY}`,
+    });
+    const routed = `${stub.url}/drpc/rpc/1`;
+    expect(resolved.rpc.l1[0]).toBe(routed);
+    expect(resolved.rpc.l1.filter((url) => url === routed)).toHaveLength(1);
+  });
+
+  it('routes only the derived drpc entry in a mixed custom list', () => {
+    const derived = `https://lb.drpc.live/eth/${DRPC_KEY}`;
+    const explicit = 'https://my-own-l1.example';
+    const resolved = config({
+      S2S_DRPC_KEY: DRPC_KEY,
+      S2S_RPC_L1: `${derived},${explicit}`,
+      S2S_RPC_L2: 'https://my-own-base.example',
+    });
+    expect(resolved.rpc.l1[0]).toBe(`${stub.url}/drpc/rpc/1`);
+    expect(resolved.rpc.l1[1]).toBe(explicit);
+    expect(resolved.rpc.l2[0]).toBe('https://my-own-base.example');
   });
 
   it('leaves an explicit RPC URL direct', () => {
