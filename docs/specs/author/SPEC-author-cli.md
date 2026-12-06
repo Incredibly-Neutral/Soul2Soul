@@ -188,7 +188,7 @@ silent no-op:
 | `--owner <addr>,...` | (new) Initial Safe owners; defaults to empty (single initial signer). |
 | `--key <0x…>` | (author new) Private key to store. Without it the key is read from stdin when stdin is not a TTY (`echo 0x… \| s2s author new zomi`); with neither, a fresh phrase is generated (see below). |
 | `--mnemonic <words>` | (author new) BIP39 phrase to restore from — the key is derived at `m/44'/60'/0'/0/0`. A piped line that is not a single `0x…` word is read as a phrase too. |
-| `-s`, `--supported` | (author new) After the contracts install, ask the gateway for paymaster support for the new author's key and Safe, store the session, and mark the row supported. A failure warns and leaves the author created. |
+| `-s`, `--supported` | (author new) Ask the gateway for paymaster support for the new author's predicted Safe before the contracts install: the signup stores the session and marks the row supported, and the deploy then runs routed through the gateway. A failed request warns, reports `requested: false`, and the install continues direct. |
 | `--clear` | (author bio) Delete the `bio` record instead of writing it; a `<text>` positional alongside it is a usage error. |
 | `--check` | (author rename) Report whether `<new>` is available and why not; sends nothing. Any spelling may be checked. |
 | `--registry <address>` | (author rename) Registry address to use instead of `contracts.registry`. |
@@ -392,10 +392,16 @@ signature }`. `--url <origin>` overrides the configured `gateway.url` for this r
   refresh warns `paymaster support session not refreshed … run 's2s support request'` and the
   command continues unsponsored; it never fails the command. That check is why a supported author
   does not have to re-run `request` when the token lapses. Author-store commands `author switch`,
-  `list` and `rm` stay offline; `author new` does not refresh unless `--supported` sends one signup
-  after the install; `author bio` and `author rename` prepare because they read and write on chain.
-  `author new` reloads the config after it records the predicted Safe and installs as the new
-  identity, so the install never routes with a session recorded for another Safe.
+  `list` and `rm` stay offline; `author bio` and `author rename` prepare because they read and
+  write on chain.
+- **`author new -s` asks before it installs.** The run predicts the Safe, signs up for that Safe,
+  stores the session and marks the new row supported, then runs the contracts install routed
+  through the gateway, so the first userOp it sends is the Safe's own deployment. That is why the
+  gateway accepts a Safe with no code. A refused or unreachable signup warns, reports
+  `support.requested: false`, and the install continues direct; the author is created either way.
+  A Safe that is already deployed is still owner-checked on every userOp, so `-s` grants no
+  ownership. The install reloads the config after the session is stored and installs as the new
+  identity, so the deploy carries the new author's token and never one recorded for another Safe.
 
 The leaves are ordinary registry entries, so `config set gateway.url …`, `config get
 gateway.expiresAt` and the merge precedence apply. The env names are `S2S_GATEWAY_URL`,
