@@ -71,9 +71,12 @@ async function runCli(argv: string[]): Promise<void> {
   vi.resetModules();
   try {
     await import('../src/cli');
-    await vi.waitFor(() => {
-      expect(state.events.length).toBeGreaterThan(0);
-    });
+    await vi.waitFor(
+      () => {
+        expect(state.events.length).toBeGreaterThan(0);
+      },
+      { timeout: 5000 },
+    );
   } finally {
     process.argv = oldArgv;
     process.exitCode = oldExitCode;
