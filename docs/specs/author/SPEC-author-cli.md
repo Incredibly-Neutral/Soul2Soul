@@ -395,7 +395,7 @@ signature }`. `--url <origin>` overrides the configured `gateway.url` for this r
   `list` and `rm` stay offline; `author new` does not refresh unless `--supported` sends one signup
   after the install; `author bio` and `author rename` prepare because they read and write on chain.
   `author new` reloads the config after it records the predicted Safe and installs as the new
-  identity, so the install never routes with a session minted for another Safe.
+  identity, so the install never routes with a session recorded for another Safe.
 
 The leaves are ordinary registry entries, so `config set gateway.url …`, `config get
 gateway.expiresAt` and the merge precedence apply. The env names are `S2S_GATEWAY_URL`,
