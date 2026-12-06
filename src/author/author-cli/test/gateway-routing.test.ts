@@ -7,7 +7,7 @@
 //   4. with no session the direct URL and its provider credential are intact.
 //
 // The stub is one server for every leg: each test swaps the reply for the path
-// it is about to hit. A 401 must name `s2s gateway login`, because that is the
+// it is about to hit. A 401 must name `s2s support request`, because that is the
 // one failure a retry cannot fix.
 // ============================================================================
 
@@ -283,7 +283,7 @@ describe('rpc routing', () => {
     expect(resolved.rpc.l2[0]).toBe('https://my-own-base.example');
   });
 
-  it('turns a gateway 401 into a message that names `s2s gateway login`', async () => {
+  it('turns a gateway 401 into a message that names `s2s support request`', async () => {
     const resolved = config({ S2S_DRPC_KEY: DRPC_KEY });
     configureGatewayFetch(gatewaySession(resolved));
     stub.reply(401, { error: 'expired' });
@@ -293,7 +293,7 @@ describe('rpc routing', () => {
         headers: { 'content-type': 'application/json' },
         body: '{}',
       }),
-    ).rejects.toThrow(/s2s gateway login/);
+    ).rejects.toThrow(/s2s support request/);
   });
 });
 

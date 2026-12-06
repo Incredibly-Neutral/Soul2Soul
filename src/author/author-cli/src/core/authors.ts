@@ -140,6 +140,14 @@ export interface AuthorRecord {
    * it is never set by hand.
    */
   unconfirmed?: true;
+  /**
+   * The user asked for paymaster support for this author (`s2s support request`
+   * or `s2s author new --supported`). Absent means never asked; the background
+   * refresh reads this marker and does nothing without it. Optional, so every
+   * row written before this field existed reads the same and needs no
+   * migration.
+   */
+  supported?: true;
 }
 
 /** The whole store as it lives in `authors.json`. */
@@ -261,6 +269,7 @@ function parseRecord(value: unknown): AuthorRecord | undefined {
       : {}),
     ...(proposal === undefined ? {} : { proposal }),
     ...(record.unconfirmed === true ? { unconfirmed: true as const } : {}),
+    ...(record.supported === true ? { supported: true as const } : {}),
   };
 }
 
@@ -1364,6 +1373,36 @@ export function rememberAuthorSafe(
       }`,
     );
   }
+}
+
+/**
+ * Mark `name` as having asked for paymaster support (or clear the marker).
+ *
+ * Tolerant read, atomic 0600 write, one row touched: the marker is a
+ * convenience for the background refresh, never the install itself. A missing
+ * row returns false instead of throwing, so `support logout` cannot fail
+ * because the store was edited between reading and writing.
+ */
+export function markAuthorSupported(
+  name: string,
+  supported: boolean,
+  path: string = authorsFilePath(),
+): boolean {
+  const store = readAuthors(path);
+  const record = store.authors[name];
+  if (!record) return false;
+  if (supported) {
+    if (record.supported === true) return false;
+    writeAuthors(
+      { ...store, authors: { ...store.authors, [name]: { ...record, supported: true } } },
+      path,
+    );
+    return true;
+  }
+  if (record.supported !== true) return false;
+  const { supported: _cleared, ...rest } = record;
+  writeAuthors({ ...store, authors: { ...store.authors, [name]: rest } }, path);
+  return true;
 }
 
 /**

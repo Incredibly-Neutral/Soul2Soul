@@ -22,7 +22,7 @@ import type { CliOut } from './lib/out';
 import type { CommandSpec } from './lib/command';
 import { loadConfig } from './core/config';
 import { buildContext } from './core/context';
-import { configureGatewayFetch, gatewaySession } from './core/gateway';
+import { prepareGateway } from './core/support';
 import {
   TOP_LEVEL_CONTENT_VERBS,
   authorHelpEntries,
@@ -40,7 +40,7 @@ import {
   worksRead,
 } from './commands';
 import { findConfigCommand, runConfigGroup } from './commands/config';
-import { findGatewayCommand, runGatewayGroup } from './commands/gateway';
+import { findSupportCommand, runSupportGroup } from './commands/support';
 import { setup, setupHelp } from './commands/setup';
 
 const VERSION = '0.1.3';
@@ -59,7 +59,7 @@ Groups:
   signer        Add or rotate a key on a Safe, list the queue, confirm a proposal
   publication   Create publications
   config        Manage CLI settings (bring-your-own RPC, Kubo, keys)
-  gateway       Enrol with the assisted-access gateway (login/status/logout)
+  support       Ask for paymaster support and keep the gateway session (request/status/logout)
 
 Commands:
   upload        Upload a note to IPFS and append it to the drafts log (no offer)
@@ -142,6 +142,7 @@ async function runContextCommand(
   }
 
   const parsed = parseCommandArgs(argv, command.flags);
+  await prepareGateway(out);
   const context = await buildContext(
     out,
     loadConfig(),
@@ -198,14 +199,14 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
-  // `gateway` is the session half of the same machine: login signs with the
+  // `support` is the session half of the same machine: request signs with the
   // stored author key and needs no context build.
-  if (group === 'gateway') {
-    const gatewayCommand = action ? findGatewayCommand(action) : undefined;
-    const parsed = gatewayCommand
-      ? parseCommandArgs(argv, gatewayCommand.flags)
+  if (group === 'support') {
+    const supportCommand = action ? findSupportCommand(action) : undefined;
+    const parsed = supportCommand
+      ? parseCommandArgs(argv, supportCommand.flags)
       : { flags: {}, positionals: [] };
-    await runGatewayGroup(out, wantHelp, action, gatewayCommand, {
+    await runSupportGroup(out, wantHelp, action, supportCommand, {
       flags: parsed.flags,
       positionals: parsed.positionals.slice(2),
     });
@@ -226,14 +227,9 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
-  // Every remaining group talks to providers. Install the gateway fetch guard
-  // once, before the first request: routed URLs are built during config
-  // resolution, and this is what attaches the session bearer to them. Help and
-  // the context-free groups above skip it, so no config warning leaks into a
-  // help page.
-  if (!wantHelp && action !== undefined) {
-    configureGatewayFetch(gatewaySession(loadConfig()));
-  }
+  // Every remaining group talks to providers. `runContextCommand` and the
+  // `signer` dispatch below install the gateway fetch guard just before the
+  // first request, so store commands stay offline and help pages stay quiet.
 
   // `signer` is a group of store commands: adding or rotating a key on an
   // existing Safe, reading its queue and signing a hash need no context, no
@@ -263,6 +259,7 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     const parsed = parseCommandArgs(argv, signerCommand.flags);
+    await prepareGateway(out);
     await signerCommand.run(out, {
       flags: parsed.flags,
       positionals: parsed.positionals.slice(2),
@@ -330,7 +327,7 @@ async function main(argv: string[]): Promise<number> {
 
   if (group !== 'author' && group !== 'publication' && group !== 'drafts') {
     throw new UsageError(
-      `unknown command group '${group}' — expected 'author', 'drafts', 'works', 'signer', 'publication', 'config', 'gateway', or 'setup'`,
+      `unknown command group '${group}' — expected 'author', 'drafts', 'works', 'signer', 'publication', 'config', 'support', or 'setup'`,
     );
   }
 

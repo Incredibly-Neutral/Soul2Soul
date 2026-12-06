@@ -1,7 +1,7 @@
 // ============================================================================
 // Gateway routing — one session, every upstream URL.
 //
-// `s2s gateway login` stores `gateway.url` and `gateway.token`. When both are
+// `s2s support request` stores `gateway.url` and `gateway.token`. When both are
 // present and the token has not expired, provider calls move to the gateway:
 //
 //   pimlico   https://api.pimlico.io/v2/<chain>/rpc?apikey=…  → <gw>/pimlico/rpc/<chain>
@@ -89,6 +89,29 @@ export function gatewaySession(
   now: number = Date.now(),
 ): GatewaySession | undefined {
   return gatewaySessionFrom(config.gateway, now);
+}
+
+/**
+ * The live session, but only for the Safe it was issued for.
+ *
+ * A session is bound to one Safe. When the caller knows which Safe this run
+ * signs for (`expectedSafe`, from the active stored author) and the stored
+ * session names another one, the session is not usable: routing it would send
+ * every sponsored userOp to the gateway as the wrong sender. When either side
+ * is unknown the gate behaves as `gatewaySession` did, because there is
+ * nothing to compare.
+ */
+export function gatewaySessionFor(
+  config: { gateway: GatewaySessionFields & { safe?: string | undefined } },
+  expectedSafe?: string | undefined,
+  now: number = Date.now(),
+): GatewaySession | undefined {
+  const session = gatewaySession(config, now);
+  if (session === undefined) return undefined;
+  const storedSafe = config.gateway.safe?.trim();
+  const expected = expectedSafe?.trim();
+  if (!storedSafe || !expected) return session;
+  return storedSafe.toLowerCase() === expected.toLowerCase() ? session : undefined;
 }
 
 function base(session: GatewaySession): string {
@@ -185,7 +208,7 @@ export function routeFilecoinRpc(
 
 export function gatewayUnauthorized(): CliError {
   return new CliError(
-    'the gateway rejected this session (HTTP 401) — it has expired or been revoked. Run `s2s gateway login` to sign in again.',
+    'the gateway rejected this session (HTTP 401) — it has expired or been revoked. Run `s2s support request` to sign in again.',
     1,
     'gateway_unauthorized',
   );

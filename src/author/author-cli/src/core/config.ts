@@ -117,8 +117,9 @@ export interface CliConfig {
   github: { token: string | undefined };
   /**
    * The assisted-access gateway session. `url` is an origin; the token and
-   * expiry are written by `gateway login`; `safe` + `chainId` name the Safe the
-   * session was issued for.
+   * expiry are written by `s2s support request` (or refreshed in the background
+   * for a supported author); `safe` + `chainId` name the Safe the session was
+   * issued for.
    */
   gateway: {
     url: string | undefined;

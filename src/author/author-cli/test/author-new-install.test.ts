@@ -175,7 +175,46 @@ vi.mock('../src/adapters/rpc', async (importOriginal) => {
   return { ...actual, buildRpcEndpoints: () => ({ L1: [], L2: [RPC] }) };
 });
 
+/** The paymaster-support request is mocked: no socket, and the call is recorded. */
+interface SupportSignupLike {
+  url: string;
+  safe: string;
+  chainId: number;
+  token: string;
+  expiresAt: string;
+}
+
+interface SupportCall {
+  privateKey: string;
+  safe: string;
+  origin: string;
+}
+
+const supportState = vi.hoisted(() => ({
+  calls: [] as SupportCall[],
+  stored: [] as SupportSignupLike[],
+  answer: undefined as (() => Promise<SupportSignupLike>) | undefined,
+}));
+
+vi.mock('../src/core/support', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/core/support')>();
+  return {
+    ...actual,
+    requestSupport: (input: SupportCall): Promise<SupportSignupLike> => {
+      supportState.calls.push(input);
+      const answer = supportState.answer;
+      if (!answer) return Promise.reject(new Error('test did not set a support answer'));
+      return answer();
+    },
+    storeSupportSession: (session: SupportSignupLike): string => {
+      supportState.stored.push(session);
+      return '/tmp/custom.json';
+    },
+  };
+});
+
 import { authorNew } from '../src/commands/author-new';
+import { parseCommandArgs } from '../src/lib/args';
 
 /** A `CliOut` that keeps every channel, so a test can assert on each. */
 interface Sink {
@@ -237,6 +276,9 @@ beforeEach(() => {
   registryState.calls.length = 0;
   registryState.answer = undefined;
   installState.safePrediction = { address: SAFE, salt: 's2s_0x', deployed: false };
+  supportState.calls.length = 0;
+  supportState.stored.length = 0;
+  supportState.answer = undefined;
 });
 
 afterEach(() => {
@@ -476,5 +518,62 @@ describe('author new files the name as the handle', () => {
     const contracts = sink.data.contracts as Record<string, unknown>;
     expect(contracts.handle).toBeNull();
     expect(contracts.handleNote).toContain("the name 'alice' was not registered");
+  });
+});
+
+describe('author new asks for paymaster support', () => {
+  it('requests support after the install for -s and marks the row', async () => {
+    installState.answer = () => installResult('installed');
+    supportState.answer = () =>
+      Promise.resolve({
+        url: 'https://gateway.example',
+        safe: SAFE,
+        chainId: 8453,
+        token: 'support-token',
+        expiresAt: '2099-01-02T03:04:05.000Z',
+      });
+    const sink = recorder();
+    const parsed = parseCommandArgs(['zomi', '-s', '--key', KEY], authorNew.flags);
+    await authorNew.run(sink.out, {
+      flags: parsed.flags,
+      positionals: parsed.positionals,
+    });
+
+    expect(supportState.calls).toHaveLength(1);
+    expect(supportState.calls[0]).toMatchObject({
+      privateKey: KEY,
+      safe: SAFE,
+      origin: 'https://pimlico.transport-union.dev',
+    });
+    expect(supportState.stored).toHaveLength(1);
+    const support = sink.data.support as Record<string, unknown>;
+    expect(support).toMatchObject({
+      requested: true,
+      safe: SAFE,
+      expiresAt: '2099-01-02T03:04:05.000Z',
+    });
+    expect(sink.human).toContain(`support     : requested for ${SAFE}`);
+    expect(store().authors.zomi?.supported).toBe(true);
+  });
+
+  it('leaves the author created with a warning when the request fails', async () => {
+    installState.answer = () => installResult('installed');
+    supportState.answer = () => Promise.reject(new Error('gateway is down'));
+    const sink = recorder();
+    const parsed = parseCommandArgs(['zomi', '--key', KEY, '--supported'], authorNew.flags);
+    await authorNew.run(sink.out, {
+      flags: parsed.flags,
+      positionals: parsed.positionals,
+    });
+
+    expect(store().authors.zomi?.privateKey).toBe(KEY);
+    expect(store().authors.zomi?.supported).toBeUndefined();
+    expect(sink.warnings.join('\n')).toContain('paymaster support session not requested');
+    expect(sink.warnings.join('\n')).toContain("run 's2s support request'");
+    const support = sink.data.support as Record<string, unknown>;
+    expect(support.requested).toBe(false);
+    expect(String(support.note)).toContain('gateway is down');
+    expect(sink.human).toContain('support     : not requested');
+    expect(sink.data.action).toBe('author.new');
   });
 });
