@@ -251,11 +251,14 @@ The nested shape, one section per service:
   across one. A singleton merges field by field (a custom `paymaster.key` keeps the default
   `paymaster.url`); a list is **replaced**, never concatenated. Entries are copied, never aliased,
   so one `loadConfig` call's env can never leak into the next.
-- **Two ERC-4337 endpoints, two leaves.** `bundler.url` is the bundler and `paymaster.url` the
-  paymaster; a Pimlico key derives **both** (`https://api.pimlico.io/v2/<chainId>/rpc?apikey=<key>`,
-  the same URL for the two roles, which is how Pimlico exposes them). Each URL is its own escape
-  hatch, resolved independently: `bundlerUrl = bundler.url ?? pimlico`,
-  `paymasterUrl = paymaster.url ?? pimlico`. An explicit bundler with no key therefore means
+- **Two ERC-4337 endpoints, two leaves, and a session that can stand in for both.**
+  `bundler.url` is the bundler and `paymaster.url` the paymaster; a Pimlico key derives **both**
+  (`https://api.pimlico.io/v2/<chainId>/rpc?apikey=<key>`, the same URL for the two roles, which is
+  how Pimlico exposes them). Each URL is its own escape hatch, resolved independently:
+  `bundlerUrl = bundler.url ?? pimlico`, `paymasterUrl = paymaster.url ?? pimlico`. With no key, a
+  live gateway session supplies `pimlico` as `<gateway>/pimlico/rpc/<chainId>` for both roles,
+  because the gateway injects the upstream secret; an expired session, or one bound to another
+  Safe, supplies neither. An explicit bundler with no key and no session therefore means
   **no sponsorship** (`paymasterUrl` undefined, the userOp runs unsponsored) — never "call the
   bundler as if it were a paymaster" — and an explicit paymaster URL never moves the bundler. The
   legacy flat keys map to their own leaves (`bundlerUrl` → `bundler.url`, `paymasterUrl` →
@@ -578,12 +581,14 @@ installs the author contracts on it
 ([below](#installing-the-author-contracts)); `author new` does the same inline, after the key is
 filed. Both steps need an L2 RPC; `init` also
 needs an ERC-4337 endpoint: `S2S_PIMLICO_KEY` (what the plugin stores as
-`pimlico_key`) is enough — the per-chain Pimlico URL is derived and doubles as
-bundler and paymaster. `S2S_BUNDLER_URL` / `S2S_PAYMASTER_URL` (or
-`config set bundler.url` / `paymaster.url`) remain as escape hatches for a
-different bundler and a different paymaster, independently: an explicit bundler
-with no key means the userOp runs **unsponsored**, not that the bundler is also
-the paymaster.
+`pimlico_key`) is one — the per-chain Pimlico URL is derived and doubles as
+bundler and paymaster. A live support session is the other: with no local key,
+both URLs come from it as `<gateway>/pimlico/rpc/<chainId>`, which is how a fresh
+`author new -s` deploys with nothing stored locally. `S2S_BUNDLER_URL` /
+`S2S_PAYMASTER_URL` (or `config set bundler.url` / `paymaster.url`) remain as
+escape hatches for a different bundler and a different paymaster, independently:
+an explicit bundler with no key and no session means the userOp runs
+**unsponsored**, not that the bundler is also the paymaster.
 
 The env files exist because **the CLI ships to people who do not have this
 repo**: `~/.config/s2s/.env` is the primary configuration surface for an
