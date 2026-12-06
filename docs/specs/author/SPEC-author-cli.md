@@ -77,12 +77,12 @@ Safe's draft log — `s2s drafts list` reads it, `s2s drafts append` records a v
 [SPEC-author-drafts](SPEC-author-drafts.md). The `works` group is the seventh: the curated list of
 published works on that same Safe — `s2s works list` reads it (bare `s2s works` is the same read),
 `works append` records a rendered note, and `works remove` drops a work
-([below](#the-authored-works-list-s2s-works)). The `gateway` group is the eighth: the
-assisted-access session — `login` signs up with the gateway, `status` reports it, and `logout`
-forgets it ([below](#s2s-gateway-the-assisted-access-session)).
+([below](#the-authored-works-list-s2s-works)). The `support` group is the eighth: the
+assisted-access session — `request` signs up with the gateway, `status` reports it, and `logout`
+forgets it ([below](#s2s-support-the-assisted-access-session)).
 
 ```
-s2s author new       <name> [--key <0x…> | --mnemonic <words>] [--json]                         # add an author identity whose name is its handle (activates it; installs the author contracts)
+s2s author new       <name> [--key <0x…> | --mnemonic <words>] [-s|--supported] [--json]                         # add an author identity whose name is its handle (activates it; installs the author contracts)
 s2s author switch    <pet-name> [--json]                                                          # make a stored author the active one
 s2s author list      [--json]                                                                     # stored authors, active one marked, pending swaps flagged
 s2s author rm        <pet-name> [--force] [--json]                                                  # forget a stored author
@@ -118,9 +118,9 @@ s2s config get       <key> [--json]                                             
 s2s config unset     <key> [--local] [--json]                                                     # remove a key from the file
 s2s config list      [--json]                                                                     # all effective values (secrets masked)
 s2s config path      [--local] [--json]                                                           # print every config file location
-s2s gateway login    [--url <origin>] [--json]                                                    # sign an EIP-712 signup and store the session token
-s2s gateway status   [--json]                                                                     # gateway url, Safe, chain and expiry (never the token)
-s2s gateway logout   [--json]                                                                     # remove the stored gateway token and expiry
+s2s support request  [--url <origin>] [--json]                                                    # sign an EIP-712 signup, store the session token, mark the author supported
+s2s support status   [--json]                                                                     # gateway url, Safe, chain, expiry and support marker (never the token)
+s2s support logout   [--json]                                                                     # remove the stored token, expiry and support marker
 s2s drafts list      [--json]                                                                     # the active author Safe's drafts, read from the module it adopted
 s2s drafts append    <genesis> <cid> [--json]                                                     # record a version on that log (a Safe transaction)
 s2s drafts label     <genesis> <label> [--json]                                                   # name a draft after the fact (a Safe transaction)
@@ -183,11 +183,12 @@ silent no-op:
 | `--author <addr>,...` | Initial author whitelist; defaults to the **author Safe** (`s2s author info`) — never the EOA. Repeatable (or comma-separated). | publication new |
 | `--owner <addr>,...` | Publication Safe owner; repeatable (or comma-separated). | publication new |
 | `--local` | Target the project config file (`.s2sconfig.json`) instead of the custom one (`~/.config/s2s/custom.json`). | config set, unset, path |
-| `--url <origin>` | Gateway origin to use for this signup instead of `gateway.url`. An http(s) origin; any path is dropped. | gateway login |
+| `--url <origin>` | Gateway origin to use for this signup instead of `gateway.url`. An http(s) origin; any path is dropped. | support request |
 | `--accept-defaults` | `setup`: ask nothing, write nothing, keep every provided default (the no-TTY path). | setup |
 | `--owner <addr>,...` | (new) Initial Safe owners; defaults to empty (single initial signer). |
 | `--key <0x…>` | (author new) Private key to store. Without it the key is read from stdin when stdin is not a TTY (`echo 0x… \| s2s author new zomi`); with neither, a fresh phrase is generated (see below). |
 | `--mnemonic <words>` | (author new) BIP39 phrase to restore from — the key is derived at `m/44'/60'/0'/0/0`. A piped line that is not a single `0x…` word is read as a phrase too. |
+| `-s`, `--supported` | (author new) After the contracts install, ask the gateway for paymaster support for the new author's key and Safe, store the session, and mark the row supported. A failure warns and leaves the author created. |
 | `--clear` | (author bio) Delete the `bio` record instead of writing it; a `<text>` positional alongside it is a usage error. |
 | `--check` | (author rename) Report whether `<new>` is available and why not; sends nothing. Any spelling may be checked. |
 | `--registry <address>` | (author rename) Registry address to use instead of `contracts.registry`. |
@@ -347,16 +348,17 @@ effect *and where it comes from* (`custom: pi…abcd`, `legacy: …`, `defaults:
   script can see exactly what landed and what was left), with the human summary on stdout and
   progress on stderr.
 
-### `s2s gateway` (the assisted-access session)
+### `s2s support` (the assisted-access session)
 
 The gateway is the pimlico-proxy host the assisted-access path uses. This group is the session
 half: it obtains a token for the active author Safe and keeps it in the config. It is dispatched
 before `buildContext`, like `config` and `setup`, so it needs no Lit keys, publication, bundler or
 RPC read. With a live session the rest of the CLI routes provider calls through it (below).
 
-- **`login` signs up with the active author-store key.** It reads the active author's key and
+- **`request` signs up with the active author-store key.** It reads the active author's key and
   recorded Safe from `authors.json`; a missing author or Safe is a usage error naming `s2s author
-new` / `s2s author address`. The chain is Base, `8453`.
+  new` / `s2s author address`. The chain is Base, `8453`. A successful signup marks that author row
+  `supported: true`.
 - **The signature is EIP-712 `Signup` in domain `{ name: 's2s-assisted-access', version: '1',
 chainId }`** — no `verifyingContract`, because the gateway authenticates a Safe owner, not a call
   to one contract. The message is `{ safe: address, issuedAt: uint256, nonce: bytes32 }`;
@@ -364,31 +366,49 @@ chainId }`** — no `verifyingContract`, because the gateway authenticates a Saf
 - **The request is `POST <url>/auth/signup`** with JSON `{ safe, chainId, signer, issuedAt, nonce,
 signature }`. `--url <origin>` overrides the configured `gateway.url` for this run; both accept
   only an http(s) origin. The default is `https://pimlico.transport-union.dev`, supplied by the
-  builtin layer so login works with no configuration.
+  builtin layer so request works with no configuration.
 - **A 200 stores the session in the custom config file**, mode `0600`: `gateway.url`,
   `gateway.token`, `gateway.expiresAt`, `gateway.safe`, `gateway.chainId`. It prints the Safe and
-  expiry and never the token. Result: `{ action: 'gateway.login', url, safe, chainId, expiresAt }`.
-- **A non-200 prints the gateway's `error` and exits non-zero.** Nothing is stored. A 403 adds the
-  hint that the signer is not an owner of the Safe and names `s2s author list` / `s2s signer add`.
-  An unreachable gateway is its own error (`gateway_unreachable`). A 200 without `token` or
-  `expiresAt` is treated as a signup failure, not a stored session.
-- **`status` makes no network call.** It reports the stored url, Safe, chain, expiry and whether
-  the expiry has passed: `{ action: 'gateway.status', url, safe, chainId, expiresAt, expired }`.
-  Each may be `null`; `expired` is `null` when no expiry is stored. The token is never included.
-- **`logout` removes `gateway.token` and `gateway.expiresAt`** from the custom file and keeps the
-  url, Safe and chain. Result: `{ action: 'gateway.logout', file }`.
+  expiry and never the token. Result:
+  `{ action: 'support.request', url, safe, chainId, expiresAt, supported: true }`.
+- **A non-200 prints the gateway's `error` and exits non-zero.** Nothing is stored and the author
+  row is not marked. A 403 adds the hint that the signer is not an owner of the Safe and names
+  `s2s author list` / `s2s signer add`. An unreachable gateway is its own error
+  (`gateway_unreachable`). A 200 without `token` or `expiresAt` is treated as a signup failure, not
+  a stored session.
+- **`status` makes no network call.** It reports the stored url, Safe, chain, expiry, whether the
+  expiry has passed, and whether the active author is marked supported:
+  `{ action: 'support.status', url, safe, chainId, expiresAt, expired, supported }`.
+  `url`/`safe`/`chainId`/`expiresAt` may be `null`; `expired` is `null` when no expiry is stored,
+  and `supported` is `false` when the row is not marked. The token is never included.
+- **`logout` removes `gateway.token` and `gateway.expiresAt`** from the custom file, clears the
+  active author's `supported` marker, and keeps the url, Safe and chain. Result:
+  `{ action: 'support.logout', file }`.
+- **A provider command refreshes the session in the background.** When the active stored author is
+  marked supported, holds a Safe and a usable key, and the config source is the store, any command
+  that builds a context (and the `signer` group before it runs) first checks the stored session. A
+  missing, expired or wrong-Safe session is replaced by a fresh signup (same EIP-712 request, 8 s
+  timeout) before the command proceeds. An existing valid session makes no request. A failed
+  refresh warns `paymaster support session not refreshed … run 's2s support request'` and the
+  command continues unsponsored; it never fails the command. That check is why a supported author
+  does not have to re-run `request` when the token lapses. Author-store commands `author switch`,
+  `list` and `rm` stay offline; `author new` does not refresh unless `--supported` sends one signup
+  after the install; `author bio` and `author rename` prepare because they read and write on chain.
 
 The leaves are ordinary registry entries, so `config set gateway.url …`, `config get
 gateway.expiresAt` and the merge precedence apply. The env names are `S2S_GATEWAY_URL`,
 `S2S_GATEWAY_TOKEN`, `S2S_GATEWAY_EXPIRES_AT`, `S2S_GATEWAY_SAFE` and `S2S_GATEWAY_CHAIN_ID`.
 `gateway.token` is a secret and is masked wherever config values are rendered. `gateway.safe` is
 **hidden**: `config get` returns no value and `config list` omits it, because the Safe is session
-state, not a preference; `gateway status` is the command that reports it.
+state, not a preference; `support status` is the command that reports it.
 
 **Routing.** When `gateway.url` and a non-expired `gateway.token` are both present, provider calls
 move under that origin, and every routed request carries `Authorization: Bearer <gateway.token>`
 and none of the provider credential — the gateway injects the upstream secret. The provider key
-stays in config; routing ignores it rather than deleting it.
+stays in config; routing ignores it rather than deleting it. A session whose `gateway.safe` names a
+different Safe than the active stored author is not used, even when the refresh could not run — a
+token minted for one identity must not sign another's traffic. When either Safe is unknown the
+session is used, which is what every pre-marker install did.
 
 | from | to |
 |---|---|
@@ -413,7 +433,7 @@ public Kubo gateway (`<ipfs.kubo.url>/api/v0`), not the assisted-access gateway:
 that URL server-side without the session bearer. When no Kubo URL is configured, `sourceIpfs` is
 omitted.
 
-A 401 from the gateway is `gateway_unauthorized`, naming `s2s gateway login`: the session expired
+A 401 from the gateway is `gateway_unauthorized`, naming `s2s support request`: the session expired
 or was revoked, and retrying cannot fix it. No error or log line prints the token.
 
 ### The author store (several identities)
@@ -424,7 +444,8 @@ value falls back to `~/.config`) is written mode `0600`, atomically (tmp + renam
 
 ```json
 { "active": "zomi",
-  "authors": { "zomi": { "privateKey": "0x…", "safe": "0x…", "contracts": { … } },
+  "authors": { "zomi": { "privateKey": "0x…", "safe": "0x…", "supported": true,
+                        "contracts": { … } },
                "work": { "privateKey": "0x…", "safe": null } } }
 ```
 
@@ -480,6 +501,10 @@ value falls back to `~/.config`) is written mode `0600`, atomically (tmp + renam
   irreplaceable part, the Safe is re-derivable. `author info` and `author init` write the Safe back when the
   signing key came from the store and the stored value is missing or different, so `author list`
   and `author switch` can report the identity offline (no RPC, no bundler).
+- **`supported`** — optional, per author: `true` once the user asked for paymaster support
+  (`s2s support request`, or `s2s author new --supported`). Absent means never asked, and the
+  background refresh does nothing without it. `s2s support logout` clears it, so the refresh
+  cannot immediately re-mint a token the user asked to drop.
 - **`contracts`** — optional, per author: the addresses the install produced (drafts proxy,
   owner-history proxy, guard). Absent on an author filed before the contracts existed;
   `s2s author init` fills it. It records what was installed, it does not prove adoption — adoption

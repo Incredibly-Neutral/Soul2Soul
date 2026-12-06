@@ -53,5 +53,12 @@ export interface StoreCommandSpec {
   /** A second `--help` line, for the reason behind the command's shape. */
   detail?: string;
   flags: FlagSpecs;
+  /**
+   * Set when the command reads or writes on chain through the routed provider
+   * RPC. `cli.ts` refreshes the gateway session before dispatch; `author new`
+   * leaves it unset because it requests support itself after the install, and
+   * `switch` / `list` / `rm` stay offline.
+   */
+  needsGateway?: true;
   run(out: CliOut, args: ParsedArgs): Promise<void> | void;
 }

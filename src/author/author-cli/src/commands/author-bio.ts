@@ -246,6 +246,7 @@ export const authorBio: StoreCommandSpec = {
   name: 'bio',
   summary: "Read, set or clear the author's bio record on the author Safe.",
   params: '[<text>]',
+  needsGateway: true,
   flags: {
     clear: { type: 'boolean', summary: 'delete the bio record' },
   },

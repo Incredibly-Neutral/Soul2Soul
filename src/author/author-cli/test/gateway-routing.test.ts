@@ -7,7 +7,7 @@
 //   4. with no session the direct URL and its provider credential are intact.
 //
 // The stub is one server for every leg: each test swaps the reply for the path
-// it is about to hit. A 401 must name `s2s gateway login`, because that is the
+// it is about to hit. A 401 must name `s2s support request`, because that is the
 // one failure a retry cannot fix.
 // ============================================================================
 
@@ -24,12 +24,15 @@ import { bundlerEndpoints, loadConfig, type CliConfig } from '../src/core/config
 import {
   configureGatewayFetch,
   gatewaySession,
+  gatewaySessionForConfig,
   gatewaySessionFrom,
   resetGatewayFetchForTests,
   routeFilecoinRpc,
 } from '../src/core/gateway';
 
 const SAFE = '0x934E20411C9E8E92946BD8786D7c3E5bC4DB1387' as Address;
+const OTHER_SAFE = '0x1111111111111111111111111111111111111111' as Address;
+const AUTHOR_KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
 const TOKEN = 'gateway-session-token';
 const EXPIRES_AT = '2030-01-02T03:04:05.000Z';
 const DRPC_KEY = 'drpc-provider-key';
@@ -184,6 +187,30 @@ describe('rpc routing', () => {
     expect(resolved.rpc.l2[0]).toBe(`https://lb.drpc.live/base/${DRPC_KEY}`);
   });
 
+  it('keeps provider URLs direct when the session belongs to another Safe', () => {
+    writeFileSync(
+      join(dir, 'authors.json'),
+      JSON.stringify({
+        active: 'zomi',
+        authors: { zomi: { privateKey: AUTHOR_KEY, safe: SAFE } },
+      }),
+      { mode: 0o600 },
+    );
+    const resolved = config({
+      S2S_PRIVATE_KEY: '',
+      S2S_DRPC_KEY: DRPC_KEY,
+      S2S_PIMLICO_KEY: PIMLICO_KEY,
+      S2S_GATEWAY_SAFE: OTHER_SAFE,
+    });
+
+    expect(resolved.author).toMatchObject({ source: 'store', safe: SAFE });
+    expect(gatewaySessionForConfig(resolved)).toBeUndefined();
+    expect(resolved.rpc.l2[0]).toBe(`https://lb.drpc.live/base/${DRPC_KEY}`);
+    expect(bundlerEndpoints(resolved, 8453)?.bundlerUrl).toBe(
+      `https://api.pimlico.io/v2/8453/rpc?apikey=${PIMLICO_KEY}`,
+    );
+  });
+
   it('routes derived drpc URLs in the custom lists with only the session bearer', async () => {
     const resolved = config({
       S2S_DRPC_KEY: DRPC_KEY,
@@ -283,7 +310,7 @@ describe('rpc routing', () => {
     expect(resolved.rpc.l2[0]).toBe('https://my-own-base.example');
   });
 
-  it('turns a gateway 401 into a message that names `s2s gateway login`', async () => {
+  it('turns a gateway 401 into a message that names `s2s support request`', async () => {
     const resolved = config({ S2S_DRPC_KEY: DRPC_KEY });
     configureGatewayFetch(gatewaySession(resolved));
     stub.reply(401, { error: 'expired' });
@@ -293,7 +320,7 @@ describe('rpc routing', () => {
         headers: { 'content-type': 'application/json' },
         body: '{}',
       }),
-    ).rejects.toThrow(/s2s gateway login/);
+    ).rejects.toThrow(/s2s support request/);
   });
 });
 
@@ -375,6 +402,21 @@ describe('ipfs routing', () => {
 
   it('keeps the configured provider with no session', () => {
     const direct = createIpfs(noSession(ipfsEnv));
+    expect(direct.gateway).toBe('kubo.example');
+  });
+
+  it('keeps the configured provider when the session belongs to another Safe', () => {
+    writeFileSync(
+      join(dir, 'authors.json'),
+      JSON.stringify({
+        active: 'zomi',
+        authors: { zomi: { privateKey: AUTHOR_KEY, safe: SAFE } },
+      }),
+      { mode: 0o600 },
+    );
+    const direct = createIpfs(
+      config({ ...ipfsEnv, S2S_PRIVATE_KEY: '', S2S_GATEWAY_SAFE: OTHER_SAFE }),
+    );
     expect(direct.gateway).toBe('kubo.example');
   });
 });

@@ -41,12 +41,12 @@
 
 import { readFileSync } from 'node:fs';
 
-import type { Address } from 'viem';
+import type { Address, Hex } from 'viem';
 import { bytesToHex } from 'viem';
 import { english, generateMnemonic, mnemonicToAccount } from 'viem/accounts';
 
 import type { ParsedArgs } from '../lib/args';
-import { flagString } from '../lib/args';
+import { flagBool, flagString } from '../lib/args';
 import type { StoreCommandSpec } from '../lib/command';
 import { UsageError, describeError } from '../lib/errors';
 import type { CliOut } from '../lib/out';
@@ -54,6 +54,7 @@ import {
   addAuthor,
   authorEoa,
   authorsFilePath,
+  markAuthorSupported,
   readAuthors,
   rememberAuthorContracts,
   writeAuthors,
@@ -68,6 +69,7 @@ import {
 import { registerOnInstall, handleRuleViolation } from '../core/author-registry';
 import { buildRpcEndpoints } from '../adapters/rpc';
 import { hexKey, loadConfig, type CliConfig } from '../core/config';
+import { requestSupport, storeSupportSession } from '../core/support';
 
 /** The key piped on stdin, when stdin is not a terminal (`echo 0x… | s2s …`). */
 function stdinKey(): string | undefined {
@@ -203,6 +205,17 @@ export interface ContractsReport {
   safeTx?: { to: string; data: string };
   /** Every Safe call the owners must propose, in order; `safeTx` is the last. */
   safeTxs?: { to: string; data: string }[];
+}
+
+/**
+ * What the run says about paymaster support. Always present, so a script can
+ * tell "not asked for" from "asked for and failed".
+ */
+export interface SupportReport {
+  requested: boolean;
+  safe?: string;
+  expiresAt?: string;
+  note?: string;
 }
 
 /** The contracts block for a run that never reached the chain. */
@@ -349,6 +362,61 @@ async function installContracts(
   return { ...report, ...handleReport };
 }
 
+/**
+ * Ask for paymaster support for the key this run just filed. Runs strictly
+ * after the contracts install (the gateway's owner policy reads the deployed
+ * Safe on chain) and never fails `author new`: the key and the Safe are the
+ * things that cannot be recovered by a retry, a session can (`s2s support
+ * request`).
+ */
+async function requestSupportForAuthor(
+  out: CliOut,
+  config: CliConfig,
+  name: string,
+  privateKey: string,
+  safe: Address | null,
+  requested: boolean,
+): Promise<SupportReport> {
+  if (!requested) return { requested: false };
+  if (!safe) {
+    const note = 'the author Safe is unknown';
+    out.warn(
+      `paymaster support session not requested — ${note}; run \`s2s support request\` once an L2 RPC is set`,
+    );
+    return { requested: false, note };
+  }
+  const configured = config.gateway.url?.trim() ?? '';
+  if (configured.length === 0) {
+    const note = 'no gateway URL configured';
+    out.warn(
+      `paymaster support session not requested — ${note}; run \`s2s config set gateway.url <origin>\``,
+    );
+    return { requested: false, note };
+  }
+  try {
+    const session = await requestSupport({
+      privateKey: privateKey as Hex,
+      safe,
+      origin: configured,
+    });
+    storeSupportSession(session);
+    markAuthorSupported(name, true);
+    return { requested: true, safe: session.safe, expiresAt: session.expiresAt };
+  } catch (err) {
+    const note = describeError(err);
+    out.warn(`paymaster support session not requested: ${note} — run 's2s support request'`);
+    return { requested: false, safe, note };
+  }
+}
+
+/** The human line for the `support` block, whether or not it was asked for. */
+function supportLine(report: SupportReport): string {
+  if (report.requested) {
+    return `support     : requested for ${report.safe ?? '(unknown Safe)'}, expires ${report.expiresAt ?? '(unknown)'}`;
+  }
+  return `support     : not requested${report.note ? ` — ${report.note}` : ''}`;
+}
+
 /** Every call a multisig's owners must propose, in order. */
 function proposedCalls(report: ContractsReport): { to: string; data: string }[] {
   if (report.safeTxs && report.safeTxs.length > 0) return report.safeTxs;
@@ -408,6 +476,11 @@ export const authorNew: StoreCommandSpec = {
       summary: 'BIP39 phrase to restore from (or pipe it on stdin)',
       value: '<words…>',
     },
+    supported: {
+      type: 'boolean',
+      alias: 's',
+      summary: 'ask the gateway for paymaster support once the Safe is installed',
+    },
   },
   async run(out: CliOut, args: ParsedArgs) {
     const name = args.positionals[0];
@@ -448,12 +521,17 @@ export const authorNew: StoreCommandSpec = {
 
     // Only now, with the key on disk and the Safe recorded, does anything touch
     // the chain — and nothing below may turn this into a failed command.
-    const contracts = await installContracts(
+    const contracts = await installContracts(out, config, name, privateKey, safe);
+
+    // Support is additive too: it asks the gateway for a session only after the
+    // Safe is deployed, and a failure is a warning beside the created author.
+    const support = await requestSupportForAuthor(
       out,
       config,
       name,
       privateKey,
       safe,
+      flagBool(args.flags, 'supported'),
     );
 
     out.result(
@@ -465,6 +543,7 @@ export const authorNew: StoreCommandSpec = {
         active: true,
         file,
         contracts,
+        support,
         // The phrase is echoed when it is the thing to write down; a key the
         // user supplied is already theirs and never comes back at them.
         ...(source.mnemonic ? { mnemonic: source.mnemonic } : {}),
@@ -475,6 +554,7 @@ export const authorNew: StoreCommandSpec = {
         `eoa         : ${eoa}`,
         `safe        : ${safe ?? '(not predicted — no L2 RPC)'}`,
         ...contractsLines(contracts),
+        supportLine(support),
         `store       : ${file}`,
         ...(source.mnemonic
           ? [

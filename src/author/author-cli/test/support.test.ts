@@ -1,5 +1,5 @@
 // ============================================================================
-// `s2s gateway` — signup over a real socket, the stored session, and the one
+// `s2s support` — signup over a real socket, the stored session, and the one
 // thing the token must never do: appear on stdout.
 //
 // The stub speaks the proxy's contract (POST <origin>/auth/signup, JSON in,
@@ -17,9 +17,9 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { findConfigCommand } from '../src/commands/config';
-import { findGatewayCommand } from '../src/commands/gateway';
-import { authorsFilePath, writeAuthors } from '../src/core/authors';
-import { configFilePaths, readConfigFile } from '../src/core/configfile';
+import { findSupportCommand } from '../src/commands/support';
+import { activeAuthorRecord, readAuthors, writeAuthors } from '../src/core/authors';
+import { configFilePaths, readConfigFile, readFileConfig } from '../src/core/configfile';
 import { parseCommandArgs, parseArgs, type ParsedArgs } from '../src/lib/args';
 import { CliError } from '../src/lib/errors';
 import type { CliOut } from '../src/lib/out';
@@ -118,16 +118,16 @@ async function stubGateway(status: number, body: Record<string, unknown>): Promi
   };
 }
 
-async function runGateway(action: 'login' | 'status' | 'logout', argv: string[]) {
-  const command = findGatewayCommand(action);
-  if (!command) throw new Error(`no gateway action '${action}'`);
+async function runSupport(action: 'request' | 'status' | 'logout', argv: string[]) {
+  const command = findSupportCommand(action);
+  if (!command) throw new Error(`no support action '${action}'`);
   const sink = capture();
   const args: ParsedArgs = parseCommandArgs(argv, command.flags);
   await command.run(sink.out, { flags: args.flags, positionals: args.positionals });
   return sink;
 }
 
-describe('gateway login', () => {
+describe('support request', () => {
   it('posts the Safe signup and the signature recovers to the stored key', async () => {
     const stub = await stubGateway(200, {
       token: TOKEN,
@@ -136,9 +136,9 @@ describe('gateway login', () => {
       signer: EOA,
     });
     try {
-      const sink = await runGateway('login', ['--url', stub.url]);
+      const sink = await runSupport('request', ['--url', stub.url]);
       expect(sink.results[0]).toMatchObject({
-        action: 'gateway.login',
+        action: 'support.request',
         url: stub.url,
         safe: SAFE,
         chainId: CHAIN_ID,
@@ -189,7 +189,7 @@ describe('gateway login', () => {
       signer: EOA,
     });
     try {
-      const sink = await runGateway('login', ['--url', stub.url]);
+      const sink = await runSupport('request', ['--url', stub.url]);
       const config = readConfigFile(configFilePaths().user);
       expect(config.gateway).toMatchObject({
         url: stub.url,
@@ -200,6 +200,7 @@ describe('gateway login', () => {
       });
       expect(JSON.stringify(sink.results)).not.toContain(TOKEN);
       expect(sink.humans.join('\n')).not.toContain(TOKEN);
+      expect(activeAuthorRecord(readAuthors())?.supported).toBe(true);
     } finally {
       await stub.close();
     }
@@ -209,8 +210,8 @@ describe('gateway login', () => {
     const stub = await stubGateway(403, { error: 'signer is not an owner of this Safe' });
     try {
       const sink = capture();
-      await expect(runGateway('login', ['--url', stub.url])).rejects.toThrow(CliError);
-      await expect(runGateway('login', ['--url', stub.url])).rejects.toThrow(/not an owner/);
+      await expect(runSupport('request', ['--url', stub.url])).rejects.toThrow(CliError);
+      await expect(runSupport('request', ['--url', stub.url])).rejects.toThrow(/not an owner/);
       expect(stub.received).toHaveLength(2);
       expect(existsSync(configFilePaths().user)).toBe(false);
       expect(sink.results).toEqual([]);
@@ -221,7 +222,7 @@ describe('gateway login', () => {
   });
 });
 
-describe('gateway status', () => {
+describe('support status', () => {
   it('reports url, safe, chain, expiry and never the token', async () => {
     const stub = await stubGateway(200, {
       token: TOKEN,
@@ -230,16 +231,17 @@ describe('gateway status', () => {
       signer: EOA,
     });
     try {
-      await runGateway('login', ['--url', stub.url]);
-      const sink = await runGateway('status', []);
+      await runSupport('request', ['--url', stub.url]);
+      const sink = await runSupport('status', []);
 
       expect(sink.results[0]).toMatchObject({
-        action: 'gateway.status',
+        action: 'support.status',
         url: stub.url,
         safe: SAFE,
         chainId: CHAIN_ID,
         expiresAt: EXPIRES_AT,
         expired: false,
+        supported: true,
       });
       const output = `${JSON.stringify(sink.results)}\n${sink.humans.join('\n')}`;
       expect(output).not.toContain(TOKEN);
@@ -256,7 +258,7 @@ describe('gateway status', () => {
       signer: EOA,
     });
     try {
-      await runGateway('login', ['--url', stub.url]);
+      await runSupport('request', ['--url', stub.url]);
 
       const get = findConfigCommand('get');
       const sink = capture();
@@ -270,6 +272,41 @@ describe('gateway status', () => {
       expect(listedConfig.gateway).not.toHaveProperty('safe');
       expect(JSON.stringify(listedConfig)).not.toContain(TOKEN);
       expect(JSON.stringify(listedConfig)).not.toContain(SAFE);
+    } finally {
+      await stub.close();
+    }
+  });
+});
+
+describe('support logout', () => {
+  it('removes the token and expiry and clears the support marker', async () => {
+    const stub = await stubGateway(200, {
+      token: TOKEN,
+      expiresAt: EXPIRES_AT,
+      safe: SAFE,
+      signer: EOA,
+    });
+    try {
+      await runSupport('request', ['--url', stub.url]);
+      expect(activeAuthorRecord(readAuthors())?.supported).toBe(true);
+
+      const sink = await runSupport('logout', []);
+      expect(sink.results[0]).toMatchObject({
+        action: 'support.logout',
+        file: configFilePaths().user,
+      });
+
+      const config = readFileConfig(configFilePaths().user);
+      expect(config.gateway?.token).toBeUndefined();
+      expect(config.gateway?.expiresAt).toBeUndefined();
+      // url/safe/chain stay: they name where support is asked for, not a live token.
+      expect(config.gateway?.url).toBe(stub.url);
+      expect(config.gateway?.safe).toBe(SAFE);
+      expect(activeAuthorRecord(readAuthors())?.supported).toBeUndefined();
+
+      const status = await runSupport('status', []);
+      expect(status.results[0]).toMatchObject({ supported: false });
+      expect(JSON.stringify(sink.results)).not.toContain(TOKEN);
     } finally {
       await stub.close();
     }

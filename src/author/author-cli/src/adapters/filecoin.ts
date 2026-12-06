@@ -21,7 +21,7 @@ import {
 import { nodeFilecoinBuilder } from '@s2s/soul2soul-shared/filecoin/car-builder/node';
 
 import type { CliConfig } from '../core/config';
-import { gatewaySession, routeFilecoinRpc } from '../core/gateway';
+import { gatewaySessionForConfig, routeFilecoinRpc } from '../core/gateway';
 
 export async function createFilecoinStorage(
   config: CliConfig,
@@ -32,7 +32,11 @@ export async function createFilecoinStorage(
     const raw = readFileSync(filecoin.sessionKeyFile, 'utf8');
     const skData = JSON.parse(raw) as FilecoinSessionKeyData;
     const storage = new FilecoinStorage({}, nodeFilecoinBuilder);
-    const rpcUrl = routeFilecoinRpc(filecoin.rpcUrl, filecoin.chain, gatewaySession(config));
+    const rpcUrl = routeFilecoinRpc(
+      filecoin.rpcUrl,
+      filecoin.chain,
+      gatewaySessionForConfig(config),
+    );
     await storage.initWithSessionKey(skData, rpcUrl, filecoin.chain);
     return storage;
   }

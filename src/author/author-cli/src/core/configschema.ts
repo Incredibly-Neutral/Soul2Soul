@@ -109,7 +109,7 @@ export interface FileConfig {
   /**
    * The assisted-access gateway session: where it lives, the token it issued,
    * when that token expires, and the Safe + chain it was issued for. The token
-   * is a secret; the Safe and expiry are stored so `gateway status` can answer
+   * is a secret; the Safe and expiry are stored so `support status` can answer
    * without a network call.
    */
   gateway?: {
@@ -224,8 +224,9 @@ export const CONFIG_FIELDS: readonly ConfigFieldSpec[] = [
   { path: 'ens.registry', env: ['S2S_ENS_REGISTRY'] },
   { path: 'github.token', env: ['GITHUB_TOKEN', 'S2S_GITHUB_TOKEN'], secret: true },
   // The assisted-access gateway. `url` defaults to the pimlico-proxy host; the
-  // token is written by `s2s gateway login`, not by hand, and `safe` is the
-  // session's Safe (hidden from get/list, printed by `gateway status`).
+  // token is written by `s2s support request` (and refreshed in the background
+  // for a supported author), not by hand, and `safe` is the session's Safe
+  // (hidden from get/list, printed by `support status`).
   {
     path: 'gateway.url',
     env: ['S2S_GATEWAY_URL'],
@@ -300,7 +301,7 @@ export const BUILTIN_FILE_CONFIG: FileConfig = {
   // signer commands without a transport.
   safeTx: { url: 'https://safe-transaction-base.safe.global' },
   // The assisted-access gateway host, below `defaults.json` and above nothing:
-  // `gateway login` can run with no configuration at all.
+  // `s2s support request` can run with no configuration at all.
   gateway: { url: 'https://pimlico.transport-union.dev' },
   // The deployed `AuthorFactory` (Base). Typed here as well as in
   // `defaults.json` and the field registry, exactly as the gateway and the
