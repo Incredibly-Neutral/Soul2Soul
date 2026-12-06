@@ -520,13 +520,13 @@ export const authorNew: StoreCommandSpec = {
     if (safe !== null) writeBackAuthorSafe(name, safe, file);
 
     // The first load ran while this author still had no Safe, so its session
-    // gate could not tell a token minted for another author. Reload now and
-    // force the new identity: with S2S_PRIVATE_KEY set, the reload's author is
-    // the env key, so its Safe is still undefined and the gate would accept the
-    // old token. The install signs as the key filed above, so its config must
-    // name that author. `predictSafe` stays on the first config.
+    // gate could not tell a token minted for another author. Reload for the
+    // Safe that was just recorded and force the new identity: with
+    // S2S_PRIVATE_KEY set, the reload's author is the env key, so its Safe is
+    // still undefined and the gate would accept the old token for both RPC and
+    // Pimlico routing. `predictSafe` stays on the first config.
     const installConfig: CliConfig = {
-      ...loadConfig(),
+      ...loadConfig(process.env, { expectedSafe: safe ?? undefined }),
       privateKey,
       author: { name, safe: safe ?? undefined, source: 'store' },
     };

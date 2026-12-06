@@ -181,6 +181,13 @@ export interface LoadConfigOptions {
   defaultsPath?: string;
   /** The author store (`core/authors.ts`) — test seam, like the config files. */
   authorsPath?: string;
+  /**
+   * The Safe this load routes for, overriding the store lookup. Use it when the
+   * caller signs as an identity that is not (yet) the active stored author: an
+   * env key shadows the store, which would otherwise accept a session minted
+   * for a different Safe and route RPC through the gateway without a bearer.
+   */
+  expectedSafe?: string;
 }
 
 /** Builtin, not a file key: the Lit-action runner is infrastructure, not taste. */
@@ -653,7 +660,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: LoadConfi
   const privateKey = resolvePrivateKey(env, readAuthors(opts.authorsPath), paths);
   const routingSession = gatewaySessionFor(
     { gateway: file.gateway ?? {} },
-    privateKey.source === 'store' ? privateKey.safe : undefined,
+    opts.expectedSafe ?? (privateKey.source === 'store' ? privateKey.safe : undefined),
   );
 
   const pinning = Object.values(file.pinning ?? {});
