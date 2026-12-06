@@ -13,23 +13,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 interface DispatchState {
-  prepared: number;
-  runs: string[];
+  events: string[];
 }
 
 const state = vi.hoisted(
   () =>
     ({
-      prepared: 0,
-      runs: [] as string[],
+      events: [] as string[],
     }) as DispatchState,
 );
 
-const prepareGateway = vi.hoisted(() => vi.fn(async () => undefined));
-
 vi.mock('../src/core/support', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/core/support')>();
-  return { ...actual, prepareGateway };
+  return {
+    ...actual,
+    prepareGateway: async () => {
+      state.events.push('prepare');
+    },
+  };
 });
 
 vi.mock('../src/commands/works', async (importOriginal) => {
@@ -39,7 +40,7 @@ vi.mock('../src/commands/works', async (importOriginal) => {
     summary: `fake ${name}`,
     flags: {},
     run: (out: { result: (data: unknown, text?: string) => void }) => {
-      state.runs.push(name);
+      state.events.push(name);
       out.result({ ok: true }, 'ok');
     },
   });
@@ -56,7 +57,7 @@ async function runCli(argv: string[]): Promise<void> {
   try {
     await import('../src/cli');
     await vi.waitFor(() => {
-      expect(state.runs.length).toBeGreaterThan(0);
+      expect(state.events.length).toBeGreaterThan(0);
     });
   } finally {
     process.argv = oldArgv;
@@ -66,9 +67,7 @@ async function runCli(argv: string[]): Promise<void> {
 }
 
 beforeEach(() => {
-  state.prepared = 0;
-  state.runs.length = 0;
-  prepareGateway.mockClear();
+  state.events.length = 0;
 });
 
 afterEach(() => {
@@ -77,23 +76,17 @@ afterEach(() => {
 
 describe('works store dispatch', () => {
   it('prepares the gateway before `works list`', async () => {
-    state.runs.length = 0;
     await runCli(['works', 'list']);
-    expect(prepareGateway).toHaveBeenCalledTimes(1);
-    expect(state.runs).toEqual(['list']);
+    expect(state.events).toEqual(['prepare', 'list']);
   });
 
   it('prepares the gateway before `works remove`', async () => {
-    state.runs.length = 0;
     await runCli(['works', 'remove', '0xab']);
-    expect(prepareGateway).toHaveBeenCalledTimes(1);
-    expect(state.runs).toEqual(['remove']);
+    expect(state.events).toEqual(['prepare', 'remove']);
   });
 
   it('prepares the gateway before the bare `s2s works` read', async () => {
-    state.runs.length = 0;
     await runCli(['works']);
-    expect(prepareGateway).toHaveBeenCalledTimes(1);
-    expect(state.runs).toEqual(['list']);
+    expect(state.events).toEqual(['prepare', 'list']);
   });
 });

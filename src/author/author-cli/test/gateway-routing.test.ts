@@ -404,6 +404,21 @@ describe('ipfs routing', () => {
     const direct = createIpfs(noSession(ipfsEnv));
     expect(direct.gateway).toBe('kubo.example');
   });
+
+  it('keeps the configured provider when the session belongs to another Safe', () => {
+    writeFileSync(
+      join(dir, 'authors.json'),
+      JSON.stringify({
+        active: 'zomi',
+        authors: { zomi: { privateKey: AUTHOR_KEY, safe: SAFE } },
+      }),
+      { mode: 0o600 },
+    );
+    const direct = createIpfs(
+      config({ ...ipfsEnv, S2S_PRIVATE_KEY: '', S2S_GATEWAY_SAFE: OTHER_SAFE }),
+    );
+    expect(direct.gateway).toBe('kubo.example');
+  });
 });
 
 describe('safe transaction routing', () => {

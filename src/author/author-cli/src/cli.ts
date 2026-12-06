@@ -368,6 +368,7 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       const parsed = parseCommandArgs(argv, storeCommand.flags);
+      if (storeCommand.needsGateway) await prepareGateway(out);
       await storeCommand.run(out, {
         flags: parsed.flags,
         positionals: parsed.positionals.slice(2),

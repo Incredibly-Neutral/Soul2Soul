@@ -390,9 +390,10 @@ signature }`. `--url <origin>` overrides the configured `gateway.url` for this r
   missing, expired or wrong-Safe session is replaced by a fresh signup (same EIP-712 request, 8 s
   timeout) before the command proceeds. An existing valid session makes no request. A failed
   refresh warns `paymaster support session not refreshed … run 's2s support request'` and the
-  command continues unsponsored; it never fails the command. That check is why a supported author does not have to re-run `request` when the token
-  lapses. Author-store commands (`author switch`, `list`, `info`, `rm`) stay offline and do not
-  refresh; `author new` stays offline unless `--supported` sends one signup after the install.
+  command continues unsponsored; it never fails the command. That check is why a supported author
+  does not have to re-run `request` when the token lapses. Author-store commands `author switch`,
+  `list` and `rm` stay offline; `author new` does not refresh unless `--supported` sends one signup
+  after the install; `author bio` and `author rename` prepare because they read and write on chain.
 
 The leaves are ordinary registry entries, so `config set gateway.url …`, `config get
 gateway.expiresAt` and the merge precedence apply. The env names are `S2S_GATEWAY_URL`,

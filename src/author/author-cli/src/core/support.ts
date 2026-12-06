@@ -33,7 +33,7 @@ import type { CliOut } from '../lib/out';
 import { activeAuthorRecord, authorEoa, readAuthors } from './authors';
 import { loadConfig } from './config';
 import { configFilePaths, writeConfigValue } from './configfile';
-import { configureGatewayFetch, expiryMs, gatewaySessionFor } from './gateway';
+import { configureGatewayFetch, gatewaySessionFor } from './gateway';
 
 /** The gateway's EIP-712 domain, as the proxy verifies it. */
 export const SIGNUP_DOMAIN = {

@@ -458,6 +458,7 @@ export const authorRename: StoreCommandSpec = {
   name: 'rename',
   summary: "Rename the author and its .s2s handle; the store entry moves with it.",
   params: '<new>',
+  needsGateway: true,
   flags: {
     registry: {
       type: 'string',
