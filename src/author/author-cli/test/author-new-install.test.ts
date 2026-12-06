@@ -329,12 +329,12 @@ describe('author new installs the author contracts', () => {
     expect(sink.data).not.toHaveProperty('privateKey');
   });
 
-  it('installs under the reloaded config so a stale session for the previous author is not used', async () => {
-    // A token for another Safe is sitting in the config, and the first load sees
-    // the author this run just wrote with no Safe yet. The install must run on
-    // the reloaded config (author.safe is now bob's predicted Safe), where the
-    // session gate drops that token and the direct Pimlico key is used.
-    vi.stubEnv('S2S_PRIVATE_KEY', '');
+  it('installs as the new identity so a stale session for another author is not used', async () => {
+    // A token for another Safe is sitting in the config, and S2S_PRIVATE_KEY
+    // names a different key. Both loads resolve author.source as 'env' with no
+    // Safe, so the install config must be forced to bob. Otherwise the session
+    // gate accepts the old token and the bundler URL is the gateway.
+    vi.stubEnv('S2S_PRIVATE_KEY', '0x22'.repeat(32));
     const file = configFilePaths().user;
     writeConfigValue(file, 'paymaster.key', 'pk_test');
     writeConfigValue(file, 'gateway.token', 'stored-token');
@@ -352,7 +352,7 @@ describe('author new installs the author contracts', () => {
     expect(installState.calls).toHaveLength(1);
     const call = installState.calls[0]!;
     expect(call.authorSafe).toBe(SAFE);
-    expect(call.config.author?.source).toBe('store');
+    expect(call.config.author).toEqual({ name: 'bob', safe: SAFE, source: 'store' });
 
     const endpoints = bundlerEndpoints(call.config, 8453);
     expect(endpoints?.bundlerUrl).toBe('https://api.pimlico.io/v2/8453/rpc?apikey=pk_test');
