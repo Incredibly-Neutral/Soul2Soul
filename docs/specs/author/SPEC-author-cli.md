@@ -394,6 +394,8 @@ signature }`. `--url <origin>` overrides the configured `gateway.url` for this r
   does not have to re-run `request` when the token lapses. Author-store commands `author switch`,
   `list` and `rm` stay offline; `author new` does not refresh unless `--supported` sends one signup
   after the install; `author bio` and `author rename` prepare because they read and write on chain.
+  `author new` reloads the config after it records the predicted Safe, so the new identity's install
+  never inherits a session minted for the previous author.
 
 The leaves are ordinary registry entries, so `config set gateway.url …`, `config get
 gateway.expiresAt` and the merge precedence apply. The env names are `S2S_GATEWAY_URL`,
