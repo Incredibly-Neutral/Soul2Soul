@@ -38,7 +38,7 @@ export interface GatewaySession {
 }
 
 /** Epoch milliseconds for an ISO timestamp or an epoch-seconds/millis string. */
-function expiryMs(value: string | undefined): number | undefined {
+export function expiryMs(value: string | undefined): number | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   if (/^\d+$/.test(trimmed)) {
@@ -112,6 +112,23 @@ export function gatewaySessionFor(
   const expected = expectedSafe?.trim();
   if (!storedSafe || !expected) return session;
   return storedSafe.toLowerCase() === expected.toLowerCase() ? session : undefined;
+}
+
+/**
+ * The live session for the Safe this resolved config signs for. Configs whose
+ * key comes from the env or a file carry no stored author, so they keep the
+ * ungated behaviour: there is no Safe to compare against.
+ */
+export function gatewaySessionForConfig(
+  config: {
+    gateway: GatewaySessionFields;
+    author?: { source?: string | undefined; safe?: string | null | undefined } | undefined;
+  },
+  now: number = Date.now(),
+): GatewaySession | undefined {
+  const expectedSafe =
+    config.author?.source === 'store' ? (config.author.safe ?? undefined) : undefined;
+  return gatewaySessionFor(config, expectedSafe, now);
 }
 
 function base(session: GatewaySession): string {

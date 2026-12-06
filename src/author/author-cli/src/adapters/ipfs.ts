@@ -20,7 +20,7 @@ import { S2SIPFSMethods } from '@s2s/soul2soul-shared';
 
 import type { CliConfig } from '../core/config';
 import {
-  gatewaySession,
+  gatewaySessionForConfig,
   gatewayUnauthorized,
   type GatewaySession,
 } from '../core/gateway';
@@ -194,7 +194,7 @@ class GatewayIpfs extends S2SIPFSMethods {
 }
 
 export function createIpfs(config: CliConfig): S2SIPFSMethods {
-  const session = gatewaySession(config);
+  const session = gatewaySessionForConfig(config);
   const primary = config.ipfs.primary;
   const pinata = pinningFor(config, 'pinata');
   const filebase = pinningFor(config, 'filebase');

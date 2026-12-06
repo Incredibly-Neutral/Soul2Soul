@@ -278,6 +278,7 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       const parsed = parseCommandArgs(argv, worksRead.flags);
+      await prepareGateway(out);
       await worksRead.run(out, { flags: parsed.flags, positionals: parsed.positionals.slice(1) });
       return 0;
     }
@@ -300,6 +301,9 @@ async function main(argv: string[]): Promise<number> {
     }
     if (resolved.kind === 'store') {
       const parsed = parseCommandArgs(argv, resolved.command.flags);
+      // The old eager install covered this branch; works read and remove both
+      // use routed RPC and a Safe write, so restore it for them.
+      await prepareGateway(out);
       await resolved.command.run(out, {
         flags: parsed.flags,
         positionals: parsed.positionals.slice(2),

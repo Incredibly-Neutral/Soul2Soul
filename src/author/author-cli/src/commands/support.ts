@@ -25,7 +25,8 @@ import { SAFE_TX_CHAIN_ID } from '../adapters/safe-tx';
 import { activeAuthorRecord, markAuthorSupported, readAuthors } from '../core/authors';
 import { loadConfig } from '../core/config';
 import { configFilePaths, writeConfigValue } from '../core/configfile';
-import { expiryMs, requestSupport, storeSupportSession } from '../core/support';
+import { expiryMs } from '../core/gateway';
+import { requestSupport, storeSupportSession } from '../core/support';
 import {
   commandHelp,
   flagRows,

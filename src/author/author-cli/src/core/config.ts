@@ -37,7 +37,8 @@
 import { buildFallbackRpcs } from '@s2s/soul2soul-shared';
 
 import {
-  gatewaySessionFrom,
+  gatewaySessionFor,
+  gatewaySessionForConfig,
   routeDrpcChain,
   routePimlicoUrl,
   type GatewaySession,
@@ -650,6 +651,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: LoadConfi
   const paths = pathsFor(env, opts);
   const { file, unset } = resolvedFileConfig(env, opts);
   const privateKey = resolvePrivateKey(env, readAuthors(opts.authorsPath), paths);
+  const routingSession = gatewaySessionFor(
+    { gateway: file.gateway ?? {} },
+    privateKey.source === 'store' ? privateKey.safe : undefined,
+  );
 
   const pinning = Object.values(file.pinning ?? {});
   // A url-less layer entry is a credential (`config set ipfs.kubo.key`), not an
@@ -688,7 +693,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: LoadConfi
     },
     pinning,
     ipfs: { entries, primary: entries[0] },
-    rpc: resolveRpcs(env, file, gatewaySessionFrom(file.gateway)),
+    rpc: resolveRpcs(env, file, routingSession),
     paymaster: { key: file.paymaster?.key, url: file.paymaster?.url },
     bundler: { url: file.bundler?.url },
     safeTx: {
@@ -891,7 +896,7 @@ export function bundlerEndpoints(
 ): BundlerEndpoints | undefined {
   const key = config.paymaster.key;
   const pimlico = key ? pimlicoRpcUrl(key, chainId) : undefined;
-  const session = gatewaySessionFrom(config.gateway);
+  const session = gatewaySessionForConfig(config);
   const route = (url: string | undefined): string | undefined =>
     url === undefined ? undefined : routePimlicoUrl(url, session);
   const bundlerUrl = route(config.bundler.url ?? pimlico);

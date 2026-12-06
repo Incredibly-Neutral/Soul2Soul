@@ -388,12 +388,11 @@ signature }`. `--url <origin>` overrides the configured `gateway.url` for this r
   marked supported, holds a Safe and a usable key, and the config source is the store, any command
   that builds a context (and the `signer` group before it runs) first checks the stored session. A
   missing, expired or wrong-Safe session is replaced by a fresh signup (same EIP-712 request, 8 s
-  timeout) before the command proceeds. An
-  existing valid session makes no request. A failed refresh warns `paymaster support session not
-  refreshed … run 's2s support request'` and the command continues unsponsored; it never fails the
-  command. That check is why a supported author does not have to re-run `request` when the token
-  lapses. Author-store commands (`author new`, `switch`, `list`, `info`, `rm`) stay offline and do
-  not refresh.
+  timeout) before the command proceeds. An existing valid session makes no request. A failed
+  refresh warns `paymaster support session not refreshed … run 's2s support request'` and the
+  command continues unsponsored; it never fails the command. That check is why a supported author does not have to re-run `request` when the token
+  lapses. Author-store commands (`author switch`, `list`, `info`, `rm`) stay offline and do not
+  refresh; `author new` stays offline unless `--supported` sends one signup after the install.
 
 The leaves are ordinary registry entries, so `config set gateway.url …`, `config get
 gateway.expiresAt` and the merge precedence apply. The env names are `S2S_GATEWAY_URL`,
@@ -409,6 +408,32 @@ stays in config; routing ignores it rather than deleting it. A session whose `ga
 different Safe than the active stored author is not used, even when the refresh could not run — a
 token minted for one identity must not sign another's traffic. When either Safe is unknown the
 session is used, which is what every pre-marker install did.
+
+| from | to |
+|---|---|
+| `bundler.url` / `paymaster.url` at `https://api.pimlico.io/v2/<chain>/rpc?apikey=…` | `<gateway>/pimlico/rpc/<chain>`, query dropped |
+| the URL `rpc.drpc.key` derives, `https://lb.drpc.live/<net>/<key>` | `<gateway>/drpc/rpc/<chainId>` |
+| `pinning.pinata` (upload and pin-by-hash) | `<gateway>/pinata/pinning/…` |
+| `ipfs.kubo` writes | `<gateway>/kubo/api/v0/…` |
+| `filecoin.rpcUrl`, when it is a Glif endpoint | `<gateway>/filecoin/rpc/<chainId>` |
+
+Only those endpoints move. An explicit RPC URL, a non-drpc `rpc.custom.*` URL, a
+non-Pimlico bundler/paymaster, a non-Glif Filecoin RPC, Filebase and `safeTx.url` stay direct with
+their own credentials. A `rpc.custom.l1`/`l2` entry is treated like the derived URL: when it equals
+`https://lb.drpc.live/<net>/<key>` for the configured `rpc.drpc.key`, it moves to
+`<gateway>/drpc/rpc/<chainId>`; any other custom URL stays direct. The Safe Transaction Service is
+read with GETs, and the gateway accepts POST
+only, so reads cannot go through it. The Filecoin chain id is 314 for mainnet and 314159 for
+calibration, taken from the Glif URL when it names one and from `filecoin.chain` otherwise. The
+Filecoin direct-signer path (`init(chain)`) takes no RPC URL and stays direct.
+
+Pinata's pin-by-hash request goes to the gateway, but its `sourceIpfs.apiUrl` is the configured
+public Kubo gateway (`<ipfs.kubo.url>/api/v0`), not the assisted-access gateway: Pinata fetches
+that URL server-side without the session bearer. When no Kubo URL is configured, `sourceIpfs` is
+omitted.
+
+A 401 from the gateway is `gateway_unauthorized`, naming `s2s support request`: the session expired
+or was revoked, and retrying cannot fix it. No error or log line prints the token.
 
 ### The author store (several identities)
 

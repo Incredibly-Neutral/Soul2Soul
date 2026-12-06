@@ -33,7 +33,7 @@ import type { CliOut } from '../lib/out';
 import { activeAuthorRecord, authorEoa, readAuthors } from './authors';
 import { loadConfig } from './config';
 import { configFilePaths, writeConfigValue } from './configfile';
-import { configureGatewayFetch, gatewaySessionFor } from './gateway';
+import { configureGatewayFetch, expiryMs, gatewaySessionFor } from './gateway';
 
 /** The gateway's EIP-712 domain, as the proxy verifies it. */
 export const SIGNUP_DOMAIN = {
@@ -75,18 +75,6 @@ export interface SupportSignupOptions {
   fetchFn?: typeof fetch;
   now?: () => number;
   timeoutMs?: number;
-}
-
-/** Epoch milliseconds for an ISO timestamp or an epoch-seconds/millis string. */
-export function expiryMs(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  const trimmed = value.trim();
-  if (/^\d+$/.test(trimmed)) {
-    const n = Number(trimmed);
-    return n > 1_000_000_000_000 ? n : n * 1000;
-  }
-  const parsed = Date.parse(trimmed);
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /** Store the gateway's expiry as an ISO string when it sent a number. */
