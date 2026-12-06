@@ -398,9 +398,12 @@ stays in config; routing ignores it rather than deleting it.
 | `ipfs.kubo` writes | `<gateway>/kubo/api/v0/…` |
 | `filecoin.rpcUrl`, when it is a Glif endpoint | `<gateway>/filecoin/rpc/<chainId>` |
 
-Only those endpoints move. An explicit RPC URL, a drpc URL reached through `rpc.custom.*`, a
+Only those endpoints move. An explicit RPC URL, a non-drpc `rpc.custom.*` URL, a
 non-Pimlico bundler/paymaster, a non-Glif Filecoin RPC, Filebase and `safeTx.url` stay direct with
-their own credentials. The Safe Transaction Service is read with GETs, and the gateway accepts POST
+their own credentials. A `rpc.custom.l1`/`l2` entry is treated like the derived URL: when it equals
+`https://lb.drpc.live/<net>/<key>` for the configured `rpc.drpc.key`, it moves to
+`<gateway>/drpc/rpc/<chainId>`; any other custom URL stays direct. The Safe Transaction Service is
+read with GETs, and the gateway accepts POST
 only, so reads cannot go through it. The Filecoin chain id is 314 for mainnet and 314159 for
 calibration, taken from the Glif URL when it names one and from `filecoin.chain` otherwise. The
 Filecoin direct-signer path (`init(chain)`) takes no RPC URL and stays direct.
