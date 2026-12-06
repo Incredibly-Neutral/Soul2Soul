@@ -12,7 +12,7 @@
 // RPC list) is mocked per file: this test is about the order, not the chain.
 // ============================================================================
 
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -171,8 +171,6 @@ beforeEach(() => {
   // The active config must not be the key under test: the install has to use
   // the key this run filed, and the reload must still be forced to the new Safe.
   vi.stubEnv('S2S_PRIVATE_KEY', '0x11'.repeat(32));
-  // A Pimlico key is what routing rewrites; the point is which origin it lands on.
-  writeConfigValue(configFilePaths().user, 'paymaster.key', 'pk_test');
   resetGatewayFetchForTests();
   order.length = 0;
   installState.calls.length = 0;
@@ -191,6 +189,12 @@ async function runNew(argv: string[]): Promise<Sink> {
   const parsed = parseCommandArgs(argv, authorNew.flags);
   await authorNew.run(sink.out, { flags: parsed.flags, positionals: parsed.positionals });
   return sink;
+}
+
+function store(): { authors: Record<string, Record<string, unknown>> } {
+  return JSON.parse(readFileSync(join(dir, 's2s', 'authors.json'), 'utf8')) as {
+    authors: Record<string, Record<string, unknown>>;
+  };
 }
 
 describe('author new asks for support before installing', () => {
@@ -214,8 +218,13 @@ describe('author new asks for support before installing', () => {
     expect(installState.calls).toHaveLength(1);
     const install = installState.calls[0]!;
     expect(install.safe).toBe(SAFE);
-    // The session token reached the install config, and the Pimlico endpoint
-    // moved under the gateway origin: the deploy rides the sponsored session.
+    // The install runs as the key this run filed, not the env key that shadows
+    // it in every config load.
+    expect(install.privateKey).toBe(KEY);
+    expect(install.config.author).toEqual({ name: 'zomi', safe: SAFE, source: 'store' });
+    // The session token reached the install config, and with no Pimlico key the
+    // session alone supplies the bundler: the deploy rides the sponsored route.
+    expect(install.config.paymaster.key).toBeUndefined();
     expect(install.config.gateway.token).toBe('stub-token');
     expect(install.config.gateway.safe?.toLowerCase()).toBe(SAFE.toLowerCase());
     expect(bundlerEndpoints(install.config, 8453)?.bundlerUrl).toBe(
@@ -241,12 +250,13 @@ describe('author new asks for support before installing', () => {
     expect(order).toEqual(['signup', 'install']);
     expect(installState.calls).toHaveLength(1);
     const install = installState.calls[0]!;
-    // No session was stored, so the install config carries none and the
-    // bundler stays direct.
+    expect(install.privateKey).toBe(KEY);
+    expect(install.config.author).toEqual({ name: 'zomi', safe: SAFE, source: 'store' });
+    // No session was stored, so the install config carries none and, with no
+    // Pimlico key either, there is no bundler to send through.
     expect(install.config.gateway.token).toBeUndefined();
-    expect(bundlerEndpoints(install.config, 8453)?.bundlerUrl).toBe(
-      'https://api.pimlico.io/v2/8453/rpc?apikey=pk_test',
-    );
+    expect(bundlerEndpoints(install.config, 8453)).toBeUndefined();
+    expect(store().authors.zomi?.privateKey).toBe(KEY);
 
     const support = sink.data.support as Record<string, unknown>;
     expect(support.requested).toBe(false);
