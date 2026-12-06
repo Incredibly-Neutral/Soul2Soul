@@ -565,7 +565,7 @@ describe('author new files the name as the handle', () => {
 });
 
 describe('author new asks for paymaster support', () => {
-  it('requests support after the install for -s and marks the row', async () => {
+  it('requests support before the install for -s and marks the row', async () => {
     installState.answer = () => installResult('installed');
     supportState.answer = () =>
       Promise.resolve({
