@@ -520,20 +520,26 @@ export const authorNew: StoreCommandSpec = {
     if (safe !== null) writeBackAuthorSafe(name, safe, file);
 
     // The first load ran while this author still had no Safe, so its session
-    // gate could not tell a token minted for another author. Reload now that
-    // the Safe is recorded: the install and the support request must route as
-    // the new identity. `predictSafe` stays on the first config.
-    const activeConfig = loadConfig();
+    // gate could not tell a token minted for another author. Reload now and
+    // force the new identity: with S2S_PRIVATE_KEY set, the reload's author is
+    // the env key, so its Safe is still undefined and the gate would accept the
+    // old token. The install signs as the key filed above, so its config must
+    // name that author. `predictSafe` stays on the first config.
+    const installConfig: CliConfig = {
+      ...loadConfig(),
+      privateKey,
+      author: { name, safe: safe ?? undefined, source: 'store' },
+    };
 
     // Only now, with the key on disk and the Safe recorded, does anything touch
     // the chain — and nothing below may turn this into a failed command.
-    const contracts = await installContracts(out, activeConfig, name, privateKey, safe);
+    const contracts = await installContracts(out, installConfig, name, privateKey, safe);
 
     // Support is additive too: it asks the gateway for a session only after the
     // Safe is deployed, and a failure is a warning beside the created author.
     const support = await requestSupportForAuthor(
       out,
-      activeConfig,
+      installConfig,
       name,
       privateKey,
       safe,
