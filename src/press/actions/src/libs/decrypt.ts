@@ -41,22 +41,22 @@ export interface DecryptOptions {
 /**
  * The renderer's gate: decrypt while an agreement covers the genesis. The
  * publication's `hasAgreement` takes bytes32, so the id is normalised first.
- * Fail closed: a throw or a non-`true` answer refuses.
+ * A definitive non-`true` answer refuses; a read that throws propagates so the
+ * job fails instead of reporting a live page as revoked.
  */
 const renderAdmits = async (
   contentId: string,
   publicationModule: string,
   rpcs: string[],
-): Promise<boolean> => {
-  try {
-    return (await hasAgreement(toBytes32Id(contentId), publicationModule, rpcs)) === true;
-  } catch {
-    return false;
-  }
-};
+): Promise<boolean> =>
+  (await hasAgreement(toBytes32Id(contentId), publicationModule, rpcs)) === true;
 
 /**
  * Decrypt a gated body, keeping the plaintext bytes.
+ *
+ * `authorSafeAddress` is no longer consulted on the publish path (GATES-3 asks
+ * only whether an agreement covers the genesis); it is kept for call-site
+ * stability.
  *
  * Returns undefined when the caller is not allowed to read the body or when
  * decryption failed (same truthiness contract the callers already rely on).

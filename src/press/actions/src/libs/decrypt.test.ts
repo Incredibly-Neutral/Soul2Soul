@@ -7,12 +7,12 @@
  * or an offer. Every other run is the renderer (GATES-3) and asks
  * `hasAgreement(genesis)` on the normalised id, so every author's agreed item is
  * opened rather than only the caller's own. Neither path decrypts when the gate
- * refuses, and the renderer path fails closed on a throw or a non-`true` answer.
+ * refuses, and the renderer path keeps a non-`true` answer as a refusal while a
+ * read that throws propagates to fail the job.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { canPreview, canRead, hasAgreement } from './gates';
 import { decrypt, decryptRaw } from './decrypt';
-import { toBytes32Id } from '@s2s/soul2soul-shared/lit-actions';
 
 vi.mock('./gates', () => ({
   canRead: vi.fn(),
@@ -55,17 +55,13 @@ describe('decryptRaw — which gate admits the plaintext', () => {
     expect((globalThis as any).Lit.Actions.Decrypt).toHaveBeenCalledTimes(1);
   });
 
-  it('asks hasAgreement on the normalised genesis when the run is a publish', async () => {
+  it('asks hasAgreement on the genesis when the run is a publish', async () => {
     vi.mocked(hasAgreement).mockResolvedValue(true);
 
     const result = await decryptRaw(PKP, BODY, AUTHOR_SAFE, PUBLICATION_MODULE, SIGNER, RPCS);
 
     expect(result?.raw).toBe(PLAINTEXT);
-    expect(hasAgreement).toHaveBeenCalledWith(
-      toBytes32Id(BODY.id),
-      PUBLICATION_MODULE,
-      RPCS,
-    );
+    expect(hasAgreement).toHaveBeenCalledWith(BODY.id, PUBLICATION_MODULE, RPCS);
     expect(canPreview).not.toHaveBeenCalled();
   });
 
@@ -95,12 +91,12 @@ describe('decryptRaw — which gate admits the plaintext', () => {
     expect((globalThis as any).Lit.Actions.Decrypt).not.toHaveBeenCalled();
   });
 
-  it('refuses a publish when the hasAgreement read throws', async () => {
+  it('lets a publish hasAgreement read throw instead of refusing silently', async () => {
     vi.mocked(hasAgreement).mockRejectedValue(new Error('transport'));
 
-    expect(
-      await decryptRaw(PKP, BODY, AUTHOR_SAFE, PUBLICATION_MODULE, SIGNER, RPCS),
-    ).toBeUndefined();
+    await expect(
+      decryptRaw(PKP, BODY, AUTHOR_SAFE, PUBLICATION_MODULE, SIGNER, RPCS),
+    ).rejects.toThrow('transport');
     expect((globalThis as any).Lit.Actions.Decrypt).not.toHaveBeenCalled();
   });
 

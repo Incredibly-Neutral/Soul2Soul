@@ -28,10 +28,15 @@ gate as it applies to a pending offer, and the consequences of that composition 
 
 ## The gate
 
-Two predicates answer a read — `canRead` for a publish, `canPreview` for a preview — and they are not
-the same predicate.
+Two predicates answer a render's read — `hasAgreement(genesis)` for a publish, `canPreview` for a
+preview — and they are not the same predicate.
 
-**What the press runs.** `canRead(contentId, safeAddress, publicationModule, signerAddress, rpcs)` in
+**The publish gate.** `hasAgreement(genesis, publicationModule, rpcs)` in
+`src/press/actions/src/libs/gates.ts` binds the module's own read to the action's `evmRead`. It asks
+only whether an agreement covers the genesis, which is GATES-3: the renderer opens every item the
+publication approved. It asks nothing about the signer.
+
+**The reader gate.** `canRead(contentId, safeAddress, publicationModule, signerAddress, rpcs)` in
 `src/press/actions/src/libs/gates.ts` binds `src/shared/src/gates/index.ts` to the action's `evmRead`.
 Three ANDed reads, all on L2:
 
@@ -49,7 +54,7 @@ the publication's reviewer set; `canReview` is the narrower one — a reviewer, 
 
 Neither replaces the other. `canRead(genesis, reader)` trusts the address it is handed: the module
 cannot ask whether that reader holds the Safe it names, so a caller MUST pair it with `isOwner`. The
-press's composed gate does that in term 2, which is why the composition exists at all.
+composed reader gate does that in term 2, which is why the composition exists at all.
 
 **What the press runs for a preview.** `canPreview(contentId, pubModule, signer, rpcs)` in
 `src/press/actions/src/libs/gates.ts` binds the shared `canPreview`, and `decrypt` asks it whenever
@@ -82,10 +87,9 @@ when `authorOf` names a usable Safe.
 
 Three things follow, and each is load-bearing:
 
-**Term 3 closes the publish path to an offer.** A pending offer has `hasAgreement == false`, and term 1
-refuses it as well: a pending offer's author is not a whitelisted author. So a publish **cannot
-decrypt an offer** — not the holders, not the author, not a reviewer. That is the composition a
-publish is meant to have: it builds only from agreements.
+**The agreement closes the publish path to an offer.** A pending offer has `hasAgreement == false`, so
+the publish gate refuses it. That is the composition a publish is meant to have: it builds only from
+agreements.
 
 **The reviewer path is the module's own condition.** `canPreview` asks the module's `canReview(genesis, signer)`
 first, which answers yes for a listed reviewer while the genesis is offered or agreed. Its second path
@@ -93,11 +97,11 @@ is the author's, and its third is ownership of the publication Safe the module's
 names, read live, on the same offer-or-agreement condition. A failed read refuses. The reviewer set
 is real — `setReviewer`, capped at 20, `onlySafe` — and the admin app's Preview is its surface.
 
-**Term 2 means the *holder* is the reader, not the author.** The press acts as the publication: the
-signature that authorises a render is a Safe owner's. An author who is not also a holder cannot decrypt
-their own admitted work through the press; they need a holder to run the render. In the common
-deployment the author *is* a holder, so the two collapse and the distinction is invisible — until it
-isn't.
+**Term 2 is the reader's gate, not the renderer's.** The `canRead` composition makes the holder the
+reader, not the author: a reader of one manuscript must hold the Safe it names. The press's publish
+decrypt asks only `hasAgreement`, so who may ask for a build is GATES-4's question, and the render
+opens every agreed item for the request. The distinction still matters wherever `canRead` gates a
+reader.
 
 ## What review looks like today
 

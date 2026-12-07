@@ -261,22 +261,23 @@ Mechanism: `canRead` (`:297-307`) and `canReview` (`:309-312`) return false unle
 reader holds the Safe it names.
 Mechanism: the contract takes `reader` as given (`:297`) and has no way to reach `safe.isOwner` for an
 arbitrary address in one call, so a correct on-chain answer is not the whole answer. The pairing is a
-caller obligation, and the caller in this tree does perform it: `src/shared/src/gates/index.ts:94-105`
-ANDs the `isOwner` read into the same predicate, reached from
-`src/press/actions/src/libs/decrypt.ts:38`. Evidence: the shape is visible in the signature; nothing in
-this tree calls the module's own `canRead`, so the obligation is unexercised for that entry point.
+caller obligation, and the composed gate in this tree does perform it: `src/shared/src/gates/index.ts`
+ANDs the `isOwner` read into the same predicate, exposed by the press's `canRead` adapter in
+`src/press/actions/src/libs/gates.ts`. Evidence: the shape is visible in the signature; the press
+render's publish path does not call this gate, so the obligation is unexercised there.
 Note: this is the one place where a correct on-chain answer is not the whole answer, and the reason
 this document exists in this shape.
 
-**`press-read-gate-composes-its-own`** `[GAP]` — The press calls the module's `canRead`, then ANDs in
-its own author check. `src/shared/src/gates/index.ts` composes `canRead(genesis, safeAddress)`
-with that check, and `canRead` admits an agreement or an offer for the safe, the genesis author and
-reviewers alike, so the module's answer alone would let an offer-stage read through.
-Offer-stage reviewers go through `canReview` (`src/press/actions/src/libs/gates.ts`), which asks the
-module and returns `reviewers[who] && (agreement || offer)`; the preview gate `canPreview` calls it,
-so a reviewer decrypts a preview. The publish path still asks for an owner of the author Safe, so a
-reviewer cannot decrypt a publish of an offer. Recorded as a gap, not fixed here. Evidence:
-`src/shared/src/gates/index.ts`.
+**`press-read-gate-composes-its-own`** — The press does not compose its own read on a publish:
+`src/press/actions/src/libs/decrypt.ts` asks the module's `hasAgreement(genesis)` (GATES-3), so a
+reviewer cannot decrypt a publish of an offer. The composition remains for a reader of one
+manuscript: `src/shared/src/gates/index.ts` ANDs the module's `canRead(genesis, safeAddress)` with
+the author verdict, and `canRead` admits an agreement or an offer, so the module's answer alone would
+let an offer-stage read through. Offer-stage reviewers go through `canReview`
+(`src/press/actions/src/libs/gates.ts`), which asks the module and returns
+`reviewers[who] && (agreement || offer)`; the preview gate `canPreview` calls it, so a reviewer
+decrypts a preview. Evidence: `src/shared/src/gates/index.ts`,
+`src/press/actions/src/libs/decrypt.ts`.
 
 ## Nobody
 

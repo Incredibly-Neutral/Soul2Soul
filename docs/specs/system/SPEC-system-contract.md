@@ -131,7 +131,7 @@ client (neutralpress) ── signature over "lit actions auth"
         │   reads: ENS→modules, config, Lens bodies
         ▼
 [SINGLE]  render/main.ts      dev: runner · preview, publish: Lit   → job.html (CID)
-        │   gate: canPublish (add), canRead or canPreview (decrypt), on-chain Base
+        │   gate: canPublish (add), hasAgreement or canPreview (decrypt), on-chain Base
         │   decrypt: Lit.Actions.Decrypt (Lit only)
         │   colophon: JSON-LD always; signed on publish, proof without `proofValue` when `unsigned`
         ▼

@@ -1730,8 +1730,8 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   ciphertext without its `dataToEncryptHash` is unverified: the encrypt action returns the ciphertext
   only, so the writer has no hash to store. If a read fails to decrypt, the fix is in that action
   (`src/shared/src/lit/actions/encrypt.ts`), which must return the hash the decrypt call needs.
-  Reading an encrypted note still has to pass the action's `canRead` gate
-  (`src/shared/src/gates/index.ts`: the module's `canRead(genesis, safeAddress)` + the author verdict)
+  Reading an encrypted note still has to pass the action's decrypt gate
+  (`src/shared/src/gates/index.ts` for `canPreview`, the module's `hasAgreement` for a publish)
   inside `decryptRaw`.
 - **The label**: frontmatter `label` is a short public name for the manuscript. `parseMarkdownNote`
   fills `ParsedNote.label`, trimmed, with a blank or non-string value resolving to `null` (no label,

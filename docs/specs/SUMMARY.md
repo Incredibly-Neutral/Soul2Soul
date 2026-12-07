@@ -106,8 +106,8 @@ client ── signature over "lit actions auth" ───▶
            reads: ENS→modules, config, content bodies; expands "ripples" (related content)
         ▼
 [RENDER]   dev: runner · preview, publish: Lit   → job.html (CID)
-  "single"  gate: canRead/canPublish (on-chain, Base) AND signer ∈ owners of the author Safe
-            (canRead: at the append block; the publication Safe and reviewers: live)
+  "single"  gate: canPublish (add), hasAgreement or canPreview (decrypt), on-chain Base
+            (canRead's ownership rule: at the append block; the publication Safe and reviewers: live)
            PKP: Lit.Actions.Decrypt (gated collections; Lit only)
            render: Handlebars → HTML
            provenance: embed the colophon; sign on publish, and `unsigned` skips only the key read
@@ -167,8 +167,9 @@ revokes only when neither holds, while a publish still treats a genesis with no 
 revoked. The manifest advertises `capabilities.offerPreview` beside `unsignedRender`; the press
 ignores it and the safe-app requires it for an offer row.
 
-**Decrypt gate.** A publish decrypts through `canRead`, unchanged. A preview decrypts through
-`canPreview`, which requires the genesis to sit under an agreement or an offer on every path: a
+**Decrypt gate.** A publish decrypts through `hasAgreement(genesis)`, the renderer's GATES-3. A preview
+decrypts through `canPreview`, which requires the genesis to sit under an agreement or an offer on
+every path: a
 listed reviewer; an owner of the publication Safe; or the manuscript's author, whom the module's
 `authorOf` records and whose drafts log names the same Safe, with `canAuthor` admitting the signer at
 the append block. Every read is fail-closed. Details in
