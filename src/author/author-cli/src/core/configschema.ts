@@ -51,17 +51,15 @@ export interface PinningEntry {
 }
 
 /**
- * One IPFS read/write endpoint. `url` is the gateway host (no scheme needed).
+ * One IPFS read endpoint. `url` is the gateway host (no scheme needed).
  *
- * `url` is optional because a layer may carry the credential alone
- * (`s2s config set ipfs.kubo.key …`): the gateway then comes from a lower layer
- * with the same provider. Only entries with a url are endpoints — see
- * `CliConfig.ipfs`.
+ * Writes go through the assisted-access gateway, which injects the upstream
+ * credential; there is no user-supplied IPFS write token. Only entries with a
+ * url are endpoints — see `CliConfig.ipfs`.
  */
 export interface IpfsEntry {
   provider: string;
   url?: string;
-  key?: string;
 }
 
 /**
@@ -75,7 +73,6 @@ export interface FileConfig {
   /** Explicit bundler endpoint (a non-Pimlico bundler); keyless by design. */
   bundler?: { url?: string };
   rpc?: {
-    drpc?: { key?: string };
     alchemy?: { key?: string };
     infura?: { key?: string };
     /**
@@ -84,7 +81,7 @@ export interface FileConfig {
      */
     custom?: { l1?: string[]; l2?: string[] };
   };
-  paymaster?: { key?: string; url?: string };
+  paymaster?: { url?: string };
   /**
    * Safe Transaction Service. Base URL and an optional API key: the public host
    * serves unauthenticated requests at a rate the queue commands can exceed.
@@ -179,8 +176,6 @@ export const CONFIG_FIELDS: readonly ConfigFieldSpec[] = [
   { path: 'pinning.*.url', env: [], url: true },
   { path: 'ipfs.*.provider', env: [] },
   { path: 'ipfs.*.url', env: [], url: true },
-  { path: 'ipfs.*.key', env: [], secret: true },
-  { path: 'rpc.drpc.key', env: ['S2S_DRPC_KEY', 'VITE_DRPC_API_KEY'], secret: true },
   { path: 'rpc.alchemy.key', env: ['S2S_ALCHEMY_KEY', 'VITE_ALCHEMY_KEY'], secret: true },
   { path: 'rpc.infura.key', env: ['S2S_INFURA_KEY', 'VITE_INFURA_KEY', 'INFURA_KEY'], secret: true },
   // MAINNET_RPC_URL / BASE_RPC_URL are deliberately NOT aliases here: they head
@@ -188,13 +183,8 @@ export const CONFIG_FIELDS: readonly ConfigFieldSpec[] = [
   // single explicit endpoint never costs the failover. See `resolveRpcs`.
   { path: 'rpc.custom.l1', env: ['S2S_RPC_L1'], list: true, url: true },
   { path: 'rpc.custom.l2', env: ['S2S_RPC_L2'], list: true, url: true },
-  {
-    path: 'paymaster.key',
-    env: ['S2S_PIMLICO_KEY', 'PIMLICO_KEY', 'PIMLICO_API_KEY'],
-    secret: true,
-  },
   // The two endpoints are independent escape hatches, not one setting: an
-  // explicit bundler with no Pimlico key means NO sponsorship (see
+  // explicit bundler with no gateway session means NO sponsorship (see
   // `bundlerEndpoints`), and a paymaster URL never moves the bundler.
   { path: 'bundler.url', env: ['S2S_BUNDLER_URL'], url: true },
   { path: 'paymaster.url', env: ['S2S_PAYMASTER_URL'], url: true },
@@ -277,7 +267,7 @@ export const ENV_ONLY_FIELDS: readonly ConfigFieldSpec[] = [
  * Env shorthands for the label maps. The env layer is flat and a `pinning`
  * entry is nested, so a generic `pinning.*.key` has no env name of its own; the
  * shorthands name the labels an operator is actually likely to export
- * (`S2S_PINATA_JWT` sets `pinning.pinata.key`). They stay separate from
+ * (`S2S_PINATA_GATEWAY` sets `pinning.pinata.url`). They stay separate from
  * CONFIG_FIELDS because a field spec's `env` is per-path, not per-label.
  */
 export const LABEL_ENV_SHORTHANDS: readonly {
@@ -285,12 +275,26 @@ export const LABEL_ENV_SHORTHANDS: readonly {
   path: string;
   env: readonly string[];
 }[] = [
-  { path: 'pinning.pinata.key', env: ['S2S_PINATA_JWT'] },
   { path: 'pinning.pinata.url', env: ['S2S_PINATA_GATEWAY'] },
   { path: 'pinning.filebase.key', env: ['S2S_FILEBASE_TOKEN'] },
   { path: 'ipfs.kubo.url', env: ['S2S_KUBO_GATEWAY'] },
-  { path: 'ipfs.kubo.key', env: ['S2S_KUBO_TOKEN'] },
 ];
+
+/**
+ * Leaves this CLI used to hold and no longer does.
+ *
+ * The gateway supplies these credentials (it injects the upstream secret), so a
+ * stale env var or config file must not quietly resurrect a local key path.
+ * `matchField` refuses them, which also makes `config set` / `config get` say
+ * the key is unknown. `pinning.pinata.key` is listed although `pinning.*.key`
+ * stays settable: Filebase keeps its own token, Pinata does not.
+ */
+export const REMOVED_PATHS: ReadonlySet<string> = new Set([
+  'rpc.drpc.key',
+  'paymaster.key',
+  'pinning.pinata.key',
+  'ipfs.kubo.key',
+]);
 
 /**
  * The bottom layer: constants compiled into the CLI, below `defaults.json`.
@@ -365,6 +369,9 @@ export function matchField(key: string): { spec: ConfigFieldSpec; path: string }
   // An unsafe segment never matches: `matchField` is the gate `config set`
   // passes through, so rejecting here keeps the walkers unreachable.
   if (key.split('.').some(isUnsafeSegment)) return undefined;
+  // Retired credentials are not a wildcard match either: a Pinata key under
+  // `pinning.*.key` is exactly the one the gateway supplies.
+  if (REMOVED_PATHS.has(key)) return undefined;
 
   const exact = CONFIG_FIELDS.find((spec) => spec.path === key);
   if (exact) return { spec: exact, path: key };
@@ -513,9 +520,13 @@ export function normalizeFileConfig(raw: Record<string, unknown> | undefined): F
     const entry = objectValue(value);
     if (!entry) continue;
     const url = textValue(entry.url);
-    const key = textValue(entry.key);
+    const provider = textValue(entry.provider) ?? label;
+    // Pinata's JWT is the gateway's, not the user's: a stale key in a file is
+    // dropped here rather than carried into a direct provider call. Filebase
+    // keeps its own token.
+    const key = provider === 'pinata' ? undefined : textValue(entry.key);
     pinning[label] = {
-      provider: textValue(entry.provider) ?? label,
+      provider,
       // Absent fields are OMITTED, never blanked: `mergeLabels` copies every
       // defined field, so a `key: ''` here would wipe the credential a lower
       // layer supplies for the same provider. Same rule as the `ipfs` map.
@@ -530,19 +541,18 @@ export function normalizeFileConfig(raw: Record<string, unknown> | undefined): F
     const entry = objectValue(value);
     if (!entry) continue;
     const url = textValue(entry.url);
-    const key = textValue(entry.key);
-    if (url === undefined && key === undefined) continue;
+    // No user-supplied IPFS write credential: the gateway injects the token.
+    if (url === undefined) continue;
     ipfs[label] = {
       provider: textValue(entry.provider) ?? label,
-      ...(url === undefined ? {} : { url }),
-      ...(key === undefined ? {} : { key }),
+      url,
     };
   }
   if (Object.keys(ipfs).length > 0) out.ipfs = ipfs;
 
   const rpcRaw = objectValue(raw.rpc);
   const rpc: NonNullable<FileConfig['rpc']> = {};
-  for (const provider of ['drpc', 'alchemy', 'infura'] as const) {
+  for (const provider of ['alchemy', 'infura'] as const) {
     const key = textValue(objectValue(rpcRaw?.[provider])?.key);
     if (key !== undefined) rpc[provider] = { key };
   }
@@ -555,7 +565,6 @@ export function normalizeFileConfig(raw: Record<string, unknown> | undefined): F
   if (Object.keys(rpc).length > 0) out.rpc = rpc;
 
   const paymaster = compact({
-    key: textValue(objectValue(raw.paymaster)?.key),
     url: textValue(objectValue(raw.paymaster)?.url),
   });
   if (paymaster) out.paymaster = paymaster;
