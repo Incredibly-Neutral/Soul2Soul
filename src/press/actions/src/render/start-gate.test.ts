@@ -5,8 +5,9 @@
  * body is fetched or decrypted. A publish asks `canPublish`, and when that is
  * false admits the author of content the site has carried: out of force AND
  * authored. A preview asks the trigger's deal first: a held genesis needs
- * `canPreview`, while an unheld one is an unpublished/local note with nothing
- * recorded to gate and is admitted without it. A refusal is ok:false and
+ * `canPreview`, while an unheld one is content the publication once held and no
+ * longer does, with nothing recorded to gate, so it is admitted without it. A
+ * refusal is ok:false and
  * reaches nothing downstream — no fetchById, no decrypt, no render.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -187,9 +188,9 @@ describe('render start gate — publish', () => {
 });
 
 describe('render start gate — preview', () => {
-  it('admits an unheld (unpublished) trigger without asking canPreview', async () => {
-    // The dev case: a local note the publication has never seen is not held by
-    // an agreement or an offer, so there is nothing recorded to gate. Asking
+  it('admits an unheld (retracted) trigger without asking canPreview', async () => {
+    // A trigger the publication once held and no longer does (retracted or
+    // rejected) has nothing recorded to gate, so the render is admitted. Asking
     // dealInForce first keeps this path free of canPreview module reads.
     vi.mocked(dealInForce).mockResolvedValue(false);
     vi.mocked(canPreview).mockResolvedValue(false);

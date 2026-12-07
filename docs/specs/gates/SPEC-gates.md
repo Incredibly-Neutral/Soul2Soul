@@ -176,10 +176,11 @@ ledger.
 
 A preview admits its caller against the trigger, the content id the caller asked to render
 (`triggeredContentIds[0]`, falling back to the body id). It asks `dealInForce(trigger)` first. A
-genesis the publication does not hold is an unpublished or local note: nothing is recorded to gate,
-so the render is admitted, which is what lets an author preview a note the publication has never
-seen (the `dev` path sends `preview` too). A held genesis, under an agreement or an open offer,
-needs `canPreview`.
+genesis the publication does not hold has nothing recorded to gate, so the render is admitted. The
+reachable case is content the publication once held and no longer does (retracted or rejected): the
+run removes the page and re-renders its destinations. A preview of a note the publication has never
+seen does not reach the render, because prep cannot fetch a version. A held genesis, under an
+agreement or an open offer, needs `canPreview`.
 
 Each collection item then faces its own genesis at the decrypt. An agreement admits it for every
 caller, because an agreed manuscript is public and lists for everyone (GATES-3). Only a genesis

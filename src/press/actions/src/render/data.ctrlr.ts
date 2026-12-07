@@ -317,8 +317,8 @@ export const initTemplateData = async (
 
     // ── Post-decryption integrity ──
     // Decryption proves nothing about authorship: anyone may encrypt to the
-    // publication PKP (only DECRYPTION is gated: `hasAgreement` on a publish,
-    // `dealInForce` in a preview), so an attacker can
+    // publication PKP (only DECRYPTION is gated: `hasAgreement` on a publish;
+    // on a preview `hasAgreement` first, then `canPreview` for an offer), so an attacker can
     // ship their own plaintext under a real deal's identity. The encrypted body
     // could not be hash-checked at rest (it is ciphertext), so this is the one
     // place the plaintext exists: bind it to the author-signed plaintextHash

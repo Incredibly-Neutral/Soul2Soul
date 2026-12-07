@@ -236,7 +236,7 @@ location. The `remove` array flows through `renderwithLitActions` unchanged into
 | `configCid`         | `string?`                                      | caller      |                                               |
 | `publication`       | ENS name                                       | caller      |                                               |
 | `unsigned`          | `boolean?`                                     | caller      | true for `dev` and `preview`; skips only the PKP key read inside `addAndSignMetadata`, so the colophon is embedded with its proof options and no `proofValue`. Absent/false keeps the signing attempt. Read by the render action released in 0.1.4; older actions ignore it. |
-| `preview`           | `boolean?`                                     | caller      | true for `dev` and `preview`, false for `publish`. Every deployed render reads it for the cache-refresh gate; the 0.1.4 render also uses it to choose the run's caller admission (`dealInForce` on the trigger, then `canPreview` only when held; an unheld trigger is an unpublished/local note and is admitted), the item gate (`hasAgreement` on a publish, or on a preview `hasAgreement` for everyone then `canPreview` for an offer), and to keep an offer-only genesis live in its revoke guard. The update action reads it to skip the per-page add gate, since a preview writes no publication root. |
+| `preview`           | `boolean?`                                     | caller      | true for `dev` and `preview`, false for `publish`. Every deployed render reads it for the cache-refresh gate; the 0.1.4 render also uses it to choose the run's caller admission (`dealInForce` on the trigger, then `canPreview` only when held; an unheld trigger has nothing recorded to gate and is admitted), the item gate (`hasAgreement` on a publish, or on a preview `hasAgreement` for everyone then `canPreview` for an offer), and to keep an offer-only genesis live in its revoke guard. The update action reads it to skip the per-page add gate, since a preview writes no publication root. |
 
 **Produces** `{ success, timestamp, job, html, logz, errors? }` where `job.html` = CID of the
 uploaded page, `job.path` = interpolated slug path, `job.revoked` set when the gate refused the
@@ -250,7 +250,7 @@ decryption, or when the genesis is out of force for this mode.
    the batched `getRecords` with that one key), no ENS walk; the record is one JSON document. A
    missing record, bad JSON, a bad shape or a major mismatch fails here with that reason stated
 3. `getDomainOwnerAndModules(publication, rpcs, protocolInfo.moduleFactory)` → `{ multisig, configModule, publicationModule }` (INV-4). The factory names both kinds and each answer is kept only when code sits at it.
-4. caller admission, once per run: a publish asks `canPublish`, and only when that is false admits the revocation path, which needs `isOutOfForce(genesis)` and an `ok` `canAuthorVerdict` for the genesis author whose page the site has carried. The ids differ: the admission judges the trigger, `triggeredContentIds[0]` (falling back to the body id), not the ripple destination. A preview asks `dealInForce(trigger)` first; an unheld trigger is an unpublished or local note with nothing recorded to gate and is admitted, while a held one asks `canPreview(trigger, publicationModule, signerAddress, rpcs)`. A caller admitted by neither is refused before the body is fetched
+4. caller admission, once per run: a publish asks `canPublish`, and only when that is false admits the revocation path, which needs `isOutOfForce(genesis)` and an `ok` `canAuthorVerdict` for the genesis author whose page the site has carried. The ids differ: the admission judges the trigger, `triggeredContentIds[0]` (falling back to the body id), not the ripple destination. A preview asks `dealInForce(trigger)` first; an unheld trigger has nothing recorded to gate and is admitted (content the publication once held and no longer does), while a held one asks `canPreview(trigger, publicationModule, signerAddress, rpcs)`. A caller admitted by neither is refused before the body is fetched
 5. `fetchById(signerId)` → body, where `signerId = job.sourceId ?? job.id`
 6. `getConfig(configCid, configModule)` → config
 7. `initTemplateData(...)` → decrypts body if `body.encryption` (a publish gates on `hasAgreement`
@@ -291,9 +291,10 @@ drafts module, so their half is `isOwner(readerSafe, signer)`, read only after t
 refuses, and a Safe the verdict named as the genesis author never falls back to it. **Preview changes
 the caller admission, the item gate and the revoke rule.** With `preview` true the render admits
 its caller once against the trigger. It asks `dealInForce(trigger)` first: a genesis the
-publication does not hold is an unpublished or local note, nothing is recorded to gate, and the
-render is admitted (this is how `s2s author preview` opens a note the publication has never seen).
-A held trigger asks `canPreview`, which requires an agreement or an offer on every path:
+publication does not hold has nothing recorded to gate, and the render is admitted. The reachable
+case is content the publication once held and no longer does (retracted or rejected), where the run
+removes the page and re-renders its destinations. A held trigger asks `canPreview`, which requires
+an agreement or an offer on every path:
 `hasAgreement` and `hasOffer` are read first, and when neither is true the render refuses before any
 author or Safe read. It then admits the contract's `canReview(genesis, signer)`, a listed reviewer,
 which already requires an agreement or an offer; or the manuscript's author, whose Safe the

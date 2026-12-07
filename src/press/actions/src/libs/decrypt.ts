@@ -71,8 +71,9 @@ const renderAdmits = async (
  *
  * Returns undefined when the caller is not allowed to read the body or when
  * decryption failed (same truthiness contract the callers already rely on).
- * A gate read that throws propagates: it must fail the job, not be reported as
- * a refusal.
+ * A gate read that throws propagates to the caller, which decides: the page job
+ * fails, while a collection item is recorded as an availability entry and
+ * skipped.
  */
 export const decryptRaw = async (
   pkpId: string,

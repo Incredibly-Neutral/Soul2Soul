@@ -315,11 +315,12 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
     //
     // A preview asks the trigger's deal first. A genesis the publication holds
     // (agreement or open offer) needs a previewer, so canPreview decides. A
-    // genesis it does not hold is an unpublished/local note: nothing is
-    // recorded to gate, so it is admitted. This is what lets `s2s author
-    // preview` render a note the publication has never seen (sequence.ts sends
-    // preview=true for dev). dealInForce is asked first so the dev case pays no
-    // canPreview module reads.
+    // genesis it does not hold has nothing recorded to gate, so it is admitted.
+    // The reachable case is content the publication once held and no longer
+    // does (retracted or rejected): the run removes the page and re-renders its
+    // destinations. A note the publication has never seen never reaches the
+    // render, because prep cannot fetch a version. dealInForce is asked first
+    // so this case pays no canPreview module reads.
     //
     // The individual collection items are not caller-gated again: their decrypt
     // admits an agreed genesis for everyone (GATES-3), and a preview item under
