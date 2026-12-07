@@ -47,6 +47,12 @@
 > fallback. Records is skipped when its own factory has not approved the target. See
 > [Upgrading the author modules](#upgrading-the-author-modules-s2s-author-upgrade).
 >
+> **Gateway-only provider credentials (2026-12-07):** the CLI holds no DRPC, Pimlico, Pinata or
+> Kubo credential; the assisted-access gateway injects them. `bundler.url` and `paymaster.url`
+> stay explicit, and a live session supplies `<gateway>/pimlico/rpc/<chainId>` for both roles.
+> See [Config file](#config-file-bring-your-own-infra) and
+> [Routing](#s2s-support-the-assisted-access-session).
+>
 > **Blank-slate rule (SPEC-author-hosts):** this package reuses **only** what already lives in
 > `@s2s/soul2soul-shared`. It never imports `neutralpress`/`0xobsidian` internals; every runtime
 > adapter is written fresh for node.
@@ -188,7 +194,7 @@ silent no-op:
 | `--owner <addr>,...` | (new) Initial Safe owners; defaults to empty (single initial signer). |
 | `--key <0x…>` | (author new) Private key to store. Without it the key is read from stdin when stdin is not a TTY (`echo 0x… \| s2s author new zomi`); with neither, a fresh phrase is generated (see below). |
 | `--mnemonic <words>` | (author new) BIP39 phrase to restore from — the key is derived at `m/44'/60'/0'/0/0`. A piped line that is not a single `0x…` word is read as a phrase too. |
-| `-s`, `--supported` | (author new) Ask the gateway for paymaster support for the new author's predicted Safe before the contracts install: the signup stores the session and marks the row supported, and the deploy then runs routed through the gateway. A failed request warns, reports `requested: false`, and the install continues without a session: it is skipped when no local Pimlico key supplies a bundler. |
+| `-s`, `--supported` | (author new) Ask the gateway for paymaster support for the new author's predicted Safe before the contracts install: the signup stores the session and marks the row supported, and the deploy then runs routed through the gateway. A failed request warns, reports `requested: false`, and the install continues without a session: it is skipped unless an explicit `bundler.url` supplies one. |
 | `--clear` | (author bio) Delete the `bio` record instead of writing it; a `<text>` positional alongside it is a usage error. |
 | `--check` | (author rename) Report whether `<new>` is available and why not; sends nothing. Any spelling may be checked. |
 | `--registry <address>` | (author rename) Registry address to use instead of `contracts.registry`. |
@@ -223,11 +229,13 @@ The nested shape, one section per service:
 
 ```json
 { "environment": "prod",
-  "pinning": { "pinata": { "provider": "pinata", "key": "…", "url": "gateway.example" } },
-  "ipfs":    { "kubo":   { "provider": "kubo",   "url": "gw.example", "key": "…" } },
-  "rpc":     { "drpc": { "key": "…" }, "custom": { "l1": ["…"], "l2": ["…"] } },
+  "pinning": { "pinata":   { "provider": "pinata",   "url": "gateway.example" },
+               "filebase": { "provider": "filebase", "key": "…" } },
+  "ipfs":    { "kubo": { "provider": "kubo", "url": "gw.example" } },
+  "rpc":     { "alchemy": { "key": "…" }, "infura": { "key": "…" },
+               "custom": { "l1": ["…"], "l2": ["…"] } },
   "bundler": { "url": "…" },
-  "paymaster": { "key": "…", "url": "…" },
+  "paymaster": { "url": "…" },
   "filecoin":  { "chain": "mainnet", "rpcUrl": "…", "sessionKeyFile": "…" },
   "safeTx": { "url": "https://safe-transaction-base.safe.global", "key": "…" },
   "lit": { "accountKey": "…", "usageKey": "…", "encryptActionCid": "Qm…", "decryptActionCid": "Qm…" },
@@ -240,37 +248,41 @@ The nested shape, one section per service:
   — an operator may pin to several providers and read through several gateways at once — while
   `paymaster`, `bundler`, `filecoin`, `lit`, `ens`, `github` are singletons (`rpc` is a singleton
   holding the named key providers).
+- **The gateway holds four credentials; the file does not.** `rpc.drpc.key`, `paymaster.key`,
+  `pinning.pinata.key` and `ipfs.kubo.key` are not leaves of this surface: the assisted-access
+  gateway injects the upstream secrets, so `S2S_DRPC_KEY`, `S2S_PIMLICO_KEY`, `S2S_PINATA_JWT` and
+  `S2S_KUBO_TOKEN` set nothing. The rest stay user-supplied for one of two reasons:
+  `pinning.filebase.key`, `rpc.alchemy.key`, `rpc.infura.key`, `rpc.custom.*`, `safeTx.key`,
+  `filecoin.*`, `lit.*`, `github.token` and `gateway.token` have no gateway route, while
+  `ipfs.kubo.url` and `pinning.pinata.url` are public read hosts, not credentials.
 - **Merge rules differ by kind.** A label entry merges **field by field** while the provider stays
-  the same: a custom `ipfs.kubo.key` keeps the lower layer's `url`, and a lone `ipfs.kubo.url`
-  keeps the lower `key` — a token for a gateway you did not restate is exactly the case that
-  matters, and `ipfs.<label>.url` / `.key` are independently optional. The same holds for
-  `pinning.<label>`: an absent field is **omitted**, never blanked, so
-  `config set pinning.pinata.url …` keeps the JWT the layer below supplies. Naming a **different**
-  provider replaces the entry whole (a Kubo token means nothing to a pinning service); provider
-  identity is the *only* isolation rule, and a credential is inherited within a provider, never
-  across one. A singleton merges field by field (a custom `paymaster.key` keeps the default
-  `paymaster.url`); a list is **replaced**, never concatenated. Entries are copied, never aliased,
-  so one `loadConfig` call's env can never leak into the next.
+  the same: a custom `pinning.filebase.key` keeps the lower layer's `provider`, and a lone
+  `ipfs.kubo.url` keeps every other field the layer below supplies — an absent field is
+  **omitted**, never blanked, so `config set pinning.pinata.url …` changes only that URL.
+  Naming a **different** provider replaces the entry whole (a Filebase token means nothing to a
+  pinning service); provider identity is the *only* isolation rule, and a credential is inherited
+  within a provider, never across one. A singleton merges field by field (a custom `safeTx.key`
+  keeps the default `safeTx.url`); a list is **replaced**, never concatenated. Entries are copied,
+  never aliased, so one `loadConfig` call's env can never leak into the next.
 - **Two ERC-4337 endpoints, two leaves, and a session that can stand in for both.**
-  `bundler.url` is the bundler and `paymaster.url` the paymaster; a Pimlico key derives **both**
-  (`https://api.pimlico.io/v2/<chainId>/rpc?apikey=<key>`, the same URL for the two roles, which is
-  how Pimlico exposes them). Each URL is its own escape hatch, resolved independently:
-  `bundlerUrl = bundler.url ?? pimlico`, `paymasterUrl = paymaster.url ?? pimlico`. With no key, a
-  live gateway session supplies `pimlico` as `<gateway>/pimlico/rpc/<chainId>` for both roles,
-  because the gateway injects the upstream secret; an expired session, or one bound to another
-  Safe, supplies neither. An explicit bundler with no key and no session therefore means
+  `bundler.url` is the bundler and `paymaster.url` the paymaster. Each URL is its own escape hatch,
+  resolved independently: `bundlerUrl = bundler.url ?? pimlico`, `paymasterUrl = paymaster.url ??
+  pimlico`. There is no local Pimlico key to derive them from. When a role has no explicit URL, a
+  live gateway session supplies `pimlico` as `<gateway>/pimlico/rpc/<chainId>`, because the gateway
+  injects the upstream secret; an expired session, or one bound to another
+  Safe, supplies neither. An explicit bundler with no session and no `paymaster.url` therefore means
   **no sponsorship** (`paymasterUrl` undefined, the userOp runs unsponsored) — never "call the
   bundler as if it were a paymaster" — and an explicit paymaster URL never moves the bundler. The
   legacy flat keys map to their own leaves (`bundlerUrl` → `bundler.url`, `paymasterUrl` →
   `paymaster.url`), not onto one shared path.
 - **Keys are dotted paths** into that shape, one-for-one with the registry in `core/configschema.ts`
-  — `s2s config set pinning.pinata.key <jwt>`, `s2s config set rpc.custom.l1 https://a,https://b`,
-  `s2s config unset paymaster.key --local`. A map key is `*` in a registry path and concrete on the
+  — `s2s config set pinning.filebase.key <token>`, `s2s config set rpc.custom.l1 https://a,https://b`,
+  `s2s config unset bundler.url --local`. A map key is `*` in a registry path and concrete on the
   command line (`ipfs.kubo.url`). `s2s config list` shows the resolved set, `s2s config get <path>`
   one leaf; `s2s config path` prints the four file locations (custom, project, legacy, defaults)
   plus the two env-file paths, so a caller can see where each layer lives on this machine.
 - **Secrets are masked** in `get`/`list` output (`maskSecret`), and a URL that carries a
-  credential is masked per value — `https://api.pimlico.io/v2/1/rpc?apikey=********`, the endpoint
+  credential is masked per value — `https://bundler.example/rpc?apikey=********`, the endpoint
   stays readable. That applies to the label-map URLs too (`pinning.<label>.url`,
   `ipfs.<label>.url`), so a gateway carrying `?token=` is masked in `get`, in `list` and in the
   `setup` wizard's `[source: value]` preview. An empty leaf is **not** masked (there is nothing to
@@ -328,13 +340,18 @@ The nested shape, one section per service:
 
 `config set` is the durable, scriptable way to set one value; `setup` is the guided pass for
 someone who does not know which keys exist yet. It walks the services in a fixed order — **pinning,
-ipfs, rpc, paymaster, filecoin** — and for each asks one question showing the value that is in
+ipfs, rpc, filecoin** — and for each asks one question showing the value that is in
 effect *and where it comes from* (`custom: pi…abcd`, `legacy: …`, `defaults: …`, `builtin: …`,
 `unset`). Enter keeps it; pasting replaces it.
 
-- **It asks about pinning, ipfs, rpc, paymaster and filecoin only.** Never `lit` or `ens` (fixed
-  protocol values that ship in `defaults.json`), never `github` (resolved at publish time), never
-  `privateKey` (the author store's job).
+- **It asks about pinning, ipfs, rpc and filecoin only.** Never `lit` or `ens` (fixed protocol
+  values that ship in `defaults.json`), never `github` (resolved at publish time), never
+  `privateKey` (the author store's job). The credentials the gateway injects
+  (`pinning.pinata.key`, `ipfs.kubo.key`, `rpc.drpc.key`, `paymaster.key`) are not part of the
+  surface, so the wizard cannot ask for them: it asks the Pinata gateway host, the Filebase token,
+  the Kubo gateway URL, the Alchemy and Infura keys, and the Filecoin session-key file, chain and
+  RPC URL. It does not ask for `paymaster.url` or the `rpc.custom.*` lists; those are set with
+  `config set`.
 - **It writes one file: the custom layer.** Pasted values go to `~/.config/s2s/custom.json`; the
   project file is never a wizard output (a project file is a deliberate override, not something
   dropped in the current directory), and defaults are never copied — accepting a default writes
@@ -402,7 +419,7 @@ signature }`. `--url <origin>` overrides the configured `gateway.url` for this r
   through the gateway, so the first userOp it sends is the Safe's own deployment. That is why the
   gateway accepts a Safe with no code. A refused or unreachable signup warns, reports
   `support.requested: false`, and the install continues without a session, so it is skipped
-  when no local Pimlico key supplies a bundler; the author is created either way.
+  unless an explicit `bundler.url` supplies one; the author is created either way.
   A Safe that is already deployed is still owner-checked on every userOp, so `-s` grants no
   ownership. The install reloads the config after the session is stored and installs as the new
   identity, so the deploy carries the new author's token and never one recorded for another Safe.
@@ -414,31 +431,32 @@ gateway.expiresAt` and the merge precedence apply. The env names are `S2S_GATEWA
 **hidden**: `config get` returns no value and `config list` omits it, because the Safe is session
 state, not a preference; `support status` is the command that reports it.
 
-**Routing.** When `gateway.url` and a non-expired `gateway.token` are both present, provider calls
-move under that origin, and every routed request carries `Authorization: Bearer <gateway.token>`
-and none of the provider credential — the gateway injects the upstream secret. The provider key
-stays in config; routing ignores it rather than deleting it. A session whose `gateway.safe` names a
-different Safe than the active stored author is not used, even when the refresh could not run — a
-token minted for one identity must not sign another's traffic. When either Safe is unknown the
-session is used, which is what every pre-marker install did.
+**Routing.** When `gateway.url` and a non-expired `gateway.token` are both present, the calls the
+CLI builds for Pinata, Kubo and Glif Filecoin move under that origin, and every routed request
+carries `Authorization: Bearer <gateway.token>`. There is no provider credential to carry:
+`rpc.drpc.key`, `paymaster.key`, `pinning.pinata.key` and `ipfs.kubo.key` are not settings of this
+CLI, because the gateway injects the upstream secret. An explicit URL always stays direct, Pimlico
+or not, and wins over the session; the session supplies the Pimlico endpoint only for an
+ERC-4337 role with no explicit URL. Without a live session a Pinata or Kubo write has no
+credential and fails, and the error names `s2s support request`. A session whose `gateway.safe`
+names a different Safe than the active stored author is not used, even when the refresh could not
+run — a token minted for one identity must not sign another's traffic. When either Safe is unknown
+the session is used, which is what every pre-marker install did.
 
 | from | to |
 |---|---|
-| `bundler.url` / `paymaster.url` at `https://api.pimlico.io/v2/<chain>/rpc?apikey=…` | `<gateway>/pimlico/rpc/<chain>`, query dropped |
-| the URL `rpc.drpc.key` derives, `https://lb.drpc.live/<net>/<key>` | `<gateway>/drpc/rpc/<chainId>` |
 | `pinning.pinata` (upload and pin-by-hash) | `<gateway>/pinata/pinning/…` |
 | `ipfs.kubo` writes | `<gateway>/kubo/api/v0/…` |
 | `filecoin.rpcUrl`, when it is a Glif endpoint | `<gateway>/filecoin/rpc/<chainId>` |
+| an explicit `bundler.url` / `paymaster.url`, Pimlico or not | stays direct; wins over the session |
 
-Only those endpoints move. An explicit RPC URL, a non-drpc `rpc.custom.*` URL, a
-non-Pimlico bundler/paymaster, a non-Glif Filecoin RPC, Filebase and `safeTx.url` stay direct with
-their own credentials. A `rpc.custom.l1`/`l2` entry is treated like the derived URL: when it equals
-`https://lb.drpc.live/<net>/<key>` for the configured `rpc.drpc.key`, it moves to
-`<gateway>/drpc/rpc/<chainId>`; any other custom URL stays direct. The Safe Transaction Service is
-read with GETs, and the gateway accepts POST
-only, so reads cannot go through it. The Filecoin chain id is 314 for mainnet and 314159 for
-calibration, taken from the Glif URL when it names one and from `filecoin.chain` otherwise. The
-Filecoin direct-signer path (`init(chain)`) takes no RPC URL and stays direct.
+Only those endpoints move. Every explicit URL stays direct, Pimlico or not: an RPC URL from
+`rpc.custom.*`, `bundler.url`, `paymaster.url`, a non-Glif Filecoin RPC, Filebase and `safeTx.url`
+are used as given, and the session does not override them. The Safe Transaction Service is read
+with GETs, and the gateway accepts POST only, so reads cannot go through it. The Filecoin chain id
+is 314 for mainnet and 314159 for calibration, taken from the Glif URL when it names one and from
+`filecoin.chain` otherwise. The Filecoin direct-signer path (`init(chain)`) takes no RPC URL and
+stays direct.
 
 Pinata's pin-by-hash request goes to the gateway, but its `sourceIpfs.apiUrl` is the configured
 public Kubo gateway (`<ipfs.kubo.url>/api/v0`), not the assisted-access gateway: Pinata fetches
@@ -507,7 +525,7 @@ value falls back to `~/.config`) is written mode `0600`, atomically (tmp + renam
   predicts the author Safe for the key it was given (same `s2s_${eoa}` salt as `author info`) and
   writes that back. The order is deliberate: prediction is a network read, and an interrupted or
   slow one must not cost the key the user just pasted. The endpoint comes from
-  `buildRpcEndpoints(config).L2[0]` — the same DRPC → public → Alchemy → Infura chain every other
+  `buildRpcEndpoints(config).L2[0]` — the same public → Alchemy → Infura fallback chain every other
   author path uses, *not* the explicit `rpc.custom.l2` list, which is usually empty. A failed read (or the
   genuinely empty list) leaves `safe: null` and warns instead of failing: the key is the
   irreplaceable part, the Safe is re-derivable. `author info` and `author init` write the Safe back when the
@@ -580,15 +598,12 @@ undeployed on mainnet until a publication needs it — the plugin's asymmetry,
 reproduced deliberately. `author init` is idempotent, deploys the Safe when it is not live, and
 installs the author contracts on it
 ([below](#installing-the-author-contracts)); `author new` does the same inline, after the key is
-filed. Both steps need an L2 RPC; `init` also
-needs an ERC-4337 endpoint: `S2S_PIMLICO_KEY` (what the plugin stores as
-`pimlico_key`) is one — the per-chain Pimlico URL is derived and doubles as
-bundler and paymaster. A live support session is the other: with no local key,
-both URLs come from it as `<gateway>/pimlico/rpc/<chainId>`, which is how a fresh
-`author new -s` deploys with nothing stored locally. `S2S_BUNDLER_URL` /
-`S2S_PAYMASTER_URL` (or `config set bundler.url` / `paymaster.url`) remain as
-escape hatches for a different bundler and a different paymaster, independently:
-an explicit bundler with no key and no session means the userOp runs
+filed. Both steps need an L2 RPC; `init` also needs an ERC-4337 endpoint, and there is no local
+Pimlico key for one. A live support session is the endpoint: it supplies
+`<gateway>/pimlico/rpc/<chainId>` for both roles, which is how a fresh `author new -s` deploys with
+nothing stored locally. `S2S_BUNDLER_URL` / `S2S_PAYMASTER_URL` (or `config set bundler.url` /
+`paymaster.url`) remain as escape hatches for a different bundler and a different paymaster,
+independently: an explicit bundler with no session and no `paymaster.url` means the userOp runs
 **unsponsored**, not that the bundler is also the paymaster.
 
 The env files exist because **the CLI ships to people who do not have this
@@ -627,8 +642,8 @@ s2s config get ipfs.kubo.url      # prints the *effective* value (env may win)
 s2s config list --json            # full effective surface, secrets masked
 ```
 
-Keys marked `secret` in the registry (`pinning.*.key`, `ipfs.*.key`,
-`rpc.*.key`, `paymaster.key`, `lit.*Key`, `github.token`) are **masked** in
+Keys marked `secret` in the registry (`pinning.*.key`, `rpc.*.key`,
+`safeTx.key`, `lit.*Key`, `github.token`) are **masked** in
 `get`/`list` output, and `set --local` warns when a secret lands in the project
 file (commit risk — keep secrets in the custom file or gitignore
 `.s2sconfig.json`). Leaves marked `url` (`rpc.custom.*`, `bundler.url`,
@@ -1605,25 +1620,28 @@ lists the env names; every one is also settable in a config file as a dotted pat
 | `LIT_USAGE_KEY` | render paths; `encryption: true` notes | — | Lit usage key passed to the action runs, and the key the encrypt seam (`core/encrypt.ts`) passes to `LitService.encrypt`. |
 | `GITHUB_TOKEN` / `S2S_GITHUB_TOKEN` | `new` | — | GitHub token for the assets/config build (`ConfigBuilder`). |
 | `S2S_KUBO_GATEWAY` | uploads | `ipfs.transport-union.dev` | Kubo RPC gateway. |
-| `S2S_KUBO_TOKEN` | token-gated | — | Kubo bearer token (renders use it as `_ipfsGatewayAuth`). |
-| `S2S_PINATA_JWT` / `S2S_PINATA_GATEWAY` | backups | — | Pinata pinning leg. |
+| `S2S_PINATA_GATEWAY` | backups | — | Public Pinata gateway (`pinning.pinata.url`); the write credential is injected by the assisted-access gateway. |
 | `S2S_FILEBASE_TOKEN` | backups | — | Filebase pinning leg. |
 | `S2S_RUNNER_URL` | preview in `dev` mode | `https://run.transport-union.dev/run` | Lit-action runner. A preview renders through it when the publication's latest entry is plaintext or unreadable, when no entry exists (silently for a plaintext note), or when the pinned render action cannot run unsigned. |
 | `S2S_RPC_L1` / `S2S_RPC_L2` | — | fallback chain | Explicit comma-separated L1/L2 RPC lists. Set **both** ⇒ they replace the derived chains; one alone heads its own chain and keeps the failover behind it. |
-| `MAINNET_RPC_URL` / `BASE_RPC_URL` | — | fallback chain | Not aliases of the two above: they take the head of their own chain (the DRPC slot of shared `buildFallbackRpcs`), so an explicit endpoint never costs the Alchemy/Infura/public fallbacks. |
+| `MAINNET_RPC_URL` / `BASE_RPC_URL` | — | fallback chain | Not aliases of the two above: each takes the head of its own chain, ahead of the public, Alchemy and Infura fallbacks, so an explicit endpoint never costs those |
 | `S2S_ENS_REGISTRY` | — | protocolInfo | Override the ENS OpenSubdomainRegistry address. |
 | `S2S_REGISTRY_ADDRESS` | `author rename` | `0x6850A2DDD3C67865E69876e0CCc23c85F2533c85` | The handle registry (`contracts.registry`). A codeless address is reported as not deployed yet. |
 | `S2S_FILECOIN_CHAIN` | filecoin | `mainnet` | `mainnet` or `calibration`. |
 | `S2S_FILECOIN_RPC` | filecoin | `https://api.node.glif.io/rpc/v1` | Filecoin JSON-RPC. |
 | `S2S_FILECOIN_SESSION_KEY` | filecoin (protocol-payer) | — | Path to a `session-key.json`. Mutually exclusive with private key. |
 | `S2S_FILECOIN_PRIVATE_KEY` | filecoin (direct) | — | Direct Filecoin signer key. Mutually exclusive with session key. |
-| `S2S_PIMLICO_KEY` | `new`, `author init` | — | Pimlico API key — the only value stored. Endpoints are derived per chain: `https://api.pimlico.io/v2/<chainId>/rpc?apikey=<key>`, serving bundler *and* paymaster. |
-| `S2S_BUNDLER_URL` | `new`, `author init` (optional) | — | Escape hatch (`bundler.url`): explicit bundler RPC, overriding the derived Pimlico URL. On its own — no Pimlico key, no `paymaster.url` — it means **no sponsorship** (`paymasterUrl` undefined), never "reuse the bundler URL as the paymaster". |
-| `S2S_PAYMASTER_URL` | (optional) | — | Escape hatch (`paymaster.url`): explicit paymaster RPC, overriding the Pimlico one. Never moves the bundler. |
+| `S2S_BUNDLER_URL` | `new`, `author init` (optional) | — | Escape hatch (`bundler.url`): explicit bundler RPC, overriding the session's Pimlico route. On its own — no session, no `paymaster.url` — it means **no sponsorship** (`paymasterUrl` undefined), never "reuse the bundler URL as the paymaster". |
+| `S2S_PAYMASTER_URL` | (optional) | — | Escape hatch (`paymaster.url`): explicit paymaster RPC, overriding the one a live session supplies. Never moves the bundler. |
 | `S2S_ENTRY_POINT` | `new` (override) | `0.7` | EntryPoint version the bundler serves (`0.6`/`0.7`). Not free: it selects the Safe4337Module in each Safe's initializer, so it is part of the Safe's address. Keep `0.7` to match the plugin; `new` warns when overridden. |
 | `S2S_SAFE_TX_URL` | `signer add`/`propose`/`rotate`/`queue`/`confirm` | `https://safe-transaction-base.safe.global` | Safe Transaction Service base URL (`safeTx.url`). Unset on a `dev` deployment means those commands refuse with a usage error rather than fetching a relative URL. |
 | `S2S_SAFE_TX_API_KEY` | — (optional) | — | Service API key (`safeTx.key`, secret, masked on read), sent as `Authorization: Bearer`. The public host answers unauthenticated and rate-limits instead. |
 | `S2S_ENV` | — | `prod` | `dev` → dev protocol gateways/factories + dev Lit. |
+
+The provider credentials the gateway injects are not env names of this CLI: `S2S_DRPC_KEY` /
+`VITE_DRPC_API_KEY`, `S2S_PIMLICO_KEY` / `PIMLICO_KEY` / `PIMLICO_API_KEY`, `S2S_PINATA_JWT` and
+`S2S_KUBO_TOKEN` are gone from the surface, and no config leaf sits behind them.
+`S2S_FILEBASE_TOKEN` stays local because the gateway has no Filebase route.
 
 ## Architecture (blank-slate host)
 
@@ -1866,7 +1884,7 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   re-render so the revoked path stops resolving. Revoke-path derivation honors the real on-chain
   `localePaths` (read via Records `getRecord('config')` → config CID → mapping), falling back to
   the legacy `/${locale}` prefix scheme when the map can't be resolved.
-- **new**: requires `--repo` + an ERC-4337 endpoint (`S2S_PIMLICO_KEY`). `createFeed` is a **stub returning the zero
+- **new**: requires `--repo` + an ERC-4337 endpoint (`S2S_BUNDLER_URL` or a live support session). `createFeed` is a **stub returning the zero
   address** — Lens feed creation is not wired headless (see gaps).
 
 ### A folder is one collection

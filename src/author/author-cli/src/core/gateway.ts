@@ -5,7 +5,6 @@
 // present and the token has not expired, provider calls move to the gateway:
 //
 //   pimlico   https://api.pimlico.io/v2/<chain>/rpc?apikey=…  → <gw>/pimlico/rpc/<chain>
-//   drpc      https://lb.drpc.live/<net>/<key>                → <gw>/drpc/rpc/<chainId>
 //   pinata    https://api.pinata.cloud/pinning/…              → <gw>/pinata/pinning/…
 //   kubo      https://<kubo-host>/api/v0/…                    → <gw>/kubo/api/v0/…
 //   filecoin  https://api.node.glif.io/rpc/v1                 → <gw>/filecoin/rpc/<chainId>
@@ -139,57 +138,8 @@ export function gatewayPimlicoUrl(session: GatewaySession, chainId: number): str
   return `${base(session)}/pimlico/rpc/${String(chainId)}`;
 }
 
-export function gatewayDrpcUrl(session: GatewaySession, chainId: number): string {
-  return `${base(session)}/drpc/rpc/${String(chainId)}`;
-}
-
 export function gatewayFilecoinUrl(session: GatewaySession, chainId: number): string {
   return `${base(session)}/filecoin/rpc/${String(chainId)}`;
-}
-
-/**
- * Rewrite a Pimlico endpoint that names its key in the query. A Pimlico URL
- * without `apikey` is an explicit endpoint someone else operates, so it stays
- * direct.
- */
-export function routePimlicoUrl(
-  url: string,
-  session: GatewaySession | undefined,
-): string {
-  if (session === undefined) return url;
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return url;
-  }
-  if (parsed.hostname !== 'api.pimlico.io') return url;
-  if (!parsed.searchParams.has('apikey')) return url;
-  const match = /^\/v2\/(\d+)\/rpc\/?$/.exec(parsed.pathname);
-  if (match === null) return url;
-  return gatewayPimlicoUrl(session, Number(match[1]));
-}
-
-/** The drpc URL the configured key derives for one network. */
-export function drpcKeyUrl(network: 'eth' | 'base', key: string): string {
-  return `https://lb.drpc.live/${network}/${key}`;
-}
-
-/**
- * Rewrite a drpc URL only when it is exactly the one the configured key
- * derives. A custom endpoint stays direct even if it points at the drpc host:
- * the key path is the one the gateway replaces.
- */
-export function routeDrpcChain(
-  chain: readonly string[],
-  network: 'eth' | 'base',
-  chainId: number,
-  key: string | undefined,
-  session: GatewaySession | undefined,
-): string[] {
-  if (session === undefined || key === undefined) return [...chain];
-  const derived = drpcKeyUrl(network, key);
-  return chain.map((url) => (url === derived ? gatewayDrpcUrl(session, chainId) : url));
 }
 
 /**

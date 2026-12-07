@@ -75,12 +75,13 @@ export const newPublication: CommandSpec = {
       );
     }
 
-    // Endpoints are per-chain: a Pimlico key yields one URL per chain id.
+    // Endpoints are per-chain and come from bundler.url / paymaster.url or the
+    // live gateway session.
     const l1Endpoints = bundlerEndpoints(ctx.config, mainnet.id);
     const l2Endpoints = bundlerEndpoints(ctx.config, base.id);
     if (!l1Endpoints || !l2Endpoints) {
       throw new Error(
-        '`new` needs an ERC-4337 bundler — set S2S_PIMLICO_KEY (or S2S_BUNDLER_URL).',
+        '`new` needs an ERC-4337 bundler — set bundler.url (S2S_BUNDLER_URL) or run `s2s support request`.',
       );
     }
 

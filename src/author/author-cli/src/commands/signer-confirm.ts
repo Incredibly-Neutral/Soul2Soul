@@ -188,10 +188,10 @@ export interface PayerInput {
 export async function eoaPayerReason(input: PayerInput): Promise<string | undefined> {
   if (input.selfPaid) return '--self-paid';
   if (input.bundlerUrl === undefined) {
-    return 'no bundler configured — set S2S_PIMLICO_KEY or S2S_BUNDLER_URL';
+    return 'no bundler configured — set bundler.url (S2S_BUNDLER_URL) or run `s2s support request`';
   }
   if (input.paymasterUrl === undefined) {
-    return 'no paymaster configured — set S2S_PIMLICO_KEY or S2S_PAYMASTER_URL';
+    return 'no paymaster configured — set paymaster.url (S2S_PAYMASTER_URL) or run `s2s support request`';
   }
   if (input.threshold !== 1) {
     return `the Safe is ${String(input.threshold)}-of-${String(input.owners)}, so a sponsored send would need ${String(input.threshold)} signatures while this build signs one`;

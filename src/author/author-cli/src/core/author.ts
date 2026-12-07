@@ -1147,7 +1147,7 @@ export async function renderContent(
     undefined,
     opts.remove !== undefined && opts.remove.length > 0 ? opts.remove : undefined,
     undefined,
-    ctx.config.ipfs.primary?.key ? `Bearer ${ctx.config.ipfs.primary.key}` : undefined,
+    undefined,
     opts.revoke,
   );
 

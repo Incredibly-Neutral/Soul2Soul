@@ -518,9 +518,10 @@ on the next confirmation attempt instead of leaving the old key filed.
    An empty slot reads as no handler, and the reason says the module is not installed.
 
    Anything else sends it as a plain transaction from the EOA, whose gas the EOA pays, and the
-   human output names the condition that failed: `--self-paid`, `no bundler configured — set
-   S2S_PIMLICO_KEY or S2S_BUNDLER_URL`, `no paymaster configured — set S2S_PIMLICO_KEY or
-   S2S_PAYMASTER_URL`, `the Safe is 2-of-2, so a sponsored send would need 2 signatures while this
+   human output names the condition that failed: `--self-paid`,
+   `` no bundler configured — set bundler.url (S2S_BUNDLER_URL) or run `s2s support request` ``,
+   `` no paymaster configured — set paymaster.url (S2S_PAYMASTER_URL) or run `s2s support request` ``,
+   `the Safe is 2-of-2, so a sponsored send would need 2 signatures while this
    build signs one`, the module not enabled, the slot holding no handler, or the handler being some
    other address. The two
    settings are named separately because `bundlerEndpoints` collapses them: reporting "no paymaster"

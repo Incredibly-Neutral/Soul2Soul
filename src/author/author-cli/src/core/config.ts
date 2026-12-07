@@ -12,19 +12,19 @@
 //
 // Merge rules (they differ per section on purpose):
 //   - `pinning` / `ipfs` are label maps merged per label: the same provider is
-//     filled field by field, so `ipfs.kubo.key` keeps the gateway it belongs to
-//     and `pinning.pinata.url` keeps the JWT below it; a different provider
-//     replaces the entry whole (a JWT has no meaning for Kubo). An absent field
-//     is omitted rather than blanked, so it inherits — a credential is never
-//     inherited ACROSS providers, only within one.
+//     filled field by field, so `pinning.filebase.key` keeps the gateway it
+//     belongs to; a different provider replaces the entry whole (a token has no
+//     meaning for another service). An absent field is omitted rather than
+//     blanked, so it inherits — a credential is never inherited ACROSS
+//     providers, only within one.
 //   - `rpc` is per provider key; `rpc.custom.l1`/`l2` replace the derived chain
 //     only when BOTH are set. One alone heads its own chain and the fallbacks
 //     stay behind it; `MAINNET_RPC_URL`/`BASE_RPC_URL` take the same head slot.
-//   - singletons (`paymaster`, `filecoin`, `lit`, `ens`, `github`,
-//     `environment`) are field by field, highest defined value wins.
 //   - the env layer is FLAT (core/configschema.ts names every env var), so it
 //     sets individual leaves — including the label shorthands such as
-//     `S2S_PINATA_JWT` → `pinning.pinata.key`.
+//     `S2S_PINATA_GATEWAY` → `pinning.pinata.url`.
+//   - a credential the assisted-access gateway supplies (Pimlico, Pinata, Kubo,
+//     dRPC) has no local leaf and no env name: the gateway injects it.
 //
 // The signing key comes from `S2S_PRIVATE_KEY`, the active author in
 // `authors.json`, or — as a deprecated fallback for installs that predate the
@@ -36,14 +36,7 @@
 
 import { buildFallbackRpcs } from '@s2s/soul2soul-shared';
 
-import {
-  gatewayPimlicoUrl,
-  gatewaySessionFor,
-  gatewaySessionForConfig,
-  routeDrpcChain,
-  routePimlicoUrl,
-  type GatewaySession,
-} from './gateway';
+import { gatewayPimlicoUrl, gatewaySessionForConfig } from './gateway';
 import {
   activeAuthorRecord,
   readAuthors,
@@ -145,10 +138,11 @@ export interface CliConfig {
   ipfs: { entries: IpfsEntry[]; primary: IpfsEntry | undefined };
   /** Fully resolved L1/L2 chains, in failover order. */
   rpc: { l1: string[]; l2: string[] };
-  /** ERC-4337 endpoints. A Pimlico key serves both roles; each URL is its own
-   * escape hatch, and an explicit bundler URL with no key means NO sponsorship. */
+  /** ERC-4337 endpoints. A live gateway session supplies both roles; each URL
+   * is its own escape hatch, and an explicit bundler URL with no session means
+   * NO sponsorship. */
   bundler: { url: string | undefined };
-  paymaster: { key: string | undefined; url: string | undefined };
+  paymaster: { url: string | undefined };
   /**
    * Safe Transaction Service endpoint and optional API key. `url` always
    * resolves: the public Base host is the builtin, and an empty string only
@@ -182,13 +176,6 @@ export interface LoadConfigOptions {
   defaultsPath?: string;
   /** The author store (`core/authors.ts`) — test seam, like the config files. */
   authorsPath?: string;
-  /**
-   * The Safe this load routes for, overriding the store lookup. Use it when the
-   * caller signs as an identity that is not (yet) the active stored author: an
-   * env key shadows the store, which would otherwise accept a session minted
-   * for a different Safe and route RPC through the gateway without a bearer.
-   */
-  expectedSafe?: string;
 }
 
 /** Builtin, not a file key: the Lit-action runner is infrastructure, not taste. */
@@ -240,11 +227,10 @@ function highest<T>(values: readonly (T | undefined)[]): T | undefined {
  * Label maps, per label: one entry per label, filled field by field.
  *
  * A higher layer that names the SAME provider owns the fields it names and
- * inherits the ones it leaves absent — `config set ipfs.kubo.key` must not drop
- * the gateway, and `config set pinning.pinata.key` must not drop the gateway
- * either. A higher layer that names a DIFFERENT provider replaces the entry
- * whole, so a credential never follows a label across providers (a Kubo token
- * has no meaning for a pinning service).
+ * inherits the ones it leaves absent — `config set pinning.filebase.key` must
+ * not drop the gateway it belongs to. A higher layer that names a DIFFERENT
+ * provider replaces the entry whole, so a credential never follows a label
+ * across providers.
  *
  * Iterating high → low does the merge and keeps insertion order "custom labels
  * first", which is the order `config list` should read in.
@@ -291,7 +277,7 @@ function mergeFields<T extends object>(layers: readonly (T | undefined)[]): T | 
 /** `rpc`: per provider key, plus the two custom lists that replace the chain. */
 function mergeRpc(layers: readonly FileConfig[]): FileConfig['rpc'] {
   const out: NonNullable<FileConfig['rpc']> = {};
-  for (const provider of ['drpc', 'alchemy', 'infura'] as const) {
+  for (const provider of ['alchemy', 'infura'] as const) {
     const key = highest(layers.map((layer) => layer.rpc?.[provider]?.key));
     if (key !== undefined) out[provider] = { key };
   }
@@ -361,7 +347,7 @@ function envValue(names: readonly string[], env: NodeJS.ProcessEnv): string | un
 /**
  * Apply the env layer onto the merged file config, leaf by leaf. The env is flat
  * and the file is nested, so this is expressed as schema paths — including the
- * label shorthands (`S2S_PINATA_JWT` → `pinning.pinata.key`).
+ * label shorthands (`S2S_PINATA_GATEWAY` → `pinning.pinata.url`).
  */
 function applyEnv(target: Record<string, unknown>, env: NodeJS.ProcessEnv): void {
   for (const spec of CONFIG_FIELDS) {
@@ -430,9 +416,9 @@ function applyTombstones(
 
 /**
  * The effective file config for this process: merged layers, unset markers,
- * env applied, then normalized once more (the env can create an entry — a
- * Pimlico key with no `pinning` section — that needs the same validation the
- * files get).
+ * env applied, then normalized once more (the env can create an entry — an
+ * env-set label such as `S2S_FILEBASE_TOKEN` with no `pinning` section — that
+ * needs the same validation the files get).
  */
 function resolvedFileConfig(
   env: NodeJS.ProcessEnv,
@@ -481,50 +467,38 @@ function resolveEntryPoint(env: NodeJS.ProcessEnv): EntryPointVersion {
 /**
  * L1/L2 chains, fully resolved and ordered.
  *
- * The shared fallback chain (DRPC → public → Alchemy → Infura) is built from the
+ * The shared fallback chain (public → Alchemy → Infura) is built from the
  * keys that resolved, so a key in `custom.json` behaves like one in the env.
- * `MAINNET_RPC_URL` / `BASE_RPC_URL` take the DRPC slot of their own chain: an
+ * `MAINNET_RPC_URL` / `BASE_RPC_URL` take the head slot of their own chain: an
  * explicit endpoint is a preference for the head of the chain, not a reason to
  * lose the failover behind it.
+ *
+ * There is no dRPC key path: a dRPC (or any other) endpoint belongs in
+ * `rpc.custom.l1` / `l2` and stays direct.
  *
  * `S2S_RPC_L1` / `S2S_RPC_L2` (or `rpc.custom.*`) replace a chain only when BOTH
  * are set — one chain of private endpoints with the other still on the fallback
  * list is not a state anyone asked for. One alone heads its own chain, which is
  * the useful reading of a half-configured override and never drops it silently.
  */
-function resolveRpcs(
-  env: NodeJS.ProcessEnv,
-  file: FileConfig,
-  gateway: GatewaySession | undefined,
-): { l1: string[]; l2: string[] } {
+function resolveRpcs(env: NodeJS.ProcessEnv, file: FileConfig): { l1: string[]; l2: string[] } {
   const keys: NodeJS.ProcessEnv = {
     MAINNET_RPC_URL: env.MAINNET_RPC_URL,
     BASE_RPC_URL: env.BASE_RPC_URL,
   };
-  const drpc = file.rpc?.drpc?.key;
   const alchemy = file.rpc?.alchemy?.key;
   const infura = file.rpc?.infura?.key;
-  if (drpc !== undefined) keys.VITE_DRPC_API_KEY = drpc;
   if (alchemy !== undefined) keys.VITE_ALCHEMY_KEY = alchemy;
   if (infura !== undefined) keys.VITE_INFURA_KEY = infura;
 
   const fallback = buildFallbackRpcs(keys);
-
-  // Only the drpc URL the configured key derives moves; a custom or explicit
-  // endpoint stays where the operator put it. The custom lists get the same
-  // treatment: a legacy `rpcL1`/`rpcL2` that is the derived drpc URL routes,
-  // while any other custom URL stays direct.
-  const l1 = routeDrpcChain(file.rpc?.custom?.l1 ?? [], 'eth', 1, drpc, gateway);
-  const l2 = routeDrpcChain(file.rpc?.custom?.l2 ?? [], 'base', 8453, drpc, gateway);
+  const l1 = file.rpc?.custom?.l1 ?? [];
+  const l2 = file.rpc?.custom?.l2 ?? [];
   if (l1.length > 0 && l2.length > 0) return { l1, l2 };
 
-  const routed = {
-    l1: routeDrpcChain(fallback.L1, 'eth', 1, drpc, gateway),
-    l2: routeDrpcChain(fallback.L2, 'base', 8453, drpc, gateway),
-  };
   return {
-    l1: head(routed.l1, l1),
-    l2: head(routed.l2, l2),
+    l1: head(fallback.L1, l1),
+    l2: head(fallback.L2, l2),
   };
 }
 
@@ -659,15 +633,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: LoadConfi
   const paths = pathsFor(env, opts);
   const { file, unset } = resolvedFileConfig(env, opts);
   const privateKey = resolvePrivateKey(env, readAuthors(opts.authorsPath), paths);
-  const routingSession = gatewaySessionFor(
-    { gateway: file.gateway ?? {} },
-    opts.expectedSafe ?? (privateKey.source === 'store' ? privateKey.safe : undefined),
-  );
 
   const pinning = Object.values(file.pinning ?? {});
-  // A url-less layer entry is a credential (`config set ipfs.kubo.key`), not an
-  // endpoint: it merged onto its gateway above, so nothing is lost by dropping
-  // the ones that never found one.
+  // An IPFS entry with no url is not an endpoint; the file normalizer drops
+  // those before the merge, so this is a second guard for the same rule.
   const entries = Object.values(file.ipfs ?? {}).filter(
     (entry): entry is IpfsEntry & { url: string } => entry.url !== undefined,
   );
@@ -701,8 +670,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: LoadConfi
     },
     pinning,
     ipfs: { entries, primary: entries[0] },
-    rpc: resolveRpcs(env, file, routingSession),
-    paymaster: { key: file.paymaster?.key, url: file.paymaster?.url },
+    rpc: resolveRpcs(env, file),
+    paymaster: { url: file.paymaster?.url },
     bundler: { url: file.bundler?.url },
     safeTx: {
       // Same shape as `filecoin.rpcUrl`: the registry default fills an unset
@@ -875,54 +844,35 @@ export function requireSetting<T>(value: T | undefined, name: string): T {
 // ERC-4337 endpoints
 // ===========================================================================
 
-/** Pimlico's ERC-4337 endpoint for a chain — bundler and paymaster in one URL. */
-export function pimlicoRpcUrl(apiKey: string, chainId: number): string {
-  return `https://api.pimlico.io/v2/${chainId}/rpc?apikey=${apiKey}`;
-}
-
 export interface BundlerEndpoints {
   bundlerUrl: string;
   paymasterUrl: string | undefined;
 }
 
 /**
- * Resolve the ERC-4337 endpoints for one chain. Endpoints are per-chain, so a
- * bare Pimlico key yields a different URL for mainnet and Base.
+ * Resolve the ERC-4337 endpoints for one chain.
  *
  * Two independent escape hatches, never one:
- *   bundlerUrl   = `bundler.url` ?? the derived Pimlico URL
- *   paymasterUrl = `paymaster.url` ?? the derived Pimlico URL
+ *   bundlerUrl   = `bundler.url` ?? the live gateway session
+ *   paymasterUrl = `paymaster.url` ?? the live gateway session
  *
  * So an explicit bundler on its own means **no sponsorship** (`paymasterUrl`
  * undefined) — it is not a Pimlico paymaster and must not be called as one —
- * while an explicit paymaster URL never moves the bundler. No bundler endpoint
- * at all → undefined, and the caller says which env var to set.
- *
- * A live gateway session is the other source: with no `paymaster.key` both URLs
- * come from the session as `<gateway>/pimlico/rpc/<chain>`, because the gateway
- * injects the upstream secret. A fresh install therefore deploys with no local
- * Pimlico key. An expired session, or one bound to another Safe, is not live
- * and yields no endpoint.
+ * while an explicit paymaster URL never moves the bundler. The session is the
+ * only fallback: the gateway injects the upstream secret, so a fresh install
+ * deploys with no local provider key. An expired session, or one bound to
+ * another Safe, is not live and yields no endpoint. No bundler endpoint at all
+ * → undefined, and the caller says which setting to supply.
  */
 export function bundlerEndpoints(
   config: CliConfig,
   chainId: number,
 ): BundlerEndpoints | undefined {
-  const key = config.paymaster.key;
   const session = gatewaySessionForConfig(config);
-  // The key stays the source when it exists; `route` moves its URL onto the
-  // gateway. Without one, the session itself is the endpoint, and `route`
-  // leaves it as it is (it is already the gateway).
-  const derived = key
-    ? pimlicoRpcUrl(key, chainId)
-    : session === undefined
-      ? undefined
-      : gatewayPimlicoUrl(session, chainId);
-  const route = (url: string | undefined): string | undefined =>
-    url === undefined ? undefined : routePimlicoUrl(url, session);
-  const bundlerUrl = route(config.bundler.url ?? derived);
+  const routed = session === undefined ? undefined : gatewayPimlicoUrl(session, chainId);
+  const bundlerUrl = config.bundler.url ?? routed;
   if (!bundlerUrl) return undefined;
-  return { bundlerUrl, paymasterUrl: route(config.paymaster.url ?? derived) };
+  return { bundlerUrl, paymasterUrl: config.paymaster.url ?? routed };
 }
 
 // The schema is shared with the config commands and the tests; re-exported so
@@ -930,6 +880,7 @@ export function bundlerEndpoints(
 export {
   CONFIG_FIELDS,
   ENV_ONLY_FIELDS,
+  REMOVED_PATHS,
   matchField,
   fieldByPath,
   type ConfigFieldSpec,

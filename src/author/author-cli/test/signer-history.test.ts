@@ -52,9 +52,6 @@ beforeEach(() => {
   // No key: reading the history needs none.
   vi.stubEnv('S2S_PRIVATE_KEY', '');
   // No paymaster unless a test asks for one, so the rail is the EOA by default.
-  vi.stubEnv('S2S_PIMLICO_KEY', '');
-  vi.stubEnv('PIMLICO_KEY', '');
-  vi.stubEnv('PIMLICO_API_KEY', '');
   vi.stubEnv('S2S_PAYMASTER_URL', '');
   vi.stubEnv('S2S_BUNDLER_URL', '');
 });
@@ -544,13 +541,13 @@ describe('s2s signer history --sync', () => {
  * sponsorship refusal; it is a decision taken before the send.
  */
 describe('s2s signer history --sync — who pays', () => {
-  const PIMLICO_KEY = 'pim_test_key';
   /** The Safe 1.4.1 compatibility handler: installed, but not the 4337 module. */
   const OTHER_HANDLER: Address = '0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99';
 
   it('sponsors the sync on a 1-of-1 Safe whose handler is the 4337 module', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const sent: Sent[] = [];
     const sponsored: Sponsored[] = [];
     const receipts: { rpcUrl: string; hash: Hex }[] = [];
@@ -591,7 +588,8 @@ describe('s2s signer history --sync — who pays', () => {
 
   it('sends from the EOA under --self-paid, even when the Safe qualifies', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const sent: Sent[] = [];
     const sponsored: Sponsored[] = [];
     const captured = capture();
@@ -611,7 +609,8 @@ describe('s2s signer history --sync — who pays', () => {
 
   it('sends from the EOA when the Safe is not 1-of-1, and says why', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const sent: Sent[] = [];
     const sponsored: Sponsored[] = [];
     const captured = capture();
@@ -635,7 +634,8 @@ describe('s2s signer history --sync — who pays', () => {
 
   it('sends from the EOA when the 4337 state cannot be read, and warns', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const sent: Sent[] = [];
     const sponsored: Sponsored[] = [];
     const captured = capture();
@@ -657,7 +657,8 @@ describe('s2s signer history --sync — who pays', () => {
 
   it('sends from the EOA when the handler is the compatibility one', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const sent: Sent[] = [];
     const sponsored: Sponsored[] = [];
     const captured = capture();
@@ -697,14 +698,15 @@ describe('s2s signer history --sync — who pays', () => {
     // The address whose balance is the problem, and the alternative, not a viem dump.
     expect(message).toContain(`${EOA} has no ETH on base`);
     expect(message).toContain(`fund ${EOA}`);
-    expect(message).toContain('S2S_PIMLICO_KEY');
+    expect(message).toContain('S2S_PAYMASTER_URL');
     expect(message).not.toContain('Request Arguments');
     expect(sent).toHaveLength(0);
   });
 
   it('reports a refused sponsored send as sync_failed, with the bundler reason', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const captured = capture();
 
     const err = await runSignerHistory(captured.out, args(['signer', 'history', '--sync']), deps(lagging(), {
@@ -725,7 +727,8 @@ describe('s2s signer history --sync — who pays', () => {
 
   it('reports a sponsored send that landed and reverted as sync_failed, with the revert reason', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const captured = capture();
 
     const err = await runSignerHistory(captured.out, args(['signer', 'history', '--sync']), deps(lagging(), {

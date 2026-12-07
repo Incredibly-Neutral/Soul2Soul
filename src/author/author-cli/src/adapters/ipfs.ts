@@ -4,21 +4,26 @@
 // hot-storage leg via backupToProviders.
 //
 // Mapping (see core/configschema.ts):
-//   ipfs.entries[0]              → the primary gateway + its write token
-//   pinning[provider=pinata]     → the Pinata JWT and, if given, its gateway
-//   pinning[provider=filebase]   → the Filebase token
-// A pinning entry with no key is a gateway-only label: it is skipped here
-// rather than passed on as a credential-shaped empty string.
+//   ipfs.entries[0]              → the primary Kubo read gateway
+//   pinning[provider=pinata]     → the Pinata gateway host only
+//   pinning[provider=filebase]   → the Filebase token, the one provider key
+//                                  this adapter still sends itself
+// Kubo and Pinata write credentials come from the gateway session, not from
+// the config. A pinning entry with no key is a gateway-only label: it is
+// skipped here rather than passed on as a credential-shaped empty string.
 //
 // With a gateway session the Kubo and Pinata legs move under `<gateway>/kubo`
 // and `<gateway>/pinata/pinning`; both send only the session bearer, because
-// the gateway injects the upstream secret. Filebase has no gateway route, so
-// it stays direct and keeps its own token.
+// the gateway injects the upstream secret. Without one the user has no local
+// provider credential any more, so a Kubo or Pinata write fails with a pointer
+// to `s2s support request` instead of calling a provider with an empty token.
+// Filebase has no gateway route, so it stays direct and keeps its own token.
 // ============================================================================
 
 import { S2SIPFSMethods } from '@s2s/soul2soul-shared';
 
 import type { CliConfig } from '../core/config';
+import { CliError } from '../lib/errors';
 import {
   gatewaySessionForConfig,
   gatewayUnauthorized,
@@ -201,11 +206,70 @@ export function createIpfs(config: CliConfig): S2SIPFSMethods {
 
   if (session !== undefined) return new GatewayIpfs(session, primary?.url, filebase?.key);
 
-  return new S2SIPFSMethods(
-    primary?.url ?? '',
-    pinata?.key ?? '',
-    pinata?.url ?? '',
-    filebase?.key,
-    primary?.key,
-  );
+  return new DirectIpfs(primary?.url, pinata?.url, filebase?.key);
+}
+
+/**
+ * No session: reads stay direct, but a Kubo or Pinata write is refused.
+ *
+ * The gateway is the only holder of those credentials. Falling through to the
+ * base class would send an empty bearer to a provider, which is a silent
+ * failure at best and a confusing 401 at worst. Filebase is the exception: it
+ * is an explicit, separately keyed pinning service, so its writes stay direct.
+ */
+class DirectIpfs extends S2SIPFSMethods {
+  constructor(kuboUrl: string | undefined, pinataUrl: string | undefined, filebaseToken: string | undefined) {
+    super(kuboUrl ?? '', '', pinataUrl ?? '', filebaseToken, undefined);
+  }
+
+  private static required(leg: 'Kubo' | 'Pinata'): CliError {
+    const hint =
+      leg === 'Pinata'
+        ? 'Run `s2s support request` to sign in, or set `pinning.filebase.key` for a direct Filebase pin.'
+        : 'Run `s2s support request` to sign in.';
+    return new CliError(
+      `${leg} writes go through the assisted-access gateway, which supplies the credential. ${hint}`,
+      1,
+      'gateway_required',
+    );
+  }
+
+  override async addToKubo(): Promise<string> {
+    throw DirectIpfs.required('Kubo');
+  }
+
+  override async dagPut(): Promise<string> {
+    throw DirectIpfs.required('Kubo');
+  }
+
+  override async prepareTempMfs(): Promise<string> {
+    throw DirectIpfs.required('Kubo');
+  }
+
+  override async mfsFlush(): Promise<{ ok: boolean; cid: string }> {
+    throw DirectIpfs.required('Kubo');
+  }
+
+  override async mfsCp(): Promise<boolean> {
+    throw DirectIpfs.required('Kubo');
+  }
+
+  override async uploadToPinata(
+    content: string | Blob,
+    filename: string,
+    provider: 'filebase' | 'pinata' = 'filebase',
+  ): Promise<string> {
+    if (provider === 'pinata') throw DirectIpfs.required('Pinata');
+    return super.uploadToPinata(content, filename, provider);
+  }
+
+  override async pinCidRemote(
+    cid: string,
+    provider: 'filebase' | 'pinata' = 'filebase',
+    token?: string,
+    remote?: string,
+  ): Promise<boolean> {
+    if (provider === 'pinata') throw DirectIpfs.required('Pinata');
+    return super.pinCidRemote(cid, provider, token, remote);
+  }
 }

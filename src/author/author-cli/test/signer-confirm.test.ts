@@ -133,9 +133,6 @@ beforeEach(() => {
   vi.stubEnv('BASE_RPC_URL', '');
   vi.stubEnv('S2S_PRIVATE_KEY', KEY_SIGNER);
   // No sponsorship unless a test asks for it: the paymaster lookup reads env.
-  vi.stubEnv('S2S_PIMLICO_KEY', '');
-  vi.stubEnv('PIMLICO_KEY', '');
-  vi.stubEnv('PIMLICO_API_KEY', '');
   vi.stubEnv('S2S_PAYMASTER_URL', '');
   vi.stubEnv('S2S_BUNDLER_URL', '');
 });
@@ -997,7 +994,6 @@ describe('s2s signer confirm', () => {
  * user checks the queue first).
  */
 describe('s2s signer confirm — who pays', () => {
-  const PIMLICO_KEY = 'pim_test_key';
   /** The Safe 1.4.1 compatibility handler: installed, but not the 4337 module. */
   const OTHER_HANDLER: Address = '0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99';
 
@@ -1028,7 +1024,8 @@ describe('s2s signer confirm — who pays', () => {
 
   it('sponsors the execution on a 1-of-1 Safe whose handler is the 4337 module', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const fake = await executable();
     const sent: Sent[] = [];
     const sponsored: Sponsored[] = [];
@@ -1066,7 +1063,8 @@ describe('s2s signer confirm — who pays', () => {
 
   it('sends from the EOA under --self-paid, even with the paymaster configured', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const fake = await executable();
     const sent: Sent[] = [];
     const sponsored: Sponsored[] = [];
@@ -1124,7 +1122,8 @@ describe('s2s signer confirm — who pays', () => {
 
   it('sends from the EOA on a 2-of-2 Safe, and says the userOp would need two signatures', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const fake = await executable();
     const sent: Sent[] = [];
     const sponsored: Sponsored[] = [];
@@ -1146,7 +1145,8 @@ describe('s2s signer confirm — who pays', () => {
 
   it('sends from the EOA when the Safe has no 4337 module, and names the module', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const fake = await executable();
     const sent: Sent[] = [];
     const sponsored: Sponsored[] = [];
@@ -1165,7 +1165,8 @@ describe('s2s signer confirm — who pays', () => {
 
   it('sends from the EOA when the fallback handler is not the module, and names the handler', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const fake = await executable();
     const sent: Sent[] = [];
     const sponsored: Sponsored[] = [];
@@ -1191,7 +1192,8 @@ describe('s2s signer confirm — who pays', () => {
 
   it('sends from the EOA when the Safe has no fallback handler, and says so', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const fake = await executable();
     const sent: Sent[] = [];
     const sponsored: Sponsored[] = [];
@@ -1208,7 +1210,8 @@ describe('s2s signer confirm — who pays', () => {
 
   it('sends from the EOA with a warning when the 4337 reads fail, rather than throwing', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const fake = await executable();
     const sent: Sent[] = [];
     const sponsored: Sponsored[] = [];
@@ -1235,7 +1238,8 @@ describe('s2s signer confirm — who pays', () => {
 
   it('reports a refusal before submission as sponsored_send_failed, names the AA code, and never retries on the EOA', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const fake = await executable();
     const sent: Sent[] = [];
     const captured = capture();
@@ -1272,7 +1276,8 @@ describe('s2s signer confirm — who pays', () => {
 
   it('offers two recoveries that work: --self-paid, or fixing the policy', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const fake = await executable();
     const captured = capture();
 
@@ -1301,7 +1306,8 @@ describe('s2s signer confirm — who pays', () => {
 
   it('reports a send whose receipt was lost as send_outcome_unknown, and sends the user to the queue', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const fake = await executable();
     const sent: Sent[] = [];
     const captured = capture();
@@ -1341,7 +1347,8 @@ describe('s2s signer confirm — who pays', () => {
 
   it('reports a reverted userOp as sponsored_send_reverted, naming the transaction', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const fake = await executable();
     const sent: Sent[] = [];
     const captured = capture();
@@ -1382,7 +1389,8 @@ describe('s2s signer confirm — who pays', () => {
 
   it('names the reverted transaction once when the revert carried no reason', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const fake = await executable();
     const captured = capture();
     const REVERTED_TX: Hex = `0x${'55'.repeat(32)}`;
@@ -1415,7 +1423,8 @@ describe('s2s signer confirm — who pays', () => {
 
   it('reports a paymaster that could not price the userOp as not sent, not as unknown', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const fake = await executable();
     const sent: Sent[] = [];
     const captured = capture();
@@ -1449,7 +1458,8 @@ describe('s2s signer confirm — who pays', () => {
 
   it('treats an untagged timeout as unknown rather than refused', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const fake = await executable();
     const captured = capture();
 
@@ -1474,7 +1484,8 @@ describe('s2s signer confirm — who pays', () => {
 
   it('refuses to claim an execution when the send returns no hash', async () => {
     filesSafe();
-    vi.stubEnv('S2S_PIMLICO_KEY', PIMLICO_KEY);
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const fake = await executable();
     const captured = capture();
 
@@ -1555,7 +1566,8 @@ describe('s2s signer confirm — the owner-history era', () => {
   });
 
   it('sponsors the sync when the swap was sponsored, and never crosses rails', async () => {
-    vi.stubEnv('S2S_PIMLICO_KEY', 'pim_test_key');
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const fake = await executable();
     filesSafe();
     const sent: Sent[] = [];
@@ -1573,7 +1585,8 @@ describe('s2s signer confirm — the owner-history era', () => {
   });
 
   it('sends the sync from the EOA under --self-paid, on the rail the swap used', async () => {
-    vi.stubEnv('S2S_PIMLICO_KEY', 'pim_test_key');
+    vi.stubEnv('S2S_BUNDLER_URL', 'https://bundler.example');
+    vi.stubEnv('S2S_PAYMASTER_URL', 'https://paymaster.example');
     const fake = await executable();
     filesSafe();
     const sent: Sent[] = [];

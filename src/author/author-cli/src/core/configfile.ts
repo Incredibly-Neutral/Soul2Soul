@@ -128,18 +128,17 @@ export function readFileConfig(path: string): FileConfig {
  * Deliberately absent: `privateKey`, `filecoinPrivateKey`, `entryPoint`,
  * `runnerUrl`. The first two are secrets with another home (the env and
  * `authors.json`); the last two are not preferences (`entryPoint` is part of the
- * counterfactual Safe address, `runnerUrl` is a builtin).
+ * counterfactual Safe address, `runnerUrl` is a builtin). The provider keys the
+ * assisted-access gateway supplies (`pimlicoKey`, `kuboToken`, `pinataJwt`, a
+ * dRPC key) are absent too: a legacy value is ignored, never routed direct.
  */
 const LEGACY_KEY_PATHS: readonly (readonly [string, string])[] = [
   ['environment', 'environment'],
   ['kuboGateway', 'ipfs.kubo.url'],
-  ['kuboToken', 'ipfs.kubo.key'],
-  ['pinataJwt', 'pinning.pinata.key'],
   ['pinataGateway', 'pinning.pinata.url'],
   ['filebaseToken', 'pinning.filebase.key'],
   ['rpcL1', 'rpc.custom.l1'],
   ['rpcL2', 'rpc.custom.l2'],
-  ['pimlicoKey', 'paymaster.key'],
   ['bundlerUrl', 'bundler.url'],
   ['paymasterUrl', 'paymaster.url'],
   ['filecoinChain', 'filecoin.chain'],
@@ -178,7 +177,7 @@ function assertWritablePath(dotted: string): void {
 /**
  * Write one leaf into a config file (mkdir -p, atomic, 0600).
  *
- * `dotted` is a schema path with the label filled in (`pinning.pinata.key`);
+ * `dotted` is a schema path with the label filled in (`pinning.filebase.key`);
  * intermediate objects are created. `list` fields accept a comma-separated
  * string (the command-line spelling) and are stored as a JSON array. Passing
  * `undefined` removes the leaf and prunes whatever objects fall empty behind it;

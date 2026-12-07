@@ -135,9 +135,9 @@ describe('a non-TTY run without --accept-defaults', () => {
 describe('an interactive run', () => {
   /** The answers this test pastes, keyed by a substring of the question. */
   const ANSWERS = {
-    'Pinata JWT': 'jwt-abc',
+    'Pinata gateway host': 'pinata.example',
+    'Filebase token': 'fb-token',
     'Kubo gateway URL': 'gw.example',
-    'Pimlico API key': 'pk_123',
   };
 
   it('writes pasted values to the custom file only', async () => {
@@ -147,12 +147,14 @@ describe('an interactive run', () => {
 
     const { written } = await run([]);
 
-    expect(written).toEqual(['pinning.pinata.key', 'ipfs.kubo.url', 'paymaster.key']);
+    expect(written).toEqual(['pinning.pinata.url', 'pinning.filebase.key', 'ipfs.kubo.url']);
     expect(existsSync(customFile())).toBe(true);
     expect(readCustom()).toEqual({
-      pinning: { pinata: { key: 'jwt-abc', provider: 'pinata' } },
+      pinning: {
+        pinata: { url: 'pinata.example', provider: 'pinata' },
+        filebase: { key: 'fb-token', provider: 'filebase' },
+      },
       ipfs: { kubo: { url: 'gw.example', provider: 'kubo' } },
-      paymaster: { key: 'pk_123' },
     });
     // The project file is never a wizard output, and nothing else was created.
     expect(existsSync(projectFile())).toBe(projectBefore);
@@ -173,7 +175,7 @@ describe('an interactive run', () => {
 
     // Not even as an empty section: the file holds only what was pasted.
     const sections = Object.keys(readCustom());
-    expect(sections.sort()).toEqual(['ipfs', 'paymaster', 'pinning']);
+    expect(sections.sort()).toEqual(['ipfs', 'pinning']);
     expect(readCustom()).not.toHaveProperty('lit');
     expect(readCustom()).not.toHaveProperty('ens');
     expect(readCustom()).not.toHaveProperty('github');
@@ -201,7 +203,7 @@ describe('the value shown next to each question', () => {
   it('names the layer the value really comes from', async () => {
     promptState.interactive = true;
     mkdirSync(join(dir, 's2s'), { recursive: true });
-    writeFileSync(legacyFile(), JSON.stringify({ pinataJwt: 'legacy-jwt' }), 'utf8');
+    writeFileSync(legacyFile(), JSON.stringify({ pinataGateway: 'legacy.example' }), 'utf8');
     vi.stubEnv('S2S_KUBO_GATEWAY', 'env.example');
 
     await run([]);
@@ -210,8 +212,8 @@ describe('the value shown next to each question', () => {
       promptState.asked.find((asked) => asked.includes(needle)) ?? '';
     // A value in the read-only legacy file resolves as `legacy`, and a label
     // shorthand in the env as `env` — neither is a "default".
-    expect(question('Pinata JWT')).toContain('legacy: ');
-    expect(question('Pinata JWT')).not.toContain('legacy-jwt');
+    expect(question('Pinata gateway host')).toContain('legacy: legacy.example');
+    expect(question('Pinata gateway host')).not.toContain('unset');
     expect(question('Kubo gateway URL')).toContain('env: env.example');
     // Nothing provides a Filebase token, so that one is still unset.
     expect(question('Filebase token')).toContain('unset');
