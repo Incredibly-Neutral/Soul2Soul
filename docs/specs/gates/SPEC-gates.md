@@ -53,7 +53,7 @@ genesis that is under an agreement or an offer, including the offer they made th
 genesis whose offer was declined or retracted, or that the publication never recorded, is refused to
 everyone, the author included, and the render's preview revoke guard would drop the page anyway. A
 publication's owner or a listed reviewer reads a manuscript between the offer and the agreement. A
-publish still decrypts through `canRead`.
+publish decrypts through `hasAgreement` (GATES-3), not `canRead`.
 
 `canAuthor` answers at the append block. Where the drafts log's `blocksOf(genesis)` gives a finite
 block above 0, the owner history answers `isOwnerAt` there: a key rotated out still reads what it

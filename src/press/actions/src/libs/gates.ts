@@ -103,6 +103,23 @@ export const canReset = (
 ): Promise<boolean> =>
     gateCanReset(bindRead(rpcs), multisig, signerAddress);
 
+const HAS_AGREEMENT_ABI = ['function hasAgreement(bytes32 genesis) view returns (bool)'];
+
+/**
+ * Is an agreement on this genesis in force on this publication? The renderer's
+ * decrypt gate (GATES-3): the press opens every item the publication approved,
+ * which is not the question `canRead` asks (whether one reader may open one
+ * genesis). `genesis` is already bytes32 — the caller normalises with
+ * `toBytes32Id`, this read hashes nothing.
+ */
+export const hasAgreement = async (
+    genesis: string,
+    publicationModule: string,
+    rpcs?: string[],
+): Promise<boolean> =>
+    (await evmRead('L2', publicationModule, HAS_AGREEMENT_ABI, 'hasAgreement', [genesis], rpcs)) ===
+    true;
+
 /**
  * Is this genesis out of force on this publication? `genesis` is already
  * bytes32 — the caller normalises, this gate hashes nothing.

@@ -1,4 +1,5 @@
-import { canPreview, canRead } from './gates';
+import { toBytes32Id } from '@s2s/soul2soul-shared/lit-actions';
+import { canPreview, hasAgreement } from './gates';
 
 /**
  * Plaintext as produced by the decryptor — the RAW STRING is kept because it is
@@ -23,14 +24,36 @@ export interface DecryptedPlaintext {
  * Which gate admits this decryption.
  *
  * `preview` opens the manuscript before the offer is accepted, so it asks
- * `canPreview` instead of `canRead`: a listed reviewer, the manuscript's author,
- * or an owner of the publication Safe. All three paths require the genesis to sit
- * under an agreement or an offer, so a preview never outlives the deal. Every
- * other run asks `canRead`, the author's own right. Nothing else changes.
+ * `canPreview`: a listed reviewer, the manuscript's author, or an owner of the
+ * publication Safe. All three paths require the genesis to sit under an
+ * agreement or an offer, so a preview never outlives the deal.
+ *
+ * Every other run is the renderer (GATES-3): it asks `hasAgreement(genesis)` on
+ * the publication, because a render opens every item the publication approved,
+ * for every author. It does not ask `canRead`, which is the reader gate for one
+ * genesis and would drop every other author's agreed post from a whitelisted
+ * author's re-render. Nothing else changes.
  */
 export interface DecryptOptions {
   preview?: boolean;
 }
+
+/**
+ * The renderer's gate: decrypt while an agreement covers the genesis. The
+ * publication's `hasAgreement` takes bytes32, so the id is normalised first.
+ * Fail closed: a throw or a non-`true` answer refuses.
+ */
+const renderAdmits = async (
+  contentId: string,
+  publicationModule: string,
+  rpcs: string[],
+): Promise<boolean> => {
+  try {
+    return (await hasAgreement(toBytes32Id(contentId), publicationModule, rpcs)) === true;
+  } catch {
+    return false;
+  }
+};
 
 /**
  * Decrypt a gated body, keeping the plaintext bytes.
@@ -51,7 +74,7 @@ export const decryptRaw = async (
 
   const admitted = options.preview
     ? await canPreview(body.id, publicationModule, signerAddress, rpcs ?? [])
-    : await canRead(body.id, authorSafeAddress, publicationModule, signerAddress, rpcs ?? []);
+    : await renderAdmits(body.id, publicationModule, rpcs ?? []);
 
   if (!admitted) return undefined;
 
