@@ -295,10 +295,15 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
       throw MODULES_UNRESOLVED;
 
     // The synthetic member id (`bundle:key`) is not an on-chain id. Anything
-    // that must resolve on chain — the fetched bundle, the revoke check, the
-    // provenance genesis and the metadata signature — uses the signed bundle
-    // genesis. job.id stays the job's identity; job.path stays the member path.
+    // that must resolve on chain — the fetched bundle, the provenance genesis
+    // and the metadata signature — uses the signed bundle genesis. job.id stays
+    // the job's identity; job.path stays the member path.
     const signerId = job.sourceId ?? job.id;
+    // The admission judges what the caller asked to render, not the destination
+    // body. sequence.ts sends the caller's contentIds as triggeredContentIds on
+    // every job call, so a ripple/collection destination is admitted on the
+    // trigger (the manuscript), not on its own home genesis.
+    const admissionId = (triggeredContentIds ?? [])[0] ?? signerId;
 
     // GATES-4: one caller check governs the whole render. A preview asks only
     // canPreview; a publish asks canPublish, which admits the author Safe and
@@ -310,14 +315,18 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
     // the deal alone (GATES-3).
     let admitted: boolean;
     if (preview) {
-      admitted = await canPreview(signerId, publicationModule, signerAddress, rpcs?.L2);
+      admitted = await canPreview(admissionId, publicationModule, signerAddress, rpcs?.L2);
     } else {
       admitted = await canPublish(authorSafeAddress, publicationModule, signerAddress, rpcs?.L2);
       if (!admitted) {
-        const outOfForce = await isOutOfForce(toBytes32Id(signerId), publicationModule, rpcs?.L2);
+        const outOfForce = await isOutOfForce(
+          toBytes32Id(admissionId),
+          publicationModule,
+          rpcs?.L2,
+        );
         admitted =
           outOfForce &&
-          (await canAuthorVerdict(signerId, authorSafeAddress, signerAddress, rpcs?.L2)).ok;
+          (await canAuthorVerdict(admissionId, authorSafeAddress, signerAddress, rpcs?.L2)).ok;
       }
     }
     if (!admitted) throw 'render refused: signer may neither publish nor preview this content';

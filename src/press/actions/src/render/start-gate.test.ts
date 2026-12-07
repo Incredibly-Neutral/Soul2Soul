@@ -67,6 +67,7 @@ import {
   canAuthorVerdict,
 } from '../libs/gates';
 import { getConfig } from './config.ctrl';
+import { initTemplateData, fetchCollections } from './data.ctrlr';
 import { renderHTML } from '../renderer/html.ctrlr';
 import type { SingleInput } from '@s2s/soul2soul-shared/lit-actions';
 
@@ -75,6 +76,7 @@ const PUBLICATION_MODULE = '0x' + '33'.repeat(20);
 const AUTHOR_SAFE = '0x' + 'aa'.repeat(20);
 const SIGNER = '0x' + 'cc'.repeat(20);
 const REFUSAL = 'render refused: signer may neither publish nor preview this content';
+const MANUSCRIPT = '0x' + '8b'.repeat(32);
 
 const input = (preview: boolean): SingleInput => ({
   job: {
@@ -195,6 +197,45 @@ describe('render start gate — preview', () => {
     expect(vi.mocked(isOutOfForce)).not.toHaveBeenCalled();
     expect(vi.mocked(fetchById)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(decryptRaw)).not.toHaveBeenCalled();
+  });
+
+  it('admits a ripple preview on the triggered manuscript, not the destination genesis', async () => {
+    // A ripple job has no sourceId: job.id is the destination (home), which the
+    // caller did not ask to render. canPreview refuses the destination and
+    // admits the manuscript named in triggeredContentIds; the render proceeds
+    // to decrypt the deal instead of throwing the refusal.
+    vi.mocked(canPreview).mockImplementation(async (id: string) => id === MANUSCRIPT);
+    vi.mocked(fetchById).mockResolvedValue({ id: GENESIS } as any);
+    vi.mocked(initTemplateData).mockResolvedValue({ revoked: false, path: '/hello' } as any);
+    vi.mocked(fetchCollections).mockResolvedValue({
+      collections: { main: [{ id: MANUSCRIPT, cid: 'ipfs://deal', encryption: true }] },
+      drift: null,
+      skips: [],
+    } as any);
+
+    const out = (await main({
+      ...input(true),
+      triggeredContentIds: [MANUSCRIPT],
+    })) as { ok: boolean; error?: string };
+
+    expect(out.ok).toBe(true);
+    expect(out.error).toBeUndefined();
+    expect(vi.mocked(canPreview)).toHaveBeenCalledWith(MANUSCRIPT, PUBLICATION_MODULE, SIGNER, [
+      'https://rpc.l2',
+    ]);
+    expect(vi.mocked(canPreview)).not.toHaveBeenCalledWith(
+      GENESIS,
+      PUBLICATION_MODULE,
+      SIGNER,
+      expect.anything(),
+    );
+    expect(vi.mocked(fetchById)).toHaveBeenCalledWith(
+      GENESIS,
+      PUBLICATION_MODULE,
+      ['https://rpc.l2'],
+      'https://ipfs.example',
+    );
+    expect(vi.mocked(decryptRaw)).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a preview canPreview denies, before fetchById', async () => {
