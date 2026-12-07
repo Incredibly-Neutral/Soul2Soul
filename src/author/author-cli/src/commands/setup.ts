@@ -4,7 +4,9 @@
 // New installs are configured by someone who is NOT the protocol author: per
 // service they either accept the value the CLI ships with (defaults.json, later
 // a REST API) or paste their own. So the questions are only the ones a machine
-// owner can actually answer — pinning, ipfs, rpc, paymaster, filecoin.
+// owner can actually answer — pinning, ipfs, rpc, filecoin. Provider keys the
+// assisted-access gateway supplies (Pinata, Kubo, Pimlico, dRPC) are not asked
+// for: `s2s support request` is how those work.
 //
 // It NEVER asks about lit / ens / github / privateKey:
 //   * lit and ens are fixed protocol values that ship in defaults.json;
@@ -27,10 +29,10 @@ import { configKeyValue, configValueSource } from '../core/config';
 import { configFilePaths, maskSecret, maskUrlCredential, writeConfigValue } from '../core/configfile';
 import { matchField, type ConfigFieldSpec } from '../core/configschema';
 
-type Section = 'pinning' | 'ipfs' | 'rpc' | 'paymaster' | 'filecoin';
+type Section = 'pinning' | 'ipfs' | 'rpc' | 'filecoin';
 
-/** Order the contract fixes: pinning, ipfs, rpc, paymaster, filecoin. */
-const SECTION_ORDER: readonly Section[] = ['pinning', 'ipfs', 'rpc', 'paymaster', 'filecoin'];
+/** Order the contract fixes: pinning, ipfs, rpc, filecoin. */
+const SECTION_ORDER: readonly Section[] = ['pinning', 'ipfs', 'rpc', 'filecoin'];
 
 interface SetupPrompt {
   section: Section;
@@ -50,12 +52,6 @@ interface SetupPrompt {
 const SETUP_PROMPTS: readonly SetupPrompt[] = [
   {
     section: 'pinning',
-    path: 'pinning.pinata.key',
-    question: 'Pinata JWT (backup pinning)',
-    label: { path: 'pinning.pinata.provider', value: 'pinata' },
-  },
-  {
-    section: 'pinning',
     path: 'pinning.pinata.url',
     question: 'Pinata gateway host',
     label: { path: 'pinning.pinata.provider', value: 'pinata' },
@@ -72,16 +68,8 @@ const SETUP_PROMPTS: readonly SetupPrompt[] = [
     question: 'Kubo gateway URL',
     label: { path: 'ipfs.kubo.provider', value: 'kubo' },
   },
-  {
-    section: 'ipfs',
-    path: 'ipfs.kubo.key',
-    question: 'Kubo token (token-gated writes)',
-    label: { path: 'ipfs.kubo.provider', value: 'kubo' },
-  },
-  { section: 'rpc', path: 'rpc.drpc.key', question: 'dRPC key' },
   { section: 'rpc', path: 'rpc.alchemy.key', question: 'Alchemy key' },
   { section: 'rpc', path: 'rpc.infura.key', question: 'Infura key' },
-  { section: 'paymaster', path: 'paymaster.key', question: 'Pimlico API key (bundler + gas)' },
   { section: 'filecoin', path: 'filecoin.sessionKeyFile', question: 'Filecoin session-key file' },
   {
     section: 'filecoin',
@@ -100,7 +88,7 @@ const ACCEPT_DEFAULTS_FLAG = {
 } as const;
 
 /**
- * `pinning.pinata.key [custom: pi…abcd]` — source plus a safe rendering.
+ * `pinning.filebase.key [custom: fb…cdef]` — source plus a safe rendering.
  *
  * Both kinds of credential are masked here, exactly as `config get`/`list` do
  * it: a secret between its hint, and a URL's query-string credential replaced
@@ -207,7 +195,7 @@ export function setupHelp(): string {
     's2s setup [flags]',
     '',
     'Configure this machine: accept the values the CLI ships with, or paste your own.',
-    'Asks about pinning, ipfs, rpc, paymaster and filecoin only — in that order.',
+    'Asks about pinning, ipfs, rpc and filecoin only — in that order.',
     'Pasted values are written to the custom config file; defaults are never copied.',
     '',
     `Flags:\n${flagRows({ 'accept-defaults': ACCEPT_DEFAULTS_FLAG })}`,

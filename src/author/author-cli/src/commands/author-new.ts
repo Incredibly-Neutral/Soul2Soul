@@ -527,18 +527,18 @@ export const authorNew: StoreCommandSpec = {
     // gate could not tell a token minted for another author. Reload for the
     // Safe that was just recorded and force the new identity: with
     // S2S_PRIVATE_KEY set, the reload's author is the env key, so its Safe is
-    // still undefined and the gate would accept the old token for both RPC and
-    // Pimlico routing. `predictSafe` stays on the first config.
+    // still undefined and the gate would accept the old token for the bundler
+    // and Filecoin routing. `predictSafe` stays on the first config.
     const forcedInstallConfig = (): CliConfig => ({
-      ...loadConfig(process.env, { expectedSafe: safe ?? undefined }),
+      ...loadConfig(process.env),
       privateKey,
       author: { name, safe: safe ?? undefined, source: 'store' },
     });
     let installConfig = forcedInstallConfig();
 
-    // Support is asked for before the install. A fresh install has no Pimlico
-    // key, so the first Safe deploy has to be sponsored; the gateway accepts a
-    // Safe with no code because the first userOp is its deployment. A failed
+    // Support is asked for before the install. A fresh install has no local
+    // bundler key, so the first Safe deploy has to be sponsored; the gateway
+    // accepts a Safe with no code because the first userOp is its deployment. A failed
     // request is a warning, and the install runs direct.
     const support = await requestSupportForAuthor(
       out,

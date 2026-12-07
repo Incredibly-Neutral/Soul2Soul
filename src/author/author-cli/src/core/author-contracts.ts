@@ -1010,7 +1010,7 @@ function absorbSafeTx(
 }
 
 const BUNDLER_NOTE =
-  'no ERC-4337 bundler configured — set S2S_PIMLICO_KEY (or S2S_BUNDLER_URL) to deploy the Safe and install the author contracts';
+  'no ERC-4337 bundler configured — set bundler.url (S2S_BUNDLER_URL) or run `s2s support request` to deploy the Safe and install the author contracts';
 
 /**
  * A run that stopped before the records factory was resolved. `records` is the
@@ -1026,7 +1026,7 @@ function recordsNotReached(): { records: null; recordsNote: string } {
 }
 
 function unreachableNote(rpcUrl: string, err: unknown): string {
-  return `could not reach Base (${rpcUrl}) — ${describeError(err)}. Check S2S_RPC_L2 (or BASE_RPC_URL) and the bundler keys S2S_PIMLICO_KEY / S2S_BUNDLER_URL`;
+  return `could not reach Base (${rpcUrl}) — ${describeError(err)}. Check S2S_RPC_L2 (or BASE_RPC_URL) and the bundler settings bundler.url / S2S_BUNDLER_URL`;
 }
 
 /** Address equality, checksum-insensitively. */

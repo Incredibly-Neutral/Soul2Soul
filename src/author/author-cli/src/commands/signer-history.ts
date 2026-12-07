@@ -223,7 +223,7 @@ export async function runSignerHistory(
       // funding it — or letting the paymaster pay — is the whole repair.
       if (!sponsored && isFundsFailure(err)) {
         throw new CliError(
-          `${eoa} has no ETH on base to pay for the sync on ${module}: the history still lags, so fund ${eoa} with a little Base ETH and run this again, or configure a paymaster (S2S_PIMLICO_KEY or S2S_PAYMASTER_URL) so the sync is sponsored${eoaReason === '--self-paid' ? ' — this run sent from the EOA because of --self-paid, so drop the flag to ask the paymaster' : ''}`,
+          `${eoa} has no ETH on base to pay for the sync on ${module}: the history still lags, so fund ${eoa} with a little Base ETH and run this again, or configure a paymaster (paymaster.url / S2S_PAYMASTER_URL) or run \`s2s support request\` so the sync is sponsored${eoaReason === '--self-paid' ? ' — this run sent from the EOA because of --self-paid, so drop the flag to ask the paymaster' : ''}`,
           1,
           'sync_failed',
         );

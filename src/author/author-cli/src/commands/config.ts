@@ -5,10 +5,10 @@
 // Keys are DOTTED PATHS into the nested config schema, matching the registry in
 // core/configschema.ts one-for-one:
 //
-//   s2s config set pinning.pinata.key <jwt>
+//   s2s config set pinning.pinata.url <gateway>
 //   s2s config set rpc.custom.l1 https://a,https://b
 //   s2s config get ipfs.kubo.url
-//   s2s config unset paymaster.key --local
+//   s2s config unset pinning.filebase.key --local
 //
 // Layers, highest first (see core/config.ts — it is the only merger):
 //
@@ -559,10 +559,10 @@ ${flagRows({}, GLOBAL_FLAGS)}
 Keys are dotted paths into the service-grouped config:
   environment            dev | prod
   pinning.<label>.key    pinning.<label>.url    pinning.<label>.provider
-  ipfs.<label>.url       ipfs.<label>.key       ipfs.<label>.provider
-  rpc.drpc.key           rpc.alchemy.key        rpc.infura.key
+  ipfs.<label>.url       ipfs.<label>.provider
+  rpc.alchemy.key        rpc.infura.key
   rpc.custom.l1          rpc.custom.l2          (comma-separated)
-  paymaster.key          paymaster.url          bundler.url
+  paymaster.url          bundler.url
   filecoin.sessionKeyFile  filecoin.chain       filecoin.rpcUrl
   lit.accountKey         lit.usageKey           lit.encryptActionCid
   lit.decryptActionCid   ens.registry           github.token           entryPoint (env-only)

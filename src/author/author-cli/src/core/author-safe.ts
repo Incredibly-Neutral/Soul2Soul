@@ -315,7 +315,7 @@ export async function createAuthorSafeRunner(
   const endpoints = bundlerEndpoints(config, base.id);
   if (requireBundler && !endpoints) {
     throw new UsageError(
-      'author writes (and deploying the author Safe) need an ERC-4337 bundler — set S2S_PIMLICO_KEY (or S2S_BUNDLER_URL)',
+      'author writes (and deploying the author Safe) need an ERC-4337 bundler — set bundler.url (S2S_BUNDLER_URL) or run `s2s support request`',
     );
   }
 
