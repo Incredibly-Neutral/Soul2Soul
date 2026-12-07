@@ -46,6 +46,8 @@ Both plugins share one method library, so the protocol logic lives in one place.
 
 A manuscript goes to the prototype's own Kubo node for immediate retrieval, to Pinata and Filebase for redundancy, and twice to Filecoin warm storage for the long term. All of them serve the same CID (version 0, the node's default), so any copy can be checked against the CID the author published.
 
+The command-line tool holds no DRPC, Pimlico, Kubo or Pinata credentials. An assisted-access gateway holds them and injects the upstream secret, so a live session is what authorises those writes; with no session, a Kubo or Pinata write fails and names `s2s support request`. Filebase and a user's own RPC endpoints stay user-supplied, because the gateway has no route for them.
+
 ## Roadmap
 
 - **Owner history.** A module on the author's Safe that records which keys owned it and when, so a gate can check that a key was an owner at the moment it signed.
