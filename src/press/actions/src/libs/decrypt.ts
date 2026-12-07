@@ -1,5 +1,5 @@
 import { toBytes32Id } from '@s2s/soul2soul-shared/lit-actions';
-import { canPreview, hasAgreement } from './gates';
+import { dealInForce, hasAgreement } from './gates';
 
 /**
  * Plaintext as produced by the decryptor — the RAW STRING is kept because it is
@@ -23,16 +23,18 @@ export interface DecryptedPlaintext {
 /**
  * Which gate admits this decryption.
  *
- * `preview` opens the manuscript before the offer is accepted, so it asks
- * `canPreview`: a listed reviewer, the manuscript's author, or an owner of the
- * publication Safe. All three paths require the genesis to sit under an
- * agreement or an offer, so a preview never outlives the deal.
+ * Both paths run after the run-level caller admission in `render/main.ts`.
  *
- * Every other run is the renderer (GATES-3): it asks `hasAgreement(genesis)` on
- * the publication, because a render opens every item the publication approved,
- * for every author. It does not ask `canRead`, which is the reader gate for one
+ * A publish is the renderer (GATES-3): it asks `hasAgreement(genesis)` on the
+ * publication, because a render opens every item the publication approved, for
+ * every author. It does not ask `canRead`, which is the reader gate for one
  * genesis and would drop every other author's agreed post from a whitelisted
- * author's re-render. Nothing else changes.
+ * author's re-render.
+ *
+ * A preview asks `dealInForce(genesis)`: an agreement or an open offer holds
+ * the genesis, so a preview never outlives the deal. That is the module's own
+ * `canRead(genesis, safe)` on the publication Safe, not the shared `canRead`
+ * gate.
  */
 export interface DecryptOptions {
   preview?: boolean;
@@ -54,12 +56,19 @@ const renderAdmits = async (
 /**
  * Decrypt a gated body, keeping the plaintext bytes.
  *
+ * Both gates run after the run-level caller admission in `render/main.ts`.
+ * Publish decrypts through `hasAgreement` (the renderer gate, GATES-3); preview
+ * decrypts while a deal is in force (an agreement or an open offer), so a
+ * preview never outlives the deal.
+ *
  * `authorSafeAddress` is no longer consulted on the publish path (GATES-3 asks
  * only whether an agreement covers the genesis); it is kept for call-site
  * stability.
  *
  * Returns undefined when the caller is not allowed to read the body or when
  * decryption failed (same truthiness contract the callers already rely on).
+ * A gate read that throws propagates: it must fail the job, not be reported as
+ * a refusal.
  */
 export const decryptRaw = async (
   pkpId: string,
@@ -73,10 +82,12 @@ export const decryptRaw = async (
   const ciphertext = JSON.parse(body.content);
 
   const admitted = options.preview
-    ? await canPreview(body.id, publicationModule, signerAddress, rpcs ?? [])
+    ? await dealInForce(toBytes32Id(body.id), publicationModule, rpcs ?? [])
     : await renderAdmits(body.id, publicationModule, rpcs ?? []);
 
-  if (!admitted) return undefined;
+  // Only a literal `true` admits. `dealInForce` already answers a boolean, and
+  // `renderAdmits` normalises; this keeps the rule explicit at the decrypt.
+  if (admitted !== true) return undefined;
 
   let res;
 

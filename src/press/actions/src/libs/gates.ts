@@ -120,6 +120,41 @@ export const hasAgreement = async (
     (await evmRead('L2', publicationModule, HAS_AGREEMENT_ABI, 'hasAgreement', [genesis], rpcs)) ===
     true;
 
+const SAFE_ABI = ['function safe() view returns (address)'];
+const CAN_READ_ABI = ['function canRead(bytes32 genesis, address reader) view returns (bool)'];
+
+/**
+ * Does this genesis sit under an agreement or an open offer on this publication?
+ *
+ * This is the render preview path's question: a preview may open a manuscript
+ * while a deal holds it, so a preview never outlives the deal. It asks the
+ * module's `safe()` and then the module's own `canRead(genesis, safe)`, the
+ * same view the preview revoke guard reads. `evmRead` caches read promises per
+ * invocation, so `safe()` is one read per run however many items ask.
+ *
+ * It uses raw `evmRead` on purpose rather than the shared `canRead` gate, which
+ * also asks whether the reader owns their Safe — a question the press does not
+ * need to answer for itself. `genesis` is already bytes32; this helper hashes
+ * nothing. Only a literal `true` admits, and a failed read throws: no catch.
+ */
+export const dealInForce = async (
+    genesis: string,
+    publicationModule: string,
+    rpcs?: string[],
+): Promise<boolean> => {
+    const safe = await evmRead('L2', publicationModule, SAFE_ABI, 'safe', [], rpcs);
+    return (
+        (await evmRead(
+            'L2',
+            publicationModule,
+            CAN_READ_ABI,
+            'canRead',
+            [genesis, safe],
+            rpcs,
+        )) === true
+    );
+};
+
 /**
  * Is this genesis out of force on this publication? `genesis` is already
  * bytes32 — the caller normalises, this gate hashes nothing.
