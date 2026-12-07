@@ -168,10 +168,9 @@ and preview); absent or false keeps the signing attempt. The manifest advertises
 `capabilities.unsignedRender`, and `renderwithLitActions` refuses `preview` on a document that does
 not, because an older render action would ignore `unsigned` and sign the page. The same release
 advertises `capabilities.offerPreview` beside it: its render action admits a preview's caller through
-`canPreview`, then decrypts while `dealInForce` holds, which requires an offer or an agreement on
-every path and admits a listed reviewer, the
-manuscript's author, or an owner of the publication Safe, so an offer can
-be previewed before it is accepted. The safe-app
+`canPreview`, which requires an offer or an agreement on every path and admits a listed reviewer, the
+manuscript's author, or an owner of the publication Safe, then decrypts each item while `dealInForce`
+holds, so an offer can be previewed before it is accepted. The safe-app
 requires that flag for an offer row; the shared layer reads only `unsignedRender`.
 
 Which document that is: `getManifest()` answers the protocol's current document, and
