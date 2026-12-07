@@ -7,6 +7,7 @@ import {
 } from '@s2s/soul2soul-shared/lit-actions';
 import { evmWrite, toHexString } from '../libs/evm';
 import { getManifest } from '../libs/protocol.factory';
+import { RECORDS_CHAIN, RECORDS_ADDRESS } from '../libs/records';
 import { getDomainOwnerAndModules } from '../libs/ens.factory';
 import { catFile } from '../libs/ipfs.factory';
 import { getAgreements } from '../libs/module.factory';
@@ -94,7 +95,7 @@ async function main(input: RepointArchiveInput): Promise<ActionResult<RepointArc
       }
     }
 
-    if (!protocolInfo?.pkp || !protocolInfo?.ensRecords) {
+    if (!protocolInfo?.pkp) {
       throw 'Failed to fetch protocol info';
     }
 
@@ -146,14 +147,14 @@ async function main(input: RepointArchiveInput): Promise<ActionResult<RepointArc
     // confirm:true → await the mined receipt and detect status === 0 (revert),
     // mirroring the maintain-cache/update write path. Fail loudly on revert.
     const result = await evmWrite(
-      'L2',
+      RECORDS_CHAIN,
       protocolInfo.pkp,
-      protocolInfo.ensRecords,
+      RECORDS_ADDRESS,
       RECORDS_CONTRACT_ABI,
       'setText',
       [node, cacheKey, toHexString(archiveCid)],
       true,
-      rpcs?.L2?.[0],
+      rpcs?.L1?.[0],
     );
     trace.push({
       stage: 'setText',

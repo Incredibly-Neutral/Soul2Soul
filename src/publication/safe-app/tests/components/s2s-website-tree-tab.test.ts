@@ -17,6 +17,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { LitElement } from 'lit';
 import { mountLit } from '../helpers/mount';
+import { L1_RECORDS_ADDRESS, RECORDS_CHAIN_ID } from '../../src/lib/records';
 
 const SNAPSHOT_KEY = 's2s:website-tree:prev-snapshot';
 const ROOT_HASH = '0xROOTHASH';
@@ -310,15 +311,15 @@ describe('s2s-website-tree-tab', () => {
     });
 
     expect(m.evmRead).toHaveBeenCalledWith(
-      8453,
-      '0xRecords',
+      RECORDS_CHAIN_ID,
+      L1_RECORDS_ADDRESS,
       expect.any(Array),
       'getText',
       expect.arrayContaining([expect.any(String), 'contenthash_wrapped']),
     );
     expect(m.evmRead).toHaveBeenCalledWith(
-      8453,
-      '0xRecords',
+      RECORDS_CHAIN_ID,
+      L1_RECORDS_ADDRESS,
       expect.any(Array),
       'getText',
       expect.arrayContaining([expect.any(String), 'content_cache_s3ntiment.eth']),

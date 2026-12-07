@@ -34,6 +34,7 @@ import { ethers } from 'ethers';
 import { store } from '../state/index.js';
 import { SafeIntegration } from '../lib/safe-integration.js';
 import { evmRead, getRpcUrl } from '@/lib/evm.js';
+import { L1_RECORDS_ADDRESS, RECORDS_CHAIN_ID } from '@/lib/records.js';
 import { IPFS_URL } from '@/lib/ipfs-fs.factory.js';
 import { decodeRootCid } from '@/lib/contenthash.js';
 import './copy-hash.js';
@@ -399,13 +400,12 @@ export class S2SWebsiteTreeTab extends LitElement {
    *  a fallback when no publication name is configured at all. Never throws. */
   private async fetchRootCid(): Promise<string | null> {
     const publication = store.getRecord('name');
-    const protocolInfo = store.protocolInfo;
-    if (publication && protocolInfo?.ensRecords) {
+    if (publication) {
       try {
         const node = ethers.namehash(publication);
         const onchainHash: unknown = await evmRead(
-          8453,
-          protocolInfo.ensRecords,
+          RECORDS_CHAIN_ID,
+          L1_RECORDS_ADDRESS,
           RECORDS_CONTRACT_ABI,
           'getText',
           [node, 'contenthash_wrapped'],
@@ -428,13 +428,12 @@ export class S2SWebsiteTreeTab extends LitElement {
    *  absent or malformed, so the footer simply renders nothing. */
   private async fetchContentCacheCid(): Promise<string | null> {
     const publication = store.getRecord('name');
-    const protocolInfo = store.protocolInfo;
-    if (publication && protocolInfo?.ensRecords) {
+    if (publication) {
       try {
         const node = ethers.namehash(publication);
         const onchainHash: unknown = await evmRead(
-          8453,
-          protocolInfo.ensRecords,
+          RECORDS_CHAIN_ID,
+          L1_RECORDS_ADDRESS,
           RECORDS_CONTRACT_ABI,
           'getText',
           [node, `content_cache_${publication}`],

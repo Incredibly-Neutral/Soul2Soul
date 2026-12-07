@@ -8,6 +8,7 @@ import {
 import type { AnyS2SContentItem } from '../../../../shared/dist/manuscript/types';
 import { evmRead, evmWrite, toHexString } from '../libs/evm';
 import { getManifest } from '../libs/protocol.factory';
+import { RECORDS_CHAIN, RECORDS_ADDRESS } from '../libs/records';
 import { getDomainOwnerAndModules } from '../libs/ens.factory';
 import { catFile, uploadFile, decodeArchiveCid } from '../libs/ipfs.factory';
 import { getAgreements, type Entry } from '../libs/module.factory';
@@ -94,7 +95,7 @@ async function main(input: MaintainCacheInput): Promise<ActionResult<MaintainCac
       }
     }
 
-    if (!protocolInfo?.pkp || !protocolInfo?.ensRecords) {
+    if (!protocolInfo?.pkp) {
       throw 'Failed to fetch protocol info';
     }
 
@@ -106,12 +107,12 @@ async function main(input: MaintainCacheInput): Promise<ActionResult<MaintainCac
     let archiveCid = '';
     try {
       archiveCid = await evmRead(
-        'L2',
-        protocolInfo.ensRecords,
+        RECORDS_CHAIN,
+        RECORDS_ADDRESS,
         RECORDS_CONTRACT_ABI,
         'getText',
         [node, cacheKey],
-        rpcs?.L2,
+        rpcs?.L1,
       );
       // Pointer is an EIP-1577 ipfs-ns contenthash envelope (0xe3...), not a
       // raw CID. Decode back to a CID for catFile below; a decode failure
@@ -244,14 +245,14 @@ async function main(input: MaintainCacheInput): Promise<ActionResult<MaintainCac
     // here FAILS LOUDLY (ok:false) so the orchestrator logs it — never a silently
     // dropped pointer.
     const result = await evmWrite(
-      'L2',
+      RECORDS_CHAIN,
       protocolInfo.pkp,
-      protocolInfo.ensRecords,
+      RECORDS_ADDRESS,
       RECORDS_CONTRACT_ABI,
       'setText',
       [node, cacheKey, toHexString(newCid)],
       true,
-      rpcs?.L2?.[0],
+      rpcs?.L1?.[0],
     );
     trace.push({
       cache: 'writeback',

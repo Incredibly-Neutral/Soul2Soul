@@ -23,10 +23,11 @@ import type { S2SManifest } from '@s2s/soul2soul-shared/safe-app';
 import { keccak256, toBytes } from 'viem';
 import type { SafeIntegration } from '../safe-integration.js';
 import { evmRead } from '../evm.js';
+import { L1_RECORDS_ADDRESS, RECORDS_CHAIN_ID } from '../records.js';
 import { store } from '../../state/index.js';
 import { IPFS_URL } from '../ipfs-fs.factory.js';
 
-/** Minimal getText ABI for the L2 ENS records contract (exact s2s-app pattern). */
+/** Minimal getText ABI for the L1 ENS records contract (exact s2s-app pattern). */
 const RECORDS_CONTRACT_ABI = ['function getText(bytes32 node, string key) view returns (string)'];
 
 /**
@@ -133,7 +134,7 @@ export function buildSafeAppCidViewContext(args: {
   safeIntegration: SafeIntegration;
   protocolInfo: S2SManifest;
 }): CidViewReadContext {
-  const { safeIntegration, protocolInfo } = args;
+  const { safeIntegration } = args;
   const ipfs = makeIPFS();
 
   // Version range reads are held as a local rather than a context method so
@@ -279,14 +280,10 @@ export function buildSafeAppCidViewContext(args: {
 
     async getEnsText(node: string, key: string) {
       const t0 = performance.now();
-      if (!protocolInfo?.ensRecords) {
-        logPhase('getEnsText', performance.now() - t0, `key=${key} no-ens-records`);
-        return '';
-      }
       try {
         const value = (await evmRead(
-          8453,
-          protocolInfo.ensRecords,
+          RECORDS_CHAIN_ID,
+          L1_RECORDS_ADDRESS,
           RECORDS_CONTRACT_ABI,
           'getText',
           [node, key],

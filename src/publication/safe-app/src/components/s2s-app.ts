@@ -39,6 +39,7 @@ import {
   type InitSession,
 } from '../lib/init-session.js';
 import { evmRead } from '@/lib/evm.js';
+import { L1_RECORDS_ADDRESS, RECORDS_CHAIN_ID } from '@/lib/records.js';
 import { CID } from 'multiformats';
 import './copy-link.js';
 import './copy-hash.js';
@@ -372,11 +373,11 @@ export class S2SApp extends LitElement {
 
       const publication = store.getRecord('name');
 
-      if (publication && protocolInfo) {
+      if (publication) {
         const node = window.ethers.namehash(publication);
         const onchainHash = await evmRead(
-          8453,
-          protocolInfo.ensRecords,
+          RECORDS_CHAIN_ID,
+          L1_RECORDS_ADDRESS,
           RECORDS_CONTRACT_ABI,
           'getText',
           [node, 'contenthash_wrapped'],

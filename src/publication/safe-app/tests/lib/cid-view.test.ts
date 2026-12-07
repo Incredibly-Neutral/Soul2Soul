@@ -19,6 +19,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest';
 import { keccak256, toBytes } from 'viem';
 import { evmRead } from '../../src/lib/evm';
+import { L1_RECORDS_ADDRESS, RECORDS_CHAIN_ID } from '../../src/lib/records';
 import { store } from '../../src/state/index.js';
 import {
   buildSafeAppCidViewContext,
@@ -250,13 +251,13 @@ describe('buildSafeAppCidViewContext', () => {
     expect(ipfsMocks.instances[0].fetchFromKubo).not.toHaveBeenCalled();
   });
 
-  it('readEnsText returns the evmRead value (L2 ENS records contract)', async () => {
+  it('readEnsText returns the evmRead value (L1 ENS records contract)', async () => {
     vi.mocked(evmRead).mockResolvedValue('bafyroot');
     const safe = makeSafe({});
     const ctx = buildSafeAppCidViewContext({ safeIntegration: safe, protocolInfo: PROTOCOL_INFO });
 
     await expect(ctx.getEnsText('0xnode', 'contenthash_wrapped')).resolves.toBe('bafyroot');
-    expect(evmRead).toHaveBeenCalledWith(8453, '0xEnsRecords', expect.any(Array), 'getText', [
+    expect(evmRead).toHaveBeenCalledWith(RECORDS_CHAIN_ID, L1_RECORDS_ADDRESS, expect.any(Array), 'getText', [
       '0xnode',
       'contenthash_wrapped',
     ]);
@@ -361,17 +362,11 @@ describe('buildSafeAppCidViewContext', () => {
     await expect(ctx.getConfig()).resolves.toEqual({ cid: 'bafyconfig', config: {} });
   });
 
-  it('degrades readEnsText to "" when evmRead throws or ensRecords is absent', async () => {
+  it('degrades readEnsText to "" when evmRead throws', async () => {
     vi.mocked(evmRead).mockRejectedValue(new Error('rpc down'));
     const safe = makeSafe({});
     const ctx = buildSafeAppCidViewContext({ safeIntegration: safe, protocolInfo: PROTOCOL_INFO });
     await expect(ctx.getEnsText('0xnode', 'contenthash_wrapped')).resolves.toBe('');
-
-    // No ensRecords → no evmRead call, still "".
-    vi.mocked(evmRead).mockClear();
-    const ctx2 = buildSafeAppCidViewContext({ safeIntegration: safe, protocolInfo: {} as any });
-    await expect(ctx2.getEnsText('0xnode', 'contenthash_wrapped')).resolves.toBe('');
-    expect(evmRead).not.toHaveBeenCalled();
   });
 
   it('degrades dagGet to null when the shared call throws', async () => {

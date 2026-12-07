@@ -11,6 +11,7 @@ import { decryptRaw } from '../libs/decrypt';
 import { getDomainOwnerAndModules } from '../libs/ens.factory';
 import { uploadFile, decodeArchiveCid } from '../libs/ipfs.factory';
 import { getManifest } from '../libs/protocol.factory';
+import { RECORDS_CHAIN, RECORDS_ADDRESS } from '../libs/records';
 import { evmRead, enableReadCache } from '../libs/evm';
 import { fetchById, verifyDecryptedBody } from '../libs/module.factory';
 
@@ -244,12 +245,12 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
       const node = ethers.utils.namehash(publication);
       try {
         archiveCid = await evmRead(
-          'L2',
-          protocolInfo.ensRecords,
+          RECORDS_CHAIN,
+          RECORDS_ADDRESS,
           RECORDS_CONTRACT_ABI,
           'getText',
           [node, `content_cache_${publication}`],
-          rpcs?.L2,
+          rpcs?.L1,
         );
         // The pointer is an EIP-1577 ipfs-ns contenthash envelope (0xe3 0x01 +
         // CID bytes, written by toHexString in the maintain-cache/update write

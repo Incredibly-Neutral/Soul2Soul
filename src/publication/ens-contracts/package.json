@@ -23,7 +23,9 @@
   "scripts": {
     "compile": "hardhat compile",
     "export": "ldenv rocketh-export -e @@MODE @@",
-    "clean": "rm -rf artifacts cache generated"
+    "clean": "rm -rf artifacts cache generated",
+    "deploy:l1": "tsx scripts/deploy-l1.ts",
+    "backfill:l1": "tsx scripts/backfill-l1.ts"
   },
   "dependencies": {
     "@openzeppelin/contracts": "^4.9.6"

@@ -3,6 +3,7 @@
 import { ActionResult, EvmUpdateData, EvmUpdateInput } from '@s2s/soul2soul-shared/lit-actions';
 import { evmRead, evmWrite, toHexString, enableReadCache } from '../libs/evm';
 import { getManifest } from '../libs/protocol.factory';
+import { RECORDS_CHAIN, RECORDS_ADDRESS } from '../libs/records';
 import { getDomainOwnerAndModules } from '../libs/ens.factory';
 import { contenthashToIPFS } from '../libs/ipfs.factory';
 import { fetchWithTimeout, requireFields, setRpcAuth } from '../libs/helpers';
@@ -277,35 +278,35 @@ async function main(input: EvmUpdateInput): Promise<ActionResult<EvmUpdateData>>
     // the canonical node and the cache answers the real read below with this
     // one. A legacy domain pays one unused read and nothing else changes.
     const canonicalPrevPromise = evmRead(
-      'L2',
-      protocolInfo.ensRecords,
+      RECORDS_CHAIN,
+      RECORDS_ADDRESS,
       RECORDS_CONTRACT_ABI,
       'getText',
       [canonicalNode, 'contenthash_wrapped'],
-      rpcs?.L2,
+      rpcs?.L1,
     );
     const prevEncodedPromise = writeTargetsPromise.then(({ nodes: writeNodes }) =>
       typeof writeNodes[0] === 'string' &&
       writeNodes[0].toLowerCase() === canonicalNode.toLowerCase()
         ? canonicalPrevPromise
         : evmRead(
-            'L2',
-            protocolInfo.ensRecords,
+            RECORDS_CHAIN,
+            RECORDS_ADDRESS,
             RECORDS_CONTRACT_ABI,
             'getText',
             [writeNodes[0], 'contenthash_wrapped'],
-            rpcs?.L2,
+            rpcs?.L1,
           ),
     );
     // The alias-tracking record is keyed on the canonical node, not the write
     // targets, so it does not wait for the config read at all.
     const prevAliasesPromise = evmRead(
-      'L2',
-      protocolInfo.ensRecords,
+      RECORDS_CHAIN,
+      RECORDS_ADDRESS,
       RECORDS_CONTRACT_ABI,
       'getText',
       [canonicalNode, ALIASES_TRACKING_KEY],
-      rpcs?.L2,
+      rpcs?.L1,
     );
     for (const warm of [
       resetGate,
@@ -1074,14 +1075,14 @@ async function main(input: EvmUpdateInput): Promise<ActionResult<EvmUpdateData>>
         }
 
         const result = await evmWrite(
-          'L2',
+          RECORDS_CHAIN,
           protocolInfo.pkp,
-          protocolInfo.ensRecords,
+          RECORDS_ADDRESS,
           RECORDS_CONTRACT_ABI,
           'batchSetRecords',
           [allNodes, addrs, keys, values],
           true,
-          rpcs?.L2?.[0],
+          rpcs?.L1?.[0],
         );
         trace.push(JSON.stringify(result));
         // The on-chain write is the whole point of this action — a failed or

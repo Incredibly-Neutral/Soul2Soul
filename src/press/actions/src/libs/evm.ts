@@ -314,14 +314,31 @@ export const evmWrite = async (
     const gasLimit = estimatedGas.mul(120).div(100);
     console.log("Gas limit (with 20% buffer):", gasLimit.toString());
 
+    // L1 and L2 do not share a fee market. The L2 constants are a few gwei
+    // cents; on mainnet they would leave the tx below base fee and it would
+    // sit unmined. One `eth_gasPrice` read, doubled for headroom, tracks the
+    // base fee on L1. L2 keeps the fixed values.
+    const network = NETWORK_CONFIG[chain];
+    let maxFeePerGas: ethers.BigNumber;
+    let maxPriorityFeePerGas: ethers.BigNumber;
+    if (network.chainId === 1) {
+        const gasPrice = await provider.getGasPrice();
+        maxFeePerGas = gasPrice.mul(2);
+        maxPriorityFeePerGas = ethers.utils.parseUnits("1", "gwei");
+        console.log("L1 gas price:", gasPrice.toString());
+    } else {
+        maxFeePerGas = ethers.utils.parseUnits("0.15", "gwei");
+        maxPriorityFeePerGas = ethers.utils.parseUnits("0.015", "gwei");
+    }
+
     const tx = {
         to: contractAddress,
         data: txData,
         nonce: pendingNonce,
         gasLimit: gasLimit,
-        maxFeePerGas: ethers.utils.parseUnits("0.15", "gwei"),
-        maxPriorityFeePerGas: ethers.utils.parseUnits("0.015", "gwei"),
-        chainId: 8453,
+        maxFeePerGas,
+        maxPriorityFeePerGas,
+        chainId: network.chainId,
         value: 0,
         type: 2,
     };
