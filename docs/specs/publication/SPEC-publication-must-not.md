@@ -268,7 +268,7 @@ render's publish path does not call this gate, so the obligation is unexercised 
 Note: this is the one place where a correct on-chain answer is not the whole answer, and the reason
 this document exists in this shape.
 
-**`press-read-gate-composes-its-own`** — The press does not compose its own read on a publish:
+**`publish-decrypt-asks-the-agreement`** — The press does not compose its own read on a publish:
 `src/press/actions/src/libs/decrypt.ts` asks the module's `hasAgreement(genesis)` (GATES-3), so a
 reviewer cannot decrypt a publish of an offer. The composition remains for a reader of one
 manuscript: `src/shared/src/gates/index.ts` ANDs the module's `canRead(genesis, safeAddress)` with

@@ -107,7 +107,8 @@ client ── signature over "lit actions auth" ───▶
         ▼
 [RENDER]   dev: runner · preview, publish: Lit   → job.html (CID)
   "single"  gate: canPublish (add), hasAgreement or canPreview (decrypt), on-chain Base
-            (canRead's ownership rule: at the append block; the publication Safe and reviewers: live)
+            (canPublish admits an add; hasAgreement on a publish and canPreview in a preview for
+            decrypt; canRead is the reader gate for one manuscript)
            PKP: Lit.Actions.Decrypt (gated collections; Lit only)
            render: Handlebars → HTML
            provenance: embed the colophon; sign on publish, and `unsigned` skips only the key read
