@@ -89,7 +89,6 @@ const SAFE_TX_HASH = computeSafeTxHash({ chainId: CHAIN_ID, safe: SAFE, tx: ADD_
 const nowhere = {
   userConfigPath: '/nonexistent/s2s/custom.json',
   projectConfigPath: '/nonexistent/.s2sconfig.json',
-  legacyConfigPath: '/nonexistent/s2s/config.json',
   defaultsPath: '/nonexistent/s2s/defaults.json',
   authorsPath: '/nonexistent/s2s/authors.json',
 };

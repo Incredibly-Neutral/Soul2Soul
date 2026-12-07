@@ -7,8 +7,8 @@
 //     project file, and never a value it was not asked for;
 //   * it never asks about lit / ens / github / privateKey.
 //
-// XDG_CONFIG_HOME points at a temp dir for every test, so custom.json and the
-// legacy config.json are files this suite owns. The prompt module is wrapped
+// XDG_CONFIG_HOME points at a temp dir for every test, so custom.json is a
+// file this suite owns. The prompt module is wrapped
 // (not replaced): with no override installed, the REAL implementation runs, so
 // the non-TTY tests exercise the actual stdin check rather than a fake of it.
 // ============================================================================
@@ -67,7 +67,6 @@ afterEach(() => {
 });
 
 const customFile = (): string => join(dir, 's2s', 'custom.json');
-const legacyFile = (): string => join(dir, 's2s', 'config.json');
 const projectFile = (): string => join(process.cwd(), '.s2sconfig.json');
 
 function capture(): { out: CliOut; results: Record<string, unknown>[]; warnings: string[] } {
@@ -103,7 +102,6 @@ describe('s2s setup --accept-defaults', () => {
     const run1 = await run(['--accept-defaults']);
 
     expect(existsSync(customFile())).toBe(false);
-    expect(existsSync(legacyFile())).toBe(false);
     expect(run1.written).toEqual([]);
     // Every question was kept, and not one of them was asked.
     expect(run1.kept.length).toBeGreaterThan(0);
@@ -158,7 +156,6 @@ describe('an interactive run', () => {
     });
     // The project file is never a wizard output, and nothing else was created.
     expect(existsSync(projectFile())).toBe(projectBefore);
-    expect(existsSync(legacyFile())).toBe(false);
   });
 
   it('never asks about, or writes, lit / ens / github / privateKey', async () => {
@@ -203,16 +200,20 @@ describe('the value shown next to each question', () => {
   it('names the layer the value really comes from', async () => {
     promptState.interactive = true;
     mkdirSync(join(dir, 's2s'), { recursive: true });
-    writeFileSync(legacyFile(), JSON.stringify({ pinataGateway: 'legacy.example' }), 'utf8');
+    writeFileSync(
+      customFile(),
+      JSON.stringify({ pinning: { pinata: { provider: 'pinata', url: 'custom.example' } } }),
+      'utf8',
+    );
     vi.stubEnv('S2S_KUBO_GATEWAY', 'env.example');
 
     await run([]);
 
     const question = (needle: string): string =>
       promptState.asked.find((asked) => asked.includes(needle)) ?? '';
-    // A value in the read-only legacy file resolves as `legacy`, and a label
-    // shorthand in the env as `env` — neither is a "default".
-    expect(question('Pinata gateway host')).toContain('legacy: legacy.example');
+    // A value in the custom file resolves as `custom`, and a label shorthand in
+    // the env as `env` — neither is a "default".
+    expect(question('Pinata gateway host')).toContain('custom: custom.example');
     expect(question('Pinata gateway host')).not.toContain('unset');
     expect(question('Kubo gateway URL')).toContain('env: env.example');
     // Nothing provides a Filebase token, so that one is still unset.

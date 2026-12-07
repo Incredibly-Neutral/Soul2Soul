@@ -131,7 +131,7 @@ client (neutralpress) ── signature over "lit actions auth"
         │   reads: ENS→modules, config, Lens bodies
         ▼
 [SINGLE]  render/main.ts      dev: runner · preview, publish: Lit   → job.html (CID)
-        │   gate: canPublish (add), canRead or canPreview (decrypt), on-chain Base
+        │   gate: canPublish (publish) or dealInForce→canPreview (preview) admission, hasAgreement (publish) or hasAgreement→canPreview (preview item) decrypt, on-chain Base
         │   decrypt: Lit.Actions.Decrypt (Lit only)
         │   colophon: JSON-LD always; signed on publish, proof without `proofValue` when `unsigned`
         ▼
@@ -149,7 +149,7 @@ stage has its own transport:
 | stage | `dev` | `preview` | `publish` |
 |---|---|---|---|
 | prep | runner | runner | runner |
-| render | runner | Lit, `unsigned: true`, decrypts through `canPreview` | Lit, signed |
+| render | runner | Lit, `unsigned: true`, `dealInForce` on the trigger then `canPreview` when held; items `hasAgreement` then `canPreview` for an offer | Lit, signed |
 | update | runner, no write | runner, no write | Lit, root written |
 | maintain-cache | not run | not run | Lit |
 
@@ -167,10 +167,12 @@ because deployed actions read it. The render action released in 0.1.4 reads `uns
 and preview); absent or false keeps the signing attempt. The manifest advertises
 `capabilities.unsignedRender`, and `renderwithLitActions` refuses `preview` on a document that does
 not, because an older render action would ignore `unsigned` and sign the page. The same release
-advertises `capabilities.offerPreview` beside it: its render action decrypts a preview through
-`canPreview`, which requires an offer or an agreement on every path and admits a listed reviewer, the
-manuscript's author, or an owner of the publication Safe, so an offer can
-be previewed before it is accepted. The safe-app
+advertises `capabilities.offerPreview` beside it: its render action admits a preview's caller against
+the trigger (an unheld trigger has nothing recorded to gate and is admitted; a held one needs
+`canPreview`), which requires an offer or an agreement on every path and admits a listed reviewer,
+the manuscript's author, or an owner of the publication Safe. Each item then decrypts through
+`hasAgreement` for everyone, or `canPreview` for an offer, so an offer can be previewed before it is
+accepted. The safe-app
 requires that flag for an offer row; the shared layer reads only `unsignedRender`.
 
 Which document that is: `getManifest()` answers the protocol's current document, and
@@ -271,7 +273,7 @@ Each invariant lists the symptom if violated. If your edit touches a row, your c
 | **INV-4** | Module discovery runs in three steps, in order. (1) **Prediction:** when a call site passes the CREATE2 publication factory, `moduleAddress(safe)` names the module the next `createModule` would deploy and `moduleAddressForVersion(safe, v)` names the one for version `v` (1-based over the implementation history, reverting `InvalidVersion` at 0); a predicted address counts **only** if the Safe already lists it, because the Safe's module list is the authority. (2) **Role:** `supportsInterface` with the publication role id. (3) **Name:** `NAME()` must return exactly `"S2S Records Module"` / `"S2S Publication Module"` — the last fallback, for a publication created by a factory that answers none of the prediction reads (every factory deployed before the CREATE2 one). Every factory read is caught and falls through. | `getDomainOwnerAndModules` (prediction + role + name), `getProtocolControllerAndModules`, neutralpress `getModuleAdresses` (name only) | prediction treated as authority → a module the Safe never enabled is read; name-only discovery against an upgraded factory → modules not found → publication "missing config modules" |
 | **INV-5** | Provenance canonicalization in the verifier must replicate `metadata.ts` **byte-for-byte**, including its quirks (top-level-only key sort; `schemaCanonical + proofOptionsCanonical` concatenation; `keccak256(toUtf8Bytes(...))` digest). | `render/metadata.ts` ↔ any external verifier | signatures fail to verify; provenance unprovable. **Also see GAP-2 (nested keys not canonicalized).** |
 | **INV-6** | `contenthash_wrapped` round-trips between `toHexString` (write, `libs/evm.ts`) and `contenthashToIPFS` (read, `libs/ipfs.factory.ts`). The codec is **custom & non-standard**: `0x` + `e301` + base58-decoded **CIDv0** bytes — it omits the dag-pb `0x70` codec byte a standard ENS IPFS contenthash carries, and assumes a `Qm…` (base58) input. Internally consistent, but only the project's **own CCIP resolver/gateway** can resolve it. | `update/main.ts` ↔ `libs/evm.ts` ↔ `libs/ipfs.factory.ts` ↔ `ENSResolverWithCCIP`/`ccip_gateway` | site root unreadable; **and** because `toHexString` base58-decodes, emitting a CIDv1 root (OPEN-TASK-1) breaks the write — keep CIDv0 internally and let the gateway convert. Codec consolidation: GAP-14 |
-| **INV-7** | Action source is runtime-agnostic: works under both the Bun shim (`Lit.Actions.*`, global `ethers@5`, **no signing, no decrypt**) and real Lit nodes. One renderer, two runtimes, three render modes (`dev`: all stages on the runner; `preview`: render on Lit, unsigned, decrypting through `canPreview`; `publish`: render and update on Lit, signed). | `protocol/serverless` shim ↔ `protocol/actions/*` ↔ `shared/src/rendering/sequence.ts` | a mode dispatches a stage to a runtime that cannot do its work — a decrypting preview on the runner, or a signing run on the shim |
+| **INV-7** | Action source is runtime-agnostic: works under both the Bun shim (`Lit.Actions.*`, global `ethers@5`, **no signing, no decrypt**) and real Lit nodes. One renderer, two runtimes, three render modes (`dev`: all stages on the runner; `preview`: render on Lit, unsigned, decrypting while a deal is in force; `publish`: render and update on Lit, signed). | `protocol/serverless` shim ↔ `protocol/actions/*` ↔ `shared/src/rendering/sequence.ts` | a mode dispatches a stage to a runtime that cannot do its work — a decrypting preview on the runner, or a signing run on the shim |
 | **INV-8** | A redeployed action requires **two** on-chain updates that must stay in sync. **Canonical sequence:** `build-actions` (bundle → CID) → `swap-action.ts` (Lit **Group**: add new CID, remove old — INV-8b) → `update-protocol.ts` (records: `setRecord` the new CIDs — INV-8a/INV-2, **plus** the INV-12 `authorizeCaller`). `update-protocol` bundles all of this into **one Safe batch proposed to the protocol multisig** (not auto-executed — owners must confirm). | `swap-action.ts` (group) **and** `update-protocol.ts` (records + PKP auth) | **desync footgun:** records-only → orchestrator runs an unpermitted CID → enclave rejects; group-only → orchestrator still fetches the stale CID (also still permitted) → silently renders old code; proposal-not-executed → nothing changes |
 | **INV-9** | Chain assumptions: gates read `"BASE"`; provenance `verificationMethod` is `did:pkh:eip155:8453:<pkp>` (in-action metadata) / the author Safe's bare `0x` address (signed content item). Both hardcode Base (8453). | `libs/gates.ts`, `libs/evm.ts`, `render/metadata.ts` | cross-chain deploys silently mis-attribute or mis-gate |
 | **INV-10** | Write authorization is **not** uniformly `onlySafe`. Records module: `onlySafe`. Publication module (`S2SPublicationModuleV2`): whitelist mgmt / `acceptOffer` / upgrade = `onlySafe`; `makeOffer` is **not** permissionless — `_append` requires `canPublish(msg.sender)` for the **first** version of a genesis (`safe ∨ whitelistedAuthor ∨ whitelistedDev`, else `OnlySafe()`), and `msg.sender == genesisAuthor[genesis] ∨ safe` for any later version; `retract` is **safe ∨ genesisAuthor**. Consequence: the author identity on chain is the **author Safe** (`0x7907…`), because that is what is whitelisted — a write sent from the EOA reverts `OnlySafe()` and, worse, a genesis first created by the EOA permanently excludes the Safe/plugin. ENS records `setText` (site root) = `onlyAuthorized`. The neutral publisher writes the root via the **PKP**, never the Safe. | `S2SRecordsModuleV0_1`, `S2SPublicationModuleV2`, ENS records contract, `update` evmWrite | wrong assumption about who can call → reverts, or a security hole if loosened. See the [permissions matrix](../publication/SPEC-publication.md#permissions) |

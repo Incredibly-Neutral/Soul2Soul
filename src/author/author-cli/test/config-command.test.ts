@@ -2,9 +2,9 @@
 // `s2s config` — the split between the retired `privateKey` (settable: never,
 // removable: yes) and everything else.
 //
-// XDG_CONFIG_HOME points at a temp dir for every test, so the custom and
-// legacy layers are files this suite owns. `--local` resolves the project file
-// from the cwd, so that one test chdirs into the temp dir and back.
+// XDG_CONFIG_HOME points at a temp dir for every test, so the custom layer is
+// a file this suite owns. `--local` resolves the project file from the cwd, so
+// that one test chdirs into the temp dir and back.
 // ============================================================================
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -44,6 +44,14 @@ function configFile(layer = 'custom.json', data: Record<string, unknown> = {}): 
   const path = join(dir, 's2s', layer);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify(data), 'utf8');
+  return path;
+}
+
+/** A defaults layer under the temp dir, selected through S2S_DEFAULTS_FILE. */
+function defaultsFile(data: Record<string, unknown>): string {
+  const path = join(dir, 'defaults.json');
+  writeFileSync(path, JSON.stringify(data), 'utf8');
+  vi.stubEnv('S2S_DEFAULTS_FILE', path);
   return path;
 }
 
@@ -130,29 +138,6 @@ describe('config unset privateKey', () => {
     expect(existsSync(file)).toBe(false);
     expect(sink.warnings[0]).toMatch(/nothing to remove/);
   });
-
-  it('names the legacy file when that is where the copy lives', () => {
-    const legacy = configFile('config.json', { privateKey: KEY });
-    const custom = configFile('custom.json', { environment: 'dev' });
-
-    const sink = run('unset', ['privateKey']);
-
-    // The legacy file is read-only for this CLI: reported, not silently kept.
-    expect(readConfigFile(legacy)).toEqual({ privateKey: KEY });
-    expect(readConfigFile(custom)).toEqual({ environment: 'dev' });
-    expect(sink.warnings[0]).toContain(legacy);
-    expect(sink.warnings[0]).toMatch(/by hand/);
-  });
-
-  it('also names a legacy copy when it removed the custom one', () => {
-    configFile('config.json', { privateKey: KEY });
-    const custom = configFile('custom.json', { privateKey: OTHER });
-
-    const sink = run('unset', ['privateKey']);
-
-    expect(readConfigFile(custom)).toEqual({});
-    expect(sink.warnings[0]).toMatch(/legacy config file .*also holds a privateKey/);
-  });
 });
 
 describe('config unset for a real key', () => {
@@ -188,15 +173,15 @@ describe('config unset for a real key', () => {
     // unset, even when the value it replaced came from the compiled-in floor.
     const loaded = loadConfig(
       {},
-      { userConfigPath: file, projectConfigPath: '', legacyConfigPath: '', authorsPath: '' },
+      { userConfigPath: file, projectConfigPath: '', authorsPath: '' },
     );
     expect(loaded.filecoin.rpcUrl).toBe('');
   });
 
   it('writes an unset marker when a lower layer still supplies the value', () => {
     // Nothing in custom.json to delete, and the value keeps resolving from the
-    // read-only legacy file: deleting is not enough, the marker is.
-    configFile('config.json', { filebaseToken: 'legacy-token' });
+    // defaults file: deleting is not enough, the marker is.
+    defaultsFile({ pinning: { filebase: { provider: 'filebase', key: 'lower-token' } } });
     const file = configFile('custom.json', {});
 
     const sink = run('unset', ['pinning.filebase.key']);
@@ -214,12 +199,12 @@ describe('config unset for a real key', () => {
   });
 
   it('writes a marker when the target holds a copy and a lower layer holds another', () => {
-    configFile('config.json', { filebaseToken: 'legacy-token' });
+    defaultsFile({ pinning: { filebase: { provider: 'filebase', key: 'lower-token' } } });
     const file = configFile('custom.json', { pinning: { filebase: { key: 'custom-token' } } });
 
     const sink = run('unset', ['pinning.filebase.key']);
 
-    // Deleting the custom copy would reveal the legacy one: the marker is what
+    // Deleting the custom copy would reveal the defaults one: the marker is what
     // makes the revocation stick all the way down.
     expect(JSON.parse(readFileSync(file, 'utf8')) as unknown).toEqual({
       pinning: { filebase: { key: null } },

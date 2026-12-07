@@ -112,13 +112,11 @@ function required<T>(value: T | undefined, what: string): T {
 const paths = (): {
   userConfigPath: string;
   projectConfigPath: string;
-  legacyConfigPath: string;
   defaultsPath: string;
   authorsPath: string;
 } => ({
   userConfigPath: join(dir, 'custom.json'),
   projectConfigPath: join(dir, '.s2sconfig.json'),
-  legacyConfigPath: join(dir, 'config.json'),
   defaultsPath: join(dir, 'defaults.json'),
   authorsPath: join(dir, 'authors.json'),
 });

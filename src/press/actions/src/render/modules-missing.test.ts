@@ -32,7 +32,14 @@ vi.mock('../libs/ipfs.factory', () => ({
 vi.mock('../libs/decrypt', () => ({ decryptRaw: vi.fn() }));
 vi.mock('../libs/protocol.factory', () => ({ getManifest: vi.fn() }));
 vi.mock('../libs/ens.factory', () => ({ getDomainOwnerAndModules: vi.fn() }));
-vi.mock('../libs/gates', () => ({ extractSignerAddress: vi.fn() }));
+vi.mock('../libs/gates', () => ({
+  extractSignerAddress: vi.fn(),
+  canPublish: vi.fn(),
+  canPreview: vi.fn(),
+  dealInForce: vi.fn(async () => true),
+  isOutOfForce: vi.fn(),
+  canAuthorVerdict: vi.fn(),
+}));
 vi.mock('../libs/helpers', () => ({
   requireFields: vi.fn(),
   setRpcAuth: vi.fn(),

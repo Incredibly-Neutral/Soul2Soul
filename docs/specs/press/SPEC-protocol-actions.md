@@ -55,8 +55,8 @@ by CID, executed on Lit nodes or on the Bun runner by the render mode. Globals: 
 | `libs/module.factory.ts`   | `getLatestEntry` / `getAgreements` / `fetchById` / `fetchByPublication` — reads latest cid from the publication module + IPFS cat (replaces `lens.factory`, GAP-10 ✅). The module's published set is `getAgreements(offset, limit)`; the helper asks for it by that name from bundle **0.1.2**, and earlier bundles ask for `getDeals`, which the module does not expose | live on **0.1.2**; dead on 0.1.0/0.1.1                                           |
 | `libs/evm.ts`              | `evmRead` (catch-all failover + aggregated error), `evmGetCode` (one `eth_getCode`, same failover), `evmWrite`, `toHexString`                                      | live ⚠ GAP-15 (partly addressed)                                                   |
 | `libs/ipfs.factory.ts`     | IPFS cat/add/dag/MFS + `contenthashToIPFS`                                                                                                                        | live (dag/cbor helpers mostly dead)                                                |
-| `libs/gates.ts`            | `canPublish`, `canRead`, `canPreview`, `canAuthorVerdict`, `isOutOfForce`, `canReset`, `canReview`, `extractSignerAddress`                                                      | live                                                                               |
-| `libs/decrypt.ts`          | `decrypt` (`Lit.Actions.Decrypt`, behind `canRead`, or `canPreview` when the run is a preview)                                                                                                                           | live                                                                               |
+| `libs/gates.ts`            | `canPublish`, `canRead`, `hasAgreement`, `dealInForce`, `canPreview`, `canAuthorVerdict`, `isOutOfForce`, `canReset`, `canReview`, `extractSignerAddress`; the run admission asks `canPublish`, then `isOutOfForce` with `canAuthorVerdict`, or on a preview asks `dealInForce` on the trigger and, when held, `canPreview` (an unheld trigger is admitted); the preview item gate asks `hasAgreement` for everyone, then `canPreview` for an offer | live |
+| `libs/decrypt.ts`          | `decrypt` (`Lit.Actions.Decrypt`, after the run-level admission: `hasAgreement` on a publish (GATES-3), or on a preview `hasAgreement` for an agreed genesis, then `canPreview` for an offered one) | live |
 | `decrypt/main.ts`          | GATES-1 — open an author's draft: one `canAuthorVerdict` call for modules, `authorOf` and the owner answer, entry read at the block the verdict names, cat, decrypt, `plaintextHash` check (decisions in `libs/author-draft.ts`) | live                                                                               |
 | `encrypt/main.ts`          | seal a body under the PKP, `Lit.Actions.Encrypt`                                                                                                                  | live                                                                               |
 | `libs/author-draft.ts`     | `decryptAuthorDraft` — the draft decision with injected reads, cat, decryptor and signature recovery                                                              | live                                                                               |
@@ -153,16 +153,17 @@ The runner wrapper exists on the Bun path only; `runAction` absorbs it so caller
 **The two boolean inputs.** The per-action inputs keep `preview` (true for `dev` and `preview`, false
 for `publish`) because the deployed actions read it: render uses it in the cache-refresh gate
 (`shouldWriteBackCache`), update uses it to skip the on-chain write. From 0.1.4 the render also uses
-it to pick the decrypt gate and the revoke rule (see §A2). The render action released in 0.1.4 also
+it to pick the caller admission, the item gate and the revoke rule (see §A2). The render action released in 0.1.4 also
 reads `unsigned` (true for `dev` and `preview`); absent or false keeps the signing attempt. A pinned
 render action that predates `unsigned` would ignore it on Lit and sign the page, so
 `renderwithLitActions` refuses `preview` unless the manifest advertises
 `capabilities.unsignedRender`, before dispatching anything.
 
 The same release writes a second capability into the document it files, `capabilities.offerPreview`:
-the render action it pins gates decryption on `canPreview` and keeps an offer-only genesis live in
-its revoke guard by asking the module's `canRead(genesis, safe)`, so an offer may be previewed before
-it is accepted. Nothing in the press reads the flag; the safe-app
+the render action it pins admits a preview caller against the trigger (an unheld trigger needs no
+`canPreview`; a held one does) and opens each item through `hasAgreement` first, then `canPreview`
+for an offer, so an offer may be previewed before it is accepted. Nothing in the press reads the
+flag; the safe-app
 requires it for an offer row, beside `unsignedRender`, which every preview still needs. The two
 arrive together because 0.1.4 is unfiled, so one pin enables the whole preview.
 
@@ -235,7 +236,7 @@ location. The `remove` array flows through `renderwithLitActions` unchanged into
 | `configCid`         | `string?`                                      | caller      |                                               |
 | `publication`       | ENS name                                       | caller      |                                               |
 | `unsigned`          | `boolean?`                                     | caller      | true for `dev` and `preview`; skips only the PKP key read inside `addAndSignMetadata`, so the colophon is embedded with its proof options and no `proofValue`. Absent/false keeps the signing attempt. Read by the render action released in 0.1.4; older actions ignore it. |
-| `preview`           | `boolean?`                                     | caller      | true for `dev` and `preview`, false for `publish`. Every deployed render reads it for the cache-refresh gate; the 0.1.4 render also uses it to ask `canPreview` instead of `canRead`, and to keep an offer-only genesis live in its revoke guard, which reads the module's `canRead(genesis, safe)`. The update action reads it to skip the per-page add gate, since a preview writes no publication root. |
+| `preview`           | `boolean?`                                     | caller      | true for `dev` and `preview`, false for `publish`. Every deployed render reads it for the cache-refresh gate; the 0.1.4 render also uses it to choose the run's caller admission (`dealInForce` on the trigger, then `canPreview` only when held; an unheld trigger has nothing recorded to gate and is admitted), the item gate (`hasAgreement` on a publish, or on a preview `hasAgreement` for everyone then `canPreview` for an offer), and to keep an offer-only genesis live in its revoke guard. The update action reads it to skip the per-page add gate, since a preview writes no publication root. |
 
 **Produces** `{ success, timestamp, job, html, logz, errors? }` where `job.html` = CID of the
 uploaded page, `job.path` = interpolated slug path, `job.revoked` set when the gate refused the
@@ -249,30 +250,38 @@ decryption, or when the genesis is out of force for this mode.
    the batched `getRecords` with that one key), no ENS walk; the record is one JSON document. A
    missing record, bad JSON, a bad shape or a major mismatch fails here with that reason stated
 3. `getDomainOwnerAndModules(publication, rpcs, protocolInfo.moduleFactory)` → `{ multisig, configModule, publicationModule }` (INV-4). The factory names both kinds and each answer is kept only when code sits at it.
-4. `fetchById(job.id)` → body
-5. `getConfig(configCid, configModule)` → config
-6. `initTemplateData(...)` → decrypts body if `body.encryption` (gated `canRead`: the publication's
-   admission, then ownership of the author Safe at the append block, or live ownership of the
-   reader Safe it named; a preview gates on `canPreview` instead, see below); sets `revoked`
-7. if not revoked: `fetchCollections` → per-item `decrypt` (the same gate as the run; one decrypt per
-   `(genesis, cid)`) → `renderHTML` → `addAndSignMetadata` (the colophon; PKP sign unless
-   `unsigned`, INV-5) → `uploadFile` → CID. A failed template bundle, a failed fetch of a
-   referenced partial, and an empty render each fail the job here (fatal `template` availability
-   entry). A failed signature fails a publish; an unsigned preview skips only the key read and
-   emits the signatureless colophon
-8. if the job is a triggered id and the page has a path: `isRevokedByAgreementState(job.id,
+4. caller admission, once per run: a publish asks `canPublish`, and only when that is false admits the revocation path, which needs `isOutOfForce(genesis)` and an `ok` `canAuthorVerdict` for the genesis author whose page the site has carried. The ids differ: the admission judges the trigger, `triggeredContentIds[0]` (falling back to the body id), not the ripple destination. A preview asks `dealInForce(trigger)` first; an unheld trigger has nothing recorded to gate and is admitted (content the publication once held and no longer does), while a held one asks `canPreview(trigger, publicationModule, signerAddress, rpcs)`. A caller admitted by neither is refused before the body is fetched
+5. `fetchById(signerId)` → body, where `signerId = job.sourceId ?? job.id`
+6. `getConfig(configCid, configModule)` → config
+7. `initTemplateData(...)` → decrypts body if `body.encryption` (a publish gates on `hasAgreement`
+   for the genesis, the renderer's GATES-3; a preview admits an agreed genesis for everyone and an
+   offered one only through `canPreview`); sets `revoked`
+8. if not revoked: `fetchCollections` → per-item `decrypt` (a publish gates on `hasAgreement`; a
+   preview gates on `hasAgreement` first, then `canPreview` for an offer; one decrypt per
+   `(genesis, cid)`) →
+   `renderHTML` → `addAndSignMetadata` (the colophon; PKP sign unless
+   `unsigned`, INV-5) → `uploadFile` → CID. A throw on either gate fails the page job; a collection
+   item that fails it drops through `decryptCollectionItem`. A failed template bundle, a failed
+   fetch of a referenced partial, and an empty render each fail the job here (fatal `template`
+   availability entry). A failed signature fails a publish; an unsigned preview skips only the key
+   read and emits the signatureless colophon
+9. if the job is a triggered id and the page has a path: `isRevokedByAgreementState(job.id,
    publicationModule, rpcs, preview)`. A publish revokes when `hasAgreement` is false. A preview
    reads the module's `safe()` and then one `canRead(genesis, safe)`, which answers
    agreement-or-offer in a single execution, and revokes on a definitive false. A failed read
    revokes nothing
-9. a revoked job: `job.revoked = true`, empty html/path
+10. a revoked job: `job.revoked = true`, empty html/path
 
 **Network/chain:** ETHEREUM+BASE reads (modules, config, gates), Lens testnet (body/collections),
 IPFS add/cat, **PKP** for `Lit.Actions.Decrypt` and the metadata signature. **Runs on Lit for
 `preview` and `publish`, on the Bun runner for `dev` (unsigned).**
 
-**Invariants:** INV-1, 5, 7, 9, and the gates (`canRead` = the publication's own
-`canRead(genesis, safe)` **AND** ownership of the reader it admitted, as either the genesis author
+**Invariants:** INV-1, 5, 7, 9, and the gates: a publish decrypts under GATES-3's
+`hasAgreement(genesis)`; a preview admits its caller once against the trigger (an unheld trigger
+has nothing recorded to gate, a held one needs `canPreview`), then opens each item through
+`hasAgreement` for everyone and `canPreview` for an offer. `canRead` remains the reader gate
+(`canRead` = the publication's own `canRead(genesis, safe)` **AND** ownership of the reader it
+admitted, as either the genesis author
 at the append block of the manuscript's last version or, for the publication Safe and a reviewer
 Safe, the Safe's live owner set). The author half is `canAuthor`, which resolves the block from the
 author Safe's drafts module; a Safe whose modules cannot be resolved is refused there, a version
@@ -280,17 +289,28 @@ with no height is answered against the Safe's live owner set, and a positive blo
 owner-history module on the Safe is refused with that module named. The other admitted Safes run no
 drafts module, so their half is `isOwner(readerSafe, signer)`, read only after the author half
 refuses, and a Safe the verdict named as the genesis author never falls back to it. **Preview changes
-the decrypt gate and the revoke rule, and nothing else.** With `preview` true the render asks
-`canPreview`, which requires an agreement or an offer on every path: `hasAgreement` and `hasOffer`
-are read first, and when neither is true the render refuses before any author or Safe read. It then
-admits the contract's `canReview(genesis, signer)`, a listed reviewer, which already requires an
-agreement or an offer; or the manuscript's author, whose Safe the publication module's
-`authorOf(genesis)` records and whose drafts log must name that same Safe, judged by `canAuthor` at
-the append block; or an owner of the publication Safe named by the module's `safe()` getter, read
-live. The author path is reached before the owner path, and an `authorOf` that is missing, not an
-address or the zero address, or a drafts log naming another Safe, refuses the author path alone.
-Every read is fail-closed: a throw or a non-`true` answer refuses the question it was asked, and a
-`safe()` that is not a usable address refuses the owner path. A preview also skips the per-page add gate: the run writes the caller's page into a temp copy of the publication tree and never to its root, so `canPublish` has nothing to protect. `update` is told `preview` for both `dev` and `preview` runs (`shared/src/rendering/sequence.ts` sets it to `mode !== 'publish'`), so this holds for a plaintext page too. For an encrypted body `canPreview` judged the bytes at the decrypt stage. A plaintext body has no decrypt gate, so its page enters the temp tree ungated, and the only output is a temp root CID, never the publication root — a caller can pin a plaintext page this way. `publish` keeps `canRead` and the add gate unchanged. `genesis = toBytes32Id(contentId)` — `toBytes32Id` lives in `@s2s/soul2soul-shared` and is imported at the top of
+the caller admission, the item gate and the revoke rule.** With `preview` true the render admits
+its caller once against the trigger. It asks `dealInForce(trigger)` first: a genesis the
+publication does not hold has nothing recorded to gate, and the render is admitted. The reachable
+case is content the publication once held and no longer does (retracted or rejected), where the run
+removes the page and re-renders its destinations. A held trigger asks `canPreview`, which requires
+an agreement or an offer on every path:
+`hasAgreement` and `hasOffer` are read first, and when neither is true the render refuses before any
+author or Safe read. It then admits the contract's `canReview(genesis, signer)`, a listed reviewer,
+which already requires an agreement or an offer; or the manuscript's author, whose Safe the
+publication module's `authorOf(genesis)` records and whose drafts log must name that same Safe,
+judged by `canAuthor` at the append block; or an owner of the publication Safe named by the module's
+`safe()` getter, read live. The author path is reached before the owner path, and an `authorOf` that
+is missing, not an address or the zero address, or a drafts log naming another Safe, refuses the
+author path alone. Every read is fail-closed: a throw or a non-`true` answer refuses the question it
+was asked, and a `safe()` that is not a usable address refuses the owner path. Each item is then
+opened on its own genesis: `hasAgreement` admits it for every caller (an agreed manuscript is public
+and lists for everyone, GATES-3), and only an offer falls through to the caller's own `canPreview`
+right (GATES-2). So an author sees every agreed item in a collection but never another author's
+offer, and a listed reviewer opens the offer. A publish asks `hasAgreement` per item instead. Both
+run after the run-level admission. A throw on any read fails the page job, as the publish path
+already did; a collection item that fails it
+drops individually through `decryptCollectionItem`. A preview also skips the per-page add gate: the run writes the caller's page into a temp copy of the publication tree and never to its root, so `canPublish` has nothing to protect. `update` is told `preview` for both `dev` and `preview` runs (`shared/src/rendering/sequence.ts` sets it to `mode !== 'publish'`), so this holds for a plaintext page too. For an encrypted body the item gate judges the bytes at the decrypt stage. A plaintext body has no item gate, but the caller admission still runs, and the only output is a temp root CID, never the publication root. `publish` keeps the add gate unchanged. `genesis = toBytes32Id(contentId)` — `toBytes32Id` lives in `@s2s/soul2soul-shared` and is imported at the top of
 `gates.ts`. **Gotchas:** GAP-1 (provenance is now built from real signed data in `render/main.ts`, not literals — only the `S2SContentInfo` type-rename tail remains; see the A3 trust TODO for the planned genesis-as-explicit-signed-field addition); the `assets_gateway` shape mismatch (see Gotchas); **GAP-13** (informational) — the Bun shim has no `Lit.Actions.Decrypt`, so a `dev` render cannot open an encrypted body and the app does not offer it for one. A `preview` render runs on Lit for exactly that reason and passes `unsigned: true`, so it decrypts without signing, and that preview is also how a publication reviews an offer. The separate `decrypt` action serves a draft's author and is not a publication read (A1 library table, `libs/author-draft.ts`).
 
 ---
@@ -640,10 +660,10 @@ revoke takes the whole folder.
 | `addAndSignMetadata(id, html, protocolInfo, contentInfo?)`                            | —               | `string` (HTML + signed JSON-LD)                                                                                                                                                                                                                                                                            |
 | `canPublish(authorSafe, pubModule, signer)`                                           | —               | `boolean` (canPublish ∧ `isOwnerAt` with no block) — the **add** gate, asked per page on a publish: a destination path that does not yet carry the incoming genesis; never asked on a preview                                                                                                                                                                        |
 | `canRead(contentId, safe, pubModule, signer)`                                         | —               | `boolean` (the publication's `canRead(genesis, safe)` ∧ either `canAuthor`: ownership at the append block of the manuscript's last version, live `isOwner` when the log records no height, refusal when the Safe's modules cannot be resolved, **or** live `isOwner` of the reader Safe the publication admitted, for the publication Safe and reviewers) |
-| `canPreview(contentId, pubModule, signer, rpcs?)` | — | `boolean` — the preview decrypt gate, which requires `hasAgreement` or `hasOffer` for every path and refuses before any further read when neither holds: the contract's `canReview(genesis, signer)`, a listed reviewer under an offer or an agreement; **or** the manuscript's author, whose Safe the module's `authorOf(genesis)` records and whose drafts log must name that same Safe, judged by `canAuthor` at the append block; **or** live `isOwner` of the publication Safe the module's `safe()` getter names. The author path comes before the owner path. Fail-closed: a throw or a non-`true` answer refuses the question it was asked, an `authorOf` that is not a usable address or a drafts log naming another Safe refuses the author path, and a `safe()` that is not a usable address refuses the owner path |
+| `canPreview(contentId, pubModule, signer, rpcs?)` | — | `boolean` — the preview admission, asked for a held trigger and for an offered collection item. It requires `hasAgreement` or `hasOffer` for every path and refuses before any further read when neither holds: the contract's `canReview(genesis, signer)`, a listed reviewer under an offer or an agreement; **or** the manuscript's author, whose Safe the module's `authorOf(genesis)` records and whose drafts log must name that same Safe, judged by `canAuthor` at the append block; **or** live `isOwner` of the publication Safe the module's `safe()` getter names. The author path comes before the owner path. Fail-closed: a throw or a non-`true` answer refuses the question it was asked, an `authorOf` that is not a usable address or a drafts log naming another Safe refuses the author path, and a `safe()` that is not a usable address refuses the owner path |
 | `canAuthorVerdict(genesis, safe, signer)`                                             | bytes32 genesis | `CanAuthorVerdict` — `ok` plus what the answer was read from: `block`, `ownerSet` (`append-block` \| `live`), `modules`, `modulesError`, `author`. One call for the whole author question; the decrypt action reads the entry from it                                                                          |
 | `isOutOfForce`                                                                        | `bytes32 genesis` | `boolean` — no deal in force for the genesis. The **remove** limit: a page whose genesis is out of force may come off the tree, and no gate asks who is asking                                                                                                                                                |
-| `decrypt(pkpId, body, authorSafe, pubModule, signer, rpcs?, { preview })`                                 | —               | decrypted obj \| false (gated by `canRead`, or `canPreview` when `preview` is true)                                                                                                                                                                                                                                                                 |
+| `decrypt(pkpId, body, authorSafe, pubModule, signer, rpcs?, { preview })`                                 | —               | decrypted obj \| false (after the run-level admission, gated by `hasAgreement` on the normalised genesis on a publish, or on a preview by `hasAgreement` for everyone then `canPreview` for an offer)                                                                                                                                                                                                                                 |
 | `evmRead(chain, addr, abi, method, args, rpcs?)`                                      | —               | call result — **catch-all failover**: tries each URL in `rpcs[]`, collects every failure in `failures[]`, throws one aggregated `Error` (`.failures` attached) on total failure. No transport-vs-revert distinction (attempted & reverted — ethers v5 wraps `SERVER_ERROR` as `CALL_EXCEPTION`; see GAP-15) |
 | `evmWrite(chain, pkp, addr, abi, method, args, confirm?)`                             | —               | `{ success, hash, ... }` (PKP-signed)                                                                                                                                                                                                                                                                       |
 | `toHexString(cid)`                                                                    | CIDv0 or CIDv1  | `0xe30101…` contenthash, **always CIDv1** (INV-6); a CIDv0 root is normalised with `toV1()` (same multihash)                                                                                                                                                                                                                                                                               |
@@ -820,10 +840,13 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
   merged plaintext. An encrypted item's sort order is likewise taken after decryption, where the
   title exists. A plaintext item keeps the single pre-decryption filter.
 - **One invocation, one read budget (2026-11-25):** the render action judges every encrypted
-  collection item through `canRead`, and each judgement resolved the author Safe's modules
-  (`getModulesPaginated` plus two `supportsInterface` probes per enabled module) and asked
-  `isOwnerAt` for the same signer — identical arguments, ~9 requests per item, so four items
-  overflowed the 50-request session and the home page stopped rendering at three. `libs/evm.ts`
+  collection item through a gate: `hasAgreement` on a publish, or on a preview `hasAgreement`
+  first and `canPreview` only for an offer. A repeated `hasAgreement` is the same answer for the
+  publication, and `libs/evm.ts` keeps the read promise per invocation. Before this, a preview
+  judgement resolved the author Safe's modules (`getModulesPaginated` plus two `supportsInterface`
+  probes per enabled module) and asked `isOwnerAt` for the same signer — identical arguments, ~9
+  requests per item, so four items overflowed the 50-request session and the home page stopped
+  rendering at three. `libs/evm.ts`
   now keeps a per-invocation cache of the read promise (keyed on chain, contract, method, args and
   block tag) and `render/main.ts` turns it on at the top of `main()`. Concurrent reads of one key
   share one request; a failed read is dropped from the cache, not remembered. `authorOf(genesis)`
@@ -929,7 +952,7 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
 | dev sequence shape contract (prep→single input handoff)                       | `sequence.test.ts` “seam contract”       | ⚠ stale               | inherits the same `SINGLE_POST` fixture                                                                                                                                                                                                                                                                                                                                                                           |     | non-fatal trace survives (ok:true + trace, no error join) | `sequence.test.ts` Test 3 | ⊘ skipped | `describe.skip` — TODO, never authored. The fatal-vs-non-fatal rule (§I/O) is untested. |
 | stage-failure envelope (ok:false, string error, no throw)                      | `sequence.test.ts` Test 4                | ✅ (gated)            | runs only when `chainReady`; covers a no-modules publication                                                                                                                                                                                                                                                                                                                                                      |
 | stage transport per render mode + preview capability gate                     | `sequence.test.ts` (mode blocks)         | ✅                    | mocked `runAction`: runner/Lit per stage for `dev`, `preview`, `publish`; `preview`/`unsigned` input values; `preview` without `capabilities.unsignedRender` throws before any dispatch |
-| preview decrypt gate + preview revoke guard                                       | `press/actions/src/libs/decrypt.test.ts`, `render/revoke-guard.test.ts` | ✅                    | `decryptRaw` asks `canPreview` in a preview and `canRead` otherwise, and refuses on either answer; the guard asks `hasAgreement` alone on a publish, and in a preview asks `safe()` then the module's one `canRead(genesis, safe)`, keeping an offer-only genesis live when it admits or when either read fails, and revoking on a definitive false even when a separate `hasOffer` would say true. `canPreview`'s three paths and its fail-closed reads are covered in `shared/src/gates/index.test.ts` |
+| preview item gate + preview revoke guard                                       | `press/actions/src/libs/decrypt.test.ts`, `render/revoke-guard.test.ts` | ✅                    | `decryptRaw` asks `hasAgreement` on the normalised genesis first on both a publish and a preview, so an agreed item is public and lists for every author; in a preview an offer falls through to `canPreview`, so another author's offer is dropped and a listed reviewer opens it; a non-`true` answer refuses and a read that throws propagates so the job fails; the guard asks `hasAgreement` alone on a publish, and in a preview asks `safe()` then the module's one `canRead(genesis, safe)`, keeping an offer-only genesis live when it admits or when either read fails, and revoking on a definitive false even when a separate `hasOffer` would say true. `canPreview`'s three paths and its fail-closed reads are covered in `shared/src/gates/index.test.ts`, and the start-gate split (unheld trigger admitted, held trigger through `canPreview`, admission on the trigger id) in `render/start-gate.test.ts` |
 | render fatal set (template bundle, referenced partial, empty page) | `press/actions/src/renderer/render-fatal.test.ts` | ✅ | template cat 404 rejects; an empty template rejects; a referenced partial 404 rejects; an unreferenced partial is never fetched; a nested reference is fetched transitively; `@partial-block` and parameterised tags stay literal; the happy path still returns HTML |
 | publish signature failure vs unsigned | `press/actions/src/render/metadata.test.ts` | ✅ | a failed key read rejects a publish with `page signing failed:`; `unsigned` does not read the key and returns the colophon without `proofValue` |
 | decrypted collection item path + one decrypt per body | `press/actions/src/render/direct-path.test.ts` | ✅ | a decrypted item gets the path `pathsForCollections` resolves; one body in two collections decrypts once; one id at two cids decrypts and verifies twice |

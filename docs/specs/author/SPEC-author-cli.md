@@ -20,7 +20,7 @@
 >
 > **Nested config layers (2026-11-05, joera direction):** "config should be a schema of services, not
 > a flat key list — a person is asked, per service, bring your own or take the default". The config
-> file became one nested shape over five layers (env > project > custom > legacy > defaults) with
+> file became one nested shape over the env, project, custom and defaults layers with
 > dotted keys, `s2s setup` as the guided pass, and `privateKey` out of the registry (the author store
 > owns it; a file copy still resolves, deprecated). See
 > [Config file](#config-file-bring-your-own-infra).
@@ -215,11 +215,10 @@ it sets; nothing is ever copied down into a file:
 | env | process env + `~/.config/s2s/.env`, `./.env` (`lib/env.ts`, mode `0600` for the user one) | by hand |
 | project | `./.s2sconfig.json` (cwd) | `s2s config set --local` |
 | custom | `~/.config/s2s/custom.json` (`XDG_CONFIG_HOME` honored, mode `0600`) | `s2s setup`, `s2s config set` (default) |
-| legacy | `~/.config/s2s/config.json` (`XDG_CONFIG_HOME` honored) | **nothing** — read-only fallback |
 | defaults | `defaults.json`, shipped next to the binary; `S2S_DEFAULTS_FILE` overrides the path | the package |
 | builtin | `BUILTIN_FILE_CONFIG` in `core/configschema.ts` | the source |
 
-The order is **env > project > custom > legacy > defaults > builtin**, and `core/config.ts` is the
+The order is **env > project > custom > defaults > builtin**, and `core/config.ts` is the
 only merger — every command reads its settings through one `loadConfig()`. The builtin floor is
 what makes "no configuration at all" a working state (public IPFS gateway, public Filecoin RPC,
 `prod`). A missing or unreadable defaults file is not an error: the floor alone still yields a
@@ -272,14 +271,13 @@ The nested shape, one section per service:
   injects the upstream secret; an expired session, or one bound to another
   Safe, supplies neither. An explicit bundler with no session and no `paymaster.url` therefore means
   **no sponsorship** (`paymasterUrl` undefined, the userOp runs unsponsored) — never "call the
-  bundler as if it were a paymaster" — and an explicit paymaster URL never moves the bundler. The
-  legacy flat keys map to their own leaves (`bundlerUrl` → `bundler.url`, `paymasterUrl` →
-  `paymaster.url`), not onto one shared path.
+  bundler as if it were a paymaster" — and an explicit paymaster URL never moves the bundler.
+  Only the nested dotted shape is read; no file accepts the old flat keys.
 - **Keys are dotted paths** into that shape, one-for-one with the registry in `core/configschema.ts`
   — `s2s config set pinning.filebase.key <token>`, `s2s config set rpc.custom.l1 https://a,https://b`,
   `s2s config unset bundler.url --local`. A map key is `*` in a registry path and concrete on the
   command line (`ipfs.kubo.url`). `s2s config list` shows the resolved set, `s2s config get <path>`
-  one leaf; `s2s config path` prints the four file locations (custom, project, legacy, defaults)
+  one leaf; `s2s config path` prints the three file locations (custom, project, defaults)
   plus the two env-file paths, so a caller can see where each layer lives on this machine.
 - **Secrets are masked** in `get`/`list` output (`maskSecret`), and a URL that carries a
   credential is masked per value — `https://bundler.example/rpc?apikey=********`, the endpoint
@@ -296,7 +294,7 @@ The nested shape, one section per service:
   `ENV_ONLY_FIELDS` in `core/configschema.ts`).
 - **`config unset` writes a tombstone when a delete would not take.** Removing a leaf from the
   target file only changes the answer if that file held it; when the value would come straight back
-  from a layer the user cannot edit (the legacy file, `defaults.json`, the compiled-in floor) the
+  from a layer the user cannot edit (`defaults.json`, the compiled-in floor) the
   write is an explicit `null` instead, which the merge reads as "unset" and applies above every file
   layer and below the env (a file cannot silence an env var). The result says so:
   `tombstone: true`. A marker is per leaf and per layer: a real value in a *higher* file beats a
@@ -318,17 +316,16 @@ The nested shape, one section per service:
   commands — a key in a committed `.s2sconfig.json` is a leak waiting for a `git add`, and written to
   the custom file it would silently lose to the active stored author anyway.
 - **A file-layer `privateKey` still resolves — deprecated, below the store.** Installs that predate
-  the store kept the key in `config.json` (or `.s2sconfig.json`); they must keep signing. So
+  the store kept the key in a config file; they must keep signing. So
   `core/config.ts` honours it as the last resort: `S2S_PRIVATE_KEY` > project file > active stored
-  author > custom file > legacy file. `CliConfig.author.source` still reports `'env'` / `'project'` /
-  `'store'` / `'user'` exactly as before — the two user-owned files both report `'user'` — and when
+  author > custom file. `CliConfig.author.source` still reports `'env'` / `'project'` /
+  `'store'` / `'user'` exactly as before — the custom file reports `'user'` — and when
   the winning key came from a file, one stderr warning names that file and the removal:
-  `s2s config unset privateKey [--local]` for the writable layers, hand-delete for the legacy file.
+  `s2s config unset privateKey [--local]` for the writable layers.
   It is printed **once per file per process**; env and store keys are silent.
 - **`config unset privateKey` works, and must.** It is the reverse of the fallback: it removes the
-  key from the target file (custom, or the project file with `--local`), writes nothing when the key
-  is not there (an unset never creates an empty file), and reports a copy in the read-only legacy
-  file by path rather than pretending the install is clean. Result shape: `{ action: 'config.unset',
+  key from the target file (custom, or the project file with `--local`), and writes nothing when the
+  key is not there (an unset never creates an empty file). Result shape: `{ action: 'config.unset',
   key: 'privateKey', file, local }`.
 - **Read-only derived keys** are accepted by `get`/`list` but never stored: `eoa` (the signing
   account, derived from the key locally — no RPC), `author` (the active stored author's pet name,
@@ -341,7 +338,7 @@ The nested shape, one section per service:
 `config set` is the durable, scriptable way to set one value; `setup` is the guided pass for
 someone who does not know which keys exist yet. It walks the services in a fixed order — **pinning,
 ipfs, rpc, filecoin** — and for each asks one question showing the value that is in
-effect *and where it comes from* (`custom: pi…abcd`, `legacy: …`, `defaults: …`, `builtin: …`,
+effect *and where it comes from* (`custom: pi…abcd`, `defaults: …`, `builtin: …`,
 `unset`). Enter keeps it; pasting replaces it.
 
 - **It asks about pinning, ipfs, rpc and filecoin only.** Never `lit` or `ens` (fixed protocol
@@ -358,7 +355,7 @@ effect *and where it comes from* (`custom: pi…abcd`, `legacy: …`, `defaults:
   nothing. When a value lives under a map label, the implied `provider` is written alongside it so
   the custom entry reads on its own (the merge would fill it from the label either way). The
   `[source: value]` marker comes from the same resolution the rest of the CLI uses
-  (`configValueSource`), so a value in the read-only legacy file reports `legacy`, not `custom`.
+  (`configValueSource`), so it names the layer the winning value actually comes from.
 - **`--accept-defaults` asks nothing and writes nothing.** It is the answer for "I only wanted to
   see it": every provided default is kept, nothing is asked, outcome is silent — and it needs no
   TTY. A run on a non-interactive stdin (a pipe, CI, the editor plugin) without that flag does not
@@ -616,7 +613,7 @@ loaded once at startup by `loadEnvFiles()` (`src/lib/env.ts`).
 
 ```
 real env vars > ./.env > ~/.config/s2s/.env
-              > project (.s2sconfig.json) > custom (custom.json) > legacy (config.json)
+              > project (.s2sconfig.json) > custom (custom.json)
               > defaults.json > builtin floor
 ```
 
@@ -1589,7 +1586,7 @@ envelope carries the status and not the action's words.
 
 // s2s config path [--local] [--json]
 { path: string; local: boolean;
-  files: { custom: string; project: string; legacy: string; defaults: string };
+  files: { custom: string; project: string; defaults: string };
   env: { user: string; userExists: boolean; project: string | null } }
 ```
 
@@ -1599,7 +1596,7 @@ expected. `config set privateKey …` is a usage error (exit 2) pointing at `s2s
 `s2s author switch`; `config unset privateKey` is the supported removal for a key left in a file.
 
 Config keys are dotted paths into the nested shape (see above); precedence is
-env > project file > custom file > legacy file > defaults > builtin, and `--local` targets
+env > project file > custom file > defaults > builtin, and `--local` targets
 `./.s2sconfig.json`.
 
 ## Environment surface
@@ -1748,8 +1745,8 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   ciphertext without its `dataToEncryptHash` is unverified: the encrypt action returns the ciphertext
   only, so the writer has no hash to store. If a read fails to decrypt, the fix is in that action
   (`src/shared/src/lit/actions/encrypt.ts`), which must return the hash the decrypt call needs.
-  Reading an encrypted note still has to pass the action's `canRead` gate
-  (`src/shared/src/gates/index.ts`: the module's `canRead(genesis, safeAddress)` + the author verdict)
+  Reading an encrypted note still has to pass the action's decrypt gate
+  (`src/shared/src/gates/index.ts` for `canPreview`, the module's `hasAgreement` for a publish)
   inside `decryptRaw`.
 - **The label**: frontmatter `label` is a short public name for the manuscript. `parseMarkdownNote`
   fills `ParsedNote.label`, trimmed, with a blank or non-string value resolving to `null` (no label,
@@ -1996,16 +1993,16 @@ directory needs no arguments and no network.
 the next token, value flags, `--`, `-h`), env config defaults/overrides/aliases, `requireSetting`,
 `saltNonceFor` (determinism, top-bit-cleared range), `upsertFrontmatter` (upsert, body
 preservation, hex quoting), the config-file layer (field-registry coverage, the full
-`env > project > custom > legacy > defaults > builtin` precedence matrix against temp dirs, the
+`env > project > custom > defaults > builtin` precedence matrix against temp dirs, the
 `S2S_DEFAULTS_FILE` seam, per-provider field-by-field label merging vs whole-entry replacement on a
 provider change, unset tombstones (a marker beating a lower layer, losing to a higher one, and never
-silencing the env), the path seams (`userConfigPath`/`projectConfigPath`/`legacyConfigPath`/
+silencing the env), the path seams (`userConfigPath`/`projectConfigPath`/
 `defaultsPath` pin the whole set, and `XDG_CONFIG_HOME` moves the standard locations themselves),
 list/enum normalization, file round-trip, secret and URL-credential masking), the bundle's
 script-relative paths (`test/esbuild-paths.test.ts`: entry/outfile/defaults derive from the script
 directory, never cwd), the `privateKey` file fallback (env and store still
 win; one stderr warning per file; `config unset privateKey` removing it, refusing to create an empty
-file, and naming a copy left in the legacy file), `s2s setup` (`--accept-defaults` writing nothing
+file), `s2s setup` (`--accept-defaults` writing nothing
 on a non-TTY, pasted values landing only in `custom.json`, never asking about lit/ens/github/
 privateKey), the preview-mode decision (`test/preview-mode.test.ts`: plaintext on `dev`, an encrypted preview
 on `preview` when the pin advertises the capability, the pin line when it does not, the absent and
@@ -2027,7 +2024,7 @@ per-action `--help`, and the one-document `--json` envelope at that level are co
 smoke-tests below, because importing `cli.ts` pulls the same graph.
 
 Every test that loads a config passes its own file paths (`userConfigPath`, `projectConfigPath`,
-`legacyConfigPath`, `defaultsPath`, `authorsPath`) or points `XDG_CONFIG_HOME` at a temp dir, so no
+`defaultsPath`, `authorsPath`) or points `XDG_CONFIG_HOME` at a temp dir, so no
 test reads or writes the developer's real `~/.config/s2s`. Gate:
 `pnpm build` = `tsc -noEmit` + esbuild; eslint strict (`--max-warnings 0`) over `src/` and `test/`.
 

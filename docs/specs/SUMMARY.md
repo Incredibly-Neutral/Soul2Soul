@@ -106,8 +106,11 @@ client ── signature over "lit actions auth" ───▶
            reads: ENS→modules, config, content bodies; expands "ripples" (related content)
         ▼
 [RENDER]   dev: runner · preview, publish: Lit   → job.html (CID)
-  "single"  gate: canRead/canPublish (on-chain, Base) AND signer ∈ owners of the author Safe
-            (canRead: at the append block; the publication Safe and reviewers: live)
+  "single"  gate: canPublish (publish) or dealInForce→canPreview (preview trigger) admission,
+            hasAgreement (publish) or hasAgreement→canPreview (preview item) decrypt,
+            on-chain Base (canPublish admits an add; canPreview admits a held trigger or an offer;
+            hasAgreement on a publish and on a preview's agreed items gate the decrypt; canRead
+            is the reader gate for one manuscript)
            PKP: Lit.Actions.Decrypt (gated collections; Lit only)
            render: Handlebars → HTML
            provenance: embed the colophon; sign on publish, and `unsigned` skips only the key read
@@ -167,8 +170,12 @@ revokes only when neither holds, while a publish still treats a genesis with no 
 revoked. The manifest advertises `capabilities.offerPreview` beside `unsignedRender`; the press
 ignores it and the safe-app requires it for an offer row.
 
-**Decrypt gate.** A publish decrypts through `canRead`, unchanged. A preview decrypts through
-`canPreview`, which requires the genesis to sit under an agreement or an offer on every path: a
+**Decrypt gate.** A publish decrypts through `hasAgreement(genesis)`, the renderer's GATES-3. A
+preview admits its caller once against the trigger: `dealInForce` first, and an unheld trigger is
+admitted because nothing is recorded to gate, while a held one needs `canPreview`. It then decrypts
+each item through `hasAgreement`, so an agreed item is public to every author, and falls through to
+`canPreview` for an offer. `canPreview` requires the genesis to sit under an
+agreement or an offer on every path: a
 listed reviewer; an owner of the publication Safe; or the manuscript's author, whom the module's
 `authorOf` records and whose drafts log names the same Safe, with `canAuthor` admitting the signer at
 the append block. Every read is fail-closed. Details in

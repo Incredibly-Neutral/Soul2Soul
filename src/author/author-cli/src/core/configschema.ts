@@ -4,9 +4,8 @@
 // default that feed it.
 //
 // Three layers use this shape with the SAME keys, differing only in precedence:
-//   defaults.json (ships with the CLI) < legacy config.json (read-only) <
-//   custom.json (written by `s2s setup` / `config set`) < .s2sconfig.json
-//   (project) < env.
+//   defaults.json (ships with the CLI) < custom.json (written by `s2s setup` /
+//   `config set`) < .s2sconfig.json (project) < env.
 //
 // Why nested: the CLI is configured by a person who is asked, per service,
 // "bring your own, or accept the provided default". A service is a section

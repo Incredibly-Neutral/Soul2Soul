@@ -12,8 +12,7 @@
 //
 // Layers, highest first (see core/config.ts — it is the only merger):
 //
-//   env  >  project (./.s2sconfig.json)  |  custom (~/.config/s2s/custom.js)
-//        >  legacy (~/.config/s2s/config.json, read-only)
+//   env  >  project (./.s2sconfig.json)  |  custom (~/.config/s2s/custom.json)
 //        >  defaults (<dist>/defaults.json)
 //
 // `set`/`unset` write the CUSTOM file by default (~/.config/s2s/custom.json),
@@ -359,20 +358,18 @@ function unsetCommand(out: CliOut, args: ParsedArgs): void {
 
   // A plain delete only works when the target file actually holds the value
   // and nothing else supplies it. If a lower layer would answer after the
-  // delete (legacy, defaults, builtin), write a null tombstone: the merge reads
+  // delete (defaults, builtin), write a null tombstone: the merge reads
   // it as "unset", so the value really stops resolving. The same is true when
   // the target holds a copy and a lower layer holds another.
   const withoutTarget = target.local
     ? {
         userConfigPath: paths.user,
         projectConfigPath: '',
-        legacyConfigPath: paths.legacy,
         defaultsPath: paths.defaults,
       }
     : {
         userConfigPath: '',
         projectConfigPath: paths.project,
-        legacyConfigPath: paths.legacy,
         defaultsPath: paths.defaults,
       };
   const stillSupplied = configKeyValue(path, process.env, withoutTarget) !== undefined;
@@ -399,10 +396,7 @@ function unsetCommand(out: CliOut, args: ParsedArgs): void {
 /**
  * Remove a stranded `privateKey` from the target config file.
  *
- * `--local` targets the project file, the default the custom file. The legacy
- * file (~/.config/s2s/config.json) is read-only here by design, so a copy
- * there is reported with its path and left for a human to delete — silently
- * skipping it would leave the user "unset" and still signing with it.
+ * `--local` targets the project file, the default the custom file.
  */
 function unsetPrivateKey(out: CliOut, args: ParsedArgs): void {
   const target = writeTarget(args);
@@ -411,18 +405,8 @@ function unsetPrivateKey(out: CliOut, args: ParsedArgs): void {
   // create an empty custom.json for someone who never had one.
   if (existed) writeConfigValue(target.file, 'privateKey', undefined);
 
-  const legacy = configFilePaths().legacy;
-  const stranded = legacy !== target.file && fileKeyPresent(legacy);
   if (!existed) {
-    out.warn(
-      stranded
-        ? `no privateKey in ${target.file} — but the legacy config file ${legacy} has one. The CLI never writes that file; delete the privateKey line from it by hand.`
-        : `no privateKey in ${target.file} — nothing to remove`,
-    );
-  } else if (stranded && target.file !== legacy) {
-    out.warn(
-      `the legacy config file ${legacy} also holds a privateKey — delete that line by hand too (the CLI never writes it)`,
-    );
+    out.warn(`no privateKey in ${target.file} — nothing to remove`);
   }
 
   out.result(
@@ -460,7 +444,7 @@ function listCommand(out: CliOut): void {
 
   out.result(
     { action: 'config.list', config: masked, derived },
-    `Effective configuration (env > project > custom > legacy > defaults):\n\n${table || '(nothing set)'}\n\n${derivedRows}\n\n${envNotes}\n\nManage with: s2s config set <dotted.path> <value> [--local]`,
+    `Effective configuration (env > project > custom > defaults):\n\n${table || '(nothing set)'}\n\n${derivedRows}\n\n${envNotes}\n\nManage with: s2s config set <dotted.path> <value> [--local]`,
   );
 }
 
@@ -474,7 +458,6 @@ function pathCommand(out: CliOut, args: ParsedArgs): void {
   const files = {
     custom: paths.user,
     project: paths.project,
-    legacy: paths.legacy,
     defaults: paths.defaults,
   };
   const env = {
@@ -488,7 +471,6 @@ function pathCommand(out: CliOut, args: ParsedArgs): void {
       `${target.label} config:  ${target.file}`,
       `custom config:  ${files.custom}`,
       `project config: ${files.project}`,
-      `legacy config:  ${files.legacy} (read-only fallback)`,
       `defaults:       ${files.defaults}`,
       `env file (user):    ${userEnv}${userEnvExists ? '' : '  [not found]'}`,
       `env file (project): ${projectEnv}${projectEnvExists ? '' : '  [not found]'}`,
@@ -571,7 +553,7 @@ Keys are dotted paths into the service-grouped config:
 merged field by field across layers; naming a different provider replaces the
 entry whole. A URL may be written without its key, and the key without its URL.
 
-Precedence: env > project > custom > legacy (read-only) > defaults.
+Precedence: env > project > custom > defaults.
 Layers:     project = ./.s2sconfig.json, custom = ~/.config/s2s/custom.json.
 Env file:   $XDG_CONFIG_HOME/s2s/.env (default ~/.config/s2s/.env), then ./.env.
 Known keys: ${knownKeys()}

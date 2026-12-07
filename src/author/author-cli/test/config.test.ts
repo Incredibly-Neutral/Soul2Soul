@@ -24,7 +24,6 @@ import {
 const nowhere = {
   userConfigPath: '/nonexistent/s2s/custom.json',
   projectConfigPath: '/nonexistent/.s2sconfig.json',
-  legacyConfigPath: '/nonexistent/s2s/config.json',
   defaultsPath: '/nonexistent/s2s/defaults.json',
   authorsPath: '/nonexistent/s2s/authors.json',
 };
@@ -186,16 +185,13 @@ describe('loadConfig', () => {
 describe('layer precedence', () => {
   const env = {};
 
-  it('orders env > project > custom > legacy > defaults > builtin', () => {
+  it('orders env > project > custom > defaults > builtin', () => {
     const paths = {
       ...nowhere,
       defaultsPath: file('defaults.json', {
         environment: 'dev',
         lit: { usageKey: 'from-defaults' },
-      }),
-      legacyConfigPath: file('legacy.json', {
-        litUsageKey: 'from-legacy',
-        ensRegistry: 'legacy-ens',
+        ens: { registry: 'defaults-ens' },
       }),
       userConfigPath: file('custom.json', {
         lit: { usageKey: 'from-custom' },
@@ -205,7 +201,7 @@ describe('layer precedence', () => {
     };
     const config = loadConfig(env, paths);
     expect(config.lit.usageKey).toBe('from-project');
-    // custom beats legacy for a key both of them set
+    // custom beats defaults for a key both of them set
     expect(config.ens.registry).toBe('custom-ens');
     expect(config.environment).toBe('dev');
 
@@ -268,12 +264,14 @@ describe('layer precedence', () => {
   });
 
   it('keeps the lower layer\'s sibling when the higher layer sets one field', () => {
-    // A legacy filebaseToken must survive `config set pinning.filebase.url`.
+    // A lower-layer filebase key must survive `config set pinning.filebase.url`.
     const config = loadConfig(
       {},
       {
         ...nowhere,
-        legacyConfigPath: file('legacy.json', { filebaseToken: 'old-token' }),
+        defaultsPath: file('defaults.json', {
+          pinning: { filebase: { provider: 'filebase', key: 'old-token' } },
+        }),
         userConfigPath: file('custom.json', { pinning: { filebase: { url: 'filebase.example' } } }),
       },
     );
@@ -346,11 +344,13 @@ describe('unset markers', () => {
   it('lets a custom null clear a value a lower layer still supplies', () => {
     const paths = {
       ...nowhere,
-      legacyConfigPath: file('legacy.json', { filebaseToken: 'legacy-token' }),
+      defaultsPath: file('defaults.json', {
+        pinning: { filebase: { provider: 'filebase', key: 'lower-token' } },
+      }),
       userConfigPath: file('custom.json', { pinning: { filebase: { key: null } } }),
     };
     const config = loadConfig({}, paths);
-    // The tombstone clears the legacy token; an unset key is ABSENT (not `''`,
+    // The tombstone clears the lower token; an unset key is ABSENT (not `''`,
     // which would read as a credential in list).
     expect(configKeyValue('pinning.filebase.key', {}, paths)).toBeUndefined();
     expect(config.pinning).toEqual([{ provider: 'filebase' }]);
@@ -418,7 +418,6 @@ describe('the path seams', () => {
       {
         userConfigPath: file('custom.json', {}),
         projectConfigPath: join(dir, 'project.json'),
-        legacyConfigPath: join(dir, 'legacy.json'),
         authorsPath: join(dir, 'authors.json'),
       },
     );
@@ -449,12 +448,11 @@ describe('the signing key', () => {
   const keyFile = (name: string, privateKey: string): string =>
     file(name, { privateKey, lit: { usageKey: 'from-same-file' } });
 
-  it('falls back to a file key below the store: project > custom > legacy', () => {
+  it('falls back to a file key below the store: project > custom', () => {
     const paths = {
       ...nowhere,
       projectConfigPath: keyFile('.s2sconfig.json', `0x${'1'.repeat(64)}`),
       userConfigPath: keyFile('custom.json', `0x${'2'.repeat(64)}`),
-      legacyConfigPath: keyFile('legacy.json', `0x${'3'.repeat(64)}`),
     };
     const fromProject = loadConfig({}, paths);
     expect(fromProject.privateKey).toBe(`0x${'1'.repeat(64)}`);
@@ -463,18 +461,6 @@ describe('the signing key', () => {
     const fromCustom = loadConfig({}, { ...paths, projectConfigPath: join(dir, 'absent.json') });
     expect(fromCustom.privateKey).toBe(`0x${'2'.repeat(64)}`);
     expect(fromCustom.author).toEqual({ name: undefined, safe: undefined, source: 'user' });
-
-    const fromLegacy = loadConfig(
-      {},
-      {
-        ...paths,
-        projectConfigPath: join(dir, 'absent.json'),
-        userConfigPath: join(dir, 'absent-too.json'),
-      },
-    );
-    // The old flat config.json IS the user layer; it was `source: 'user'` before.
-    expect(fromLegacy.privateKey).toBe(`0x${'3'.repeat(64)}`);
-    expect(fromLegacy.author).toEqual({ name: undefined, safe: undefined, source: 'user' });
   });
 
   it('still lets the env and the store win over a file key', () => {
@@ -524,31 +510,6 @@ describe('the signing key', () => {
       writes.length = 0;
       loadConfig({ S2S_PRIVATE_KEY: `0x${'e'.repeat(64)}` }, paths);
       expect(writes).toEqual([]);
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  it('says how to retire the key, in one grammatical sentence', () => {
-    const writes: string[] = [];
-    const spy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
-      writes.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString());
-      return true;
-    });
-
-    try {
-      const paths = {
-        ...nowhere,
-        legacyConfigPath: keyFile('legacy.json', `0x${'6'.repeat(64)}`),
-      };
-      loadConfig({}, paths);
-      const warning = writes[0] ?? '';
-      // The legacy branch cannot name a command, so it names the edit — and the
-      // sentence has to survive that substitution (it used to splice into
-      // "then remove it with delete the … line by hand").
-      expect(warning).toContain('then remove it by hand');
-      expect(warning).toMatch(/delete the `privateKey` line/);
-      expect(warning).not.toMatch(/with (delete|by hand)/);
     } finally {
       spy.mockRestore();
     }
@@ -637,16 +598,16 @@ describe('bundlerEndpoints', () => {
     });
   });
 
-  it('maps the two legacy flat keys onto their own leaves', () => {
-    // `bundlerUrl` + `paymasterUrl` used to share a destination, so the later
-    // key won and the user's real bundler was silently dropped.
+  it('maps the two independent endpoint leaves', () => {
+    // `bundler.url` and `paymaster.url` are separate leaves, so an explicit
+    // bundler never doubles as a paymaster.
     const config = loadConfig(
       {},
       {
         ...nowhere,
-        legacyConfigPath: file('legacy.json', {
-          bundlerUrl: 'https://bundler.example',
-          paymasterUrl: 'https://paymaster.example',
+        userConfigPath: file('custom.json', {
+          bundler: { url: 'https://bundler.example' },
+          paymaster: { url: 'https://paymaster.example' },
         }),
       },
     );
@@ -724,7 +685,6 @@ describe('the defaults layer', () => {
   const layers = () => ({
     userConfigPath: join(dir, 'custom.json'),
     projectConfigPath: join(dir, '.s2sconfig.json'),
-    legacyConfigPath: join(dir, 'legacy.json'),
     authorsPath: join(dir, 'authors.json'),
   });
 

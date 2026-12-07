@@ -35,7 +35,14 @@ vi.mock('../libs/ipfs.factory', () => ({
 vi.mock('../libs/decrypt', () => ({ decryptRaw: vi.fn() }));
 vi.mock('../libs/protocol.factory', () => ({ getManifest: vi.fn() }));
 vi.mock('../libs/ens.factory', () => ({ getDomainOwnerAndModules: vi.fn() }));
-vi.mock('../libs/gates', () => ({ extractSignerAddress: vi.fn() }));
+vi.mock('../libs/gates', () => ({
+  extractSignerAddress: vi.fn(),
+  canPublish: vi.fn(),
+  canPreview: vi.fn(),
+  dealInForce: vi.fn(async () => true),
+  isOutOfForce: vi.fn(),
+  canAuthorVerdict: vi.fn(),
+}));
 vi.mock('../libs/helpers', () => ({
   requireFields: vi.fn(),
   setRpcAuth: vi.fn(),
@@ -63,7 +70,7 @@ import { catFile, uploadFile } from '../libs/ipfs.factory';
 import { decryptRaw } from '../libs/decrypt';
 import { getManifest } from '../libs/protocol.factory';
 import { getDomainOwnerAndModules } from '../libs/ens.factory';
-import { extractSignerAddress } from '../libs/gates';
+import { extractSignerAddress, canPreview, canPublish } from '../libs/gates';
 import { getConfig } from './config.ctrl';
 import {
   initTemplateData,
@@ -203,6 +210,8 @@ const contentItemV2 = (body = PLAINTEXT) => {
 
 function setupHappyDeps() {
   vi.mocked(extractSignerAddress).mockReturnValue(SIGNER);
+  vi.mocked(canPreview).mockResolvedValue(true);
+  vi.mocked(canPublish).mockResolvedValue(true);
   vi.mocked(getManifest).mockResolvedValue({
     version: '1.0.0',
     gateway: 'https://ipfs.example',
