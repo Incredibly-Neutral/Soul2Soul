@@ -166,9 +166,13 @@ GATES-4's "has carried" is why an author's own page can be out of force while th
 carries it, and nothing but a rebuild takes it off.
 
 The effect on a de-listed author: one request completes the takedown, their own page removed and
-every page listing it refreshed. Refreshes are unmetered, so an untrusted caller can make the
-press re-render pages it already carries, and the output is unchanged because the render is a
-function of the ledger.
+every page listing it refreshed. A render admits its caller once, after the publication's modules
+resolve and before any page's body is fetched: a publish asks `canPublish` first, and only when
+that is false admits the revocation path, which needs `isOutOfForce(genesis)` and an `ok`
+`canAuthorVerdict` for the genesis author whose page the site has carried (GATES-4). A preview
+admits only through `canPreview`. A caller admitted by neither is refused before the render.
+Refreshes are unmetered, so a refresh stays open to the callers GATES-4 admits, and the output is
+unchanged because the render is a function of the ledger.
 
 ## Not yet established
 
