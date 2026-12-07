@@ -6,7 +6,6 @@
 //   env (S2S_*, LIT_*, GITHUB_TOKEN, VITE_*)
 //   project  ./.s2sconfig.json
 //   custom   ~/.config/s2s/custom.json     (`s2s setup`, `config set`)
-//   legacy   ~/.config/s2s/config.json     (old flat keys, read-only)
 //   defaults <dist>/defaults.json          (ships with the CLI)
 //   builtin  constants compiled in         (core/configschema.ts)
 //
@@ -48,7 +47,6 @@ import {
   readConfigFile,
   readConfigRaw,
   readFileConfig,
-  readLegacyFileConfig,
   stripTombstones,
   type ConfigFilePaths,
 } from './configfile';
@@ -170,8 +168,6 @@ export interface LoadConfigOptions {
   userConfigPath?: string;
   /** .s2sconfig.json */
   projectConfigPath?: string;
-  /** the old flat config.json */
-  legacyConfigPath?: string;
   /** defaults.json */
   defaultsPath?: string;
   /** The author store (`core/authors.ts`) — test seam, like the config files. */
@@ -195,7 +191,6 @@ function hasExplicitPaths(opts: LoadConfigOptions): boolean {
   return (
     opts.userConfigPath !== undefined ||
     opts.projectConfigPath !== undefined ||
-    opts.legacyConfigPath !== undefined ||
     opts.defaultsPath !== undefined
   );
 }
@@ -205,7 +200,6 @@ function pathsFor(env: NodeJS.ProcessEnv, opts: LoadConfigOptions): ConfigFilePa
   return {
     user: opts.userConfigPath ?? '',
     project: opts.projectConfigPath ?? '',
-    legacy: opts.legacyConfigPath ?? '',
     defaults: opts.defaultsPath ?? '',
   };
 }
@@ -367,7 +361,7 @@ function applyEnv(target: Record<string, unknown>, env: NodeJS.ProcessEnv): void
 /**
  * `config unset` writes an explicit `null` where a plain delete would not take
  * effect: the value would come straight back from a layer the user cannot edit
- * (a read-only legacy file, the shipped defaults, the compiled-in floor). Only
+ * (the shipped defaults, the compiled-in floor). Only
  * the two writable layers can carry one — the CLI writes markers, humans do not.
  *
  * The marker is applied to the merged file config, above every file layer and
@@ -436,7 +430,6 @@ function resolvedFileConfig(
   const merged = mergeLayers([
     BUILTIN_FILE_CONFIG,
     defaults,
-    readLegacyFileConfig(paths.legacy),
     normalizeFileConfig(stripTombstones(customRaw)),
     normalizeFileConfig(stripTombstones(projectRaw)),
   ]);
@@ -545,31 +538,28 @@ const warnedKeyFiles = new Set<string>();
  * stderr only: stdout carries the one result document (`--json` parsed by the
  * editor plugins), so a deprecation notice must not land there.
  */
-function warnDeprecatedFileKey(layer: 'project' | 'custom' | 'legacy', path: string): void {
+function warnDeprecatedFileKey(layer: 'project' | 'custom', path: string): void {
   if (warnedKeyFiles.has(path)) return;
   warnedKeyFiles.add(path);
   const removal =
     layer === 'project'
       ? 'with `s2s config unset privateKey --local`'
-      : layer === 'custom'
-        ? 'with `s2s config unset privateKey`'
-        : 'by hand — delete the `privateKey` line from that file';
+      : 'with `s2s config unset privateKey`';
   process.stderr.write(
     `warning: the signing key was read from the ${layer} config file (${path}). A \`privateKey\` in a config file is deprecated: file it once with \`s2s author new\`, then remove it ${removal}.\n`,
   );
 }
 
 /**
- * `S2S_PRIVATE_KEY` > project file > active stored author > custom file >
- * legacy file.
+ * `S2S_PRIVATE_KEY` > project file > active stored author > custom file.
  *
- * The store is the supported on-disk home for a key. The file layers below it
- * are the DEPRECATED fallback for installs that predate `authors.json` (or that
- * kept a key next to the rest of their settings): they still resolve, so an
- * existing install keeps signing, but they are read-only here and every winner
- * from a file says so once on stderr. Without the fallback a legacy user would
- * upgrade into "Missing required setting" — and without `config unset
- * privateKey` they could not get the secret back out of the file either.
+ * The store is the supported on-disk home for a key. The project and custom
+ * file layers are the DEPRECATED fallback for installs that kept a key next
+ * to the rest of their settings: they still resolve, so an existing install
+ * keeps signing, but they are read-only here and every winner from a file says
+ * so once on stderr. Without the fallback a user would upgrade into "Missing
+ * required setting" — and without `config unset privateKey` they could not get
+ * the secret back out of the file either.
  */
 function resolvePrivateKey(
   env: NodeJS.ProcessEnv,
@@ -599,19 +589,12 @@ function resolvePrivateKey(
     };
   }
 
-  // Both user-owned files report `source: 'user'`: they are the same layer
-  // ("a file in ~/.config/s2s") as far as an author is concerned, and the old
-  // flat config.json *was* the user file before `custom.json` replaced it.
+  // The custom file reports `source: 'user'`: that is the user layer as far as
+  // an author is concerned.
   const fromCustom = filePrivateKey(paths.user);
   if (fromCustom !== undefined) {
     warnDeprecatedFileKey('custom', paths.user);
     return { value: hexKey(fromCustom), source: 'user', name: undefined, safe: undefined };
-  }
-
-  const fromLegacy = filePrivateKey(paths.legacy);
-  if (fromLegacy !== undefined) {
-    warnDeprecatedFileKey('legacy', paths.legacy);
-    return { value: hexKey(fromLegacy), source: 'user', name: undefined, safe: undefined };
   }
 
   return UNRESOLVED_KEY;
@@ -749,7 +732,6 @@ export type ConfigValueSource =
   | 'env'
   | 'project'
   | 'custom'
-  | 'legacy'
   | 'defaults'
   | 'builtin';
 
@@ -809,11 +791,6 @@ export function configValueSource(
   };
   add('project', paths.project, readConfigRaw);
   add('custom', paths.user, readConfigRaw);
-  layers.push({
-    name: 'legacy',
-    raw: {},
-    file: readLegacyFileConfig(paths.legacy),
-  });
   layers.push({ name: 'defaults', raw: {}, file: defaults });
   layers.push({ name: 'builtin', raw: {}, file: BUILTIN_FILE_CONFIG });
 

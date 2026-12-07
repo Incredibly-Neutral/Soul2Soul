@@ -143,8 +143,8 @@ async function runSetup(out: CliOut, args: ParsedArgs): Promise<void> {
     out.log(`\n${section}`);
     for (const step of SETUP_PROMPTS.filter((candidate) => candidate.section === section)) {
       const spec = matchField(step.path)?.spec;
-      // Ask the merger, not a second opinion: legacy and label shorthands are
-      // only labelled correctly when the answer comes from real resolution.
+      // Ask the merger, not a second opinion: the label shorthands are only
+      // labelled correctly when the answer comes from real resolution.
       const current = configKeyValue(step.path, env) ?? spec?.default;
       const source = configValueSource(step.path, env) ?? 'unset';
       const shown = describe(spec, source, current);
