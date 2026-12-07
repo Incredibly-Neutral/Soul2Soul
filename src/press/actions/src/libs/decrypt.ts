@@ -1,5 +1,5 @@
 import { toBytes32Id } from '@s2s/soul2soul-shared/lit-actions';
-import { dealInForce, hasAgreement } from './gates';
+import { canPreview, hasAgreement } from './gates';
 
 /**
  * Plaintext as produced by the decryptor — the RAW STRING is kept because it is
@@ -31,10 +31,13 @@ export interface DecryptedPlaintext {
  * genesis and would drop every other author's agreed post from a whitelisted
  * author's re-render.
  *
- * A preview asks `dealInForce(genesis)`: an agreement or an open offer holds
- * the genesis, so a preview never outlives the deal. That is the module's own
- * `canRead(genesis, safe)` on the publication Safe, not the shared `canRead`
- * gate.
+ * A preview asks `hasAgreement(genesis)` first: an agreed genesis is public and
+ * lists for everyone (GATES-3), so every author sees every agreed item in a
+ * collection. Only when no agreement covers the genesis does it ask the shared
+ * `canPreview(genesis, signer)` — an open offer needs the caller's own preview
+ * right (GATES-2), so a preview shows an author their agreed posts but never
+ * another author's offer. Asking the agreement first keeps the common listing
+ * at one read; `canPreview` is paid only for offers.
  */
 export interface DecryptOptions {
   preview?: boolean;
@@ -58,8 +61,9 @@ const renderAdmits = async (
  *
  * Both gates run after the run-level caller admission in `render/main.ts`.
  * Publish decrypts through `hasAgreement` (the renderer gate, GATES-3); preview
- * decrypts while a deal is in force (an agreement or an open offer), so a
- * preview never outlives the deal.
+ * admits an agreed genesis for everyone, and an offered genesis only for the
+ * caller `canPreview` admits. `dealInForce` stays the start gate's question
+ * (whether the trigger is held at all), not the item gate.
  *
  * `authorSafeAddress` is no longer consulted on the publish path (GATES-3 asks
  * only whether an agreement covers the genesis); it is kept for call-site
@@ -81,12 +85,21 @@ export const decryptRaw = async (
 ): Promise<DecryptedPlaintext | undefined> => {
   const ciphertext = JSON.parse(body.content);
 
-  const admitted = options.preview
-    ? await dealInForce(toBytes32Id(body.id), publicationModule, rpcs ?? [])
-    : await renderAdmits(body.id, publicationModule, rpcs ?? []);
+  let admitted: boolean;
+  if (options.preview) {
+    // Agreement first: the public listing costs one read. An offer falls
+    // through to the caller's own preview right, so an author cannot open
+    // another author's offered body.
+    admitted =
+      (await renderAdmits(body.id, publicationModule, rpcs ?? [])) ||
+      (await canPreview(body.id, publicationModule, signerAddress, rpcs ?? []));
+  } else {
+    admitted = await renderAdmits(body.id, publicationModule, rpcs ?? []);
+  }
 
-  // Only a literal `true` admits. `dealInForce` already answers a boolean, and
-  // `renderAdmits` normalises; this keeps the rule explicit at the decrypt.
+  // Only a literal `true` admits. `renderAdmits` normalises and compares to
+  // `true`; `canPreview` answers a boolean. This keeps the rule explicit at
+  // the decrypt.
   if (admitted !== true) return undefined;
 
   let res;

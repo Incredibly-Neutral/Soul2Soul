@@ -1,21 +1,22 @@
 /**
  * decryptRaw/decrypt gate selection.
  *
- * Contract: `options.preview` is the only thing that moves the gate. A preview
- * asks `dealInForce` — the genesis sits under an agreement or an open offer, so
- * a preview never outlives the deal. Every other run is the renderer (GATES-3)
- * and asks `hasAgreement(genesis)` on the normalised id, so every author's
- * agreed item is opened rather than only the caller's own. Neither path decrypts
- * when the gate refuses: only a literal `true` admits, and a read that throws
+ * Contract: `options.preview` chooses the preview rule. A preview asks
+ * `hasAgreement(genesis)` first: an agreed genesis is public and lists for
+ * everyone (GATES-3), so an author sees every agreed item in a collection
+ * (the original bug: asking only the deal dropped them). Only an offer falls
+ * through to `canPreview(genesis, signer)` (GATES-2), so an author cannot open
+ * another author's offered body while a listed reviewer can. Every publish run
+ * is the renderer (GATES-3) and asks `hasAgreement` alone. Neither path decrypts
+ * when the gate refuses; only a literal `true` admits, and a read that throws
  * propagates to fail the job.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { canRead, dealInForce, hasAgreement } from './gates';
+import { canPreview, hasAgreement } from './gates';
 import { decrypt, decryptRaw } from './decrypt';
 
 vi.mock('./gates', () => ({
-  canRead: vi.fn(),
-  dealInForce: vi.fn(),
+  canPreview: vi.fn(),
   hasAgreement: vi.fn(),
 }));
 
@@ -32,36 +33,66 @@ const PLAINTEXT = '{"title":"hello"}';
 
 describe('decryptRaw — which gate admits the plaintext', () => {
   beforeEach(() => {
-    vi.mocked(canRead).mockReset();
-    vi.mocked(dealInForce).mockReset();
+    vi.mocked(canPreview).mockReset();
     vi.mocked(hasAgreement).mockReset();
     (globalThis as any).Lit = {
       Actions: { Decrypt: vi.fn(async () => PLAINTEXT) },
     };
   });
 
-  it('asks dealInForce when the run is a preview', async () => {
-    vi.mocked(dealInForce).mockResolvedValue(true);
+  it('decrypts an agreed item in a preview without asking canPreview', async () => {
+    // Agreement is public (GATES-3): the author who triggered the render sees
+    // every agreed item in the collection, not only the items they own.
+    vi.mocked(hasAgreement).mockResolvedValue(true);
 
     const result = await decryptRaw(PKP, BODY, AUTHOR_SAFE, PUBLICATION_MODULE, SIGNER, RPCS, {
       preview: true,
     });
 
     expect(result?.raw).toBe(PLAINTEXT);
-    expect(dealInForce).toHaveBeenCalledWith(BODY.id, PUBLICATION_MODULE, RPCS);
-    expect(hasAgreement).not.toHaveBeenCalled();
-    expect(canRead).not.toHaveBeenCalled();
+    expect(hasAgreement).toHaveBeenCalledWith(BODY.id, PUBLICATION_MODULE, RPCS);
+    expect(canPreview).not.toHaveBeenCalled();
     expect((globalThis as any).Lit.Actions.Decrypt).toHaveBeenCalledTimes(1);
   });
 
-  it('asks hasAgreement on the genesis when the run is a publish', async () => {
+  it('drops an offered item in a preview for an author canPreview refuses', async () => {
+    // GATES-2: an open offer needs the caller's own preview right. The author
+    // admitted on their manuscript does not thereby open another's offer.
+    vi.mocked(hasAgreement).mockResolvedValue(false);
+    vi.mocked(canPreview).mockResolvedValue(false);
+
+    const result = await decryptRaw(PKP, BODY, AUTHOR_SAFE, PUBLICATION_MODULE, SIGNER, RPCS, {
+      preview: true,
+    });
+
+    expect(result).toBeUndefined();
+    expect(hasAgreement).toHaveBeenCalledWith(BODY.id, PUBLICATION_MODULE, RPCS);
+    expect(canPreview).toHaveBeenCalledWith(BODY.id, PUBLICATION_MODULE, SIGNER, RPCS);
+    expect((globalThis as any).Lit.Actions.Decrypt).not.toHaveBeenCalled();
+  });
+
+  it('decrypts an offered item in a preview for a reviewer canPreview admits', async () => {
+    vi.mocked(hasAgreement).mockResolvedValue(false);
+    vi.mocked(canPreview).mockResolvedValue(true);
+
+    const result = await decryptRaw(PKP, BODY, AUTHOR_SAFE, PUBLICATION_MODULE, SIGNER, RPCS, {
+      preview: true,
+    });
+
+    expect(result?.raw).toBe(PLAINTEXT);
+    expect(canPreview).toHaveBeenCalledWith(BODY.id, PUBLICATION_MODULE, SIGNER, RPCS);
+    expect((globalThis as any).Lit.Actions.Decrypt).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks hasAgreement alone when the run is a publish', async () => {
     vi.mocked(hasAgreement).mockResolvedValue(true);
+    vi.mocked(canPreview).mockResolvedValue(false);
 
     const result = await decryptRaw(PKP, BODY, AUTHOR_SAFE, PUBLICATION_MODULE, SIGNER, RPCS);
 
     expect(result?.raw).toBe(PLAINTEXT);
     expect(hasAgreement).toHaveBeenCalledWith(BODY.id, PUBLICATION_MODULE, RPCS);
-    expect(dealInForce).not.toHaveBeenCalled();
+    expect(canPreview).not.toHaveBeenCalled();
   });
 
   it('normalises a non-bytes32 id before asking hasAgreement', async () => {
@@ -70,16 +101,12 @@ describe('decryptRaw — which gate admits the plaintext', () => {
 
     await decryptRaw(PKP, upper, AUTHOR_SAFE, PUBLICATION_MODULE, SIGNER, RPCS);
 
-    expect(hasAgreement).toHaveBeenCalledWith(
-      '0x' + 'aa'.repeat(32),
-      PUBLICATION_MODULE,
-      RPCS,
-    );
+    expect(hasAgreement).toHaveBeenCalledWith('0x' + 'aa'.repeat(32), PUBLICATION_MODULE, RPCS);
   });
 
   it('does not decrypt when the gate refuses, preview or not', async () => {
-    vi.mocked(dealInForce).mockResolvedValue(false);
     vi.mocked(hasAgreement).mockResolvedValue(false);
+    vi.mocked(canPreview).mockResolvedValue(false);
 
     expect(
       await decryptRaw(PKP, BODY, AUTHOR_SAFE, PUBLICATION_MODULE, SIGNER, RPCS, { preview: true }),
@@ -99,8 +126,18 @@ describe('decryptRaw — which gate admits the plaintext', () => {
     expect((globalThis as any).Lit.Actions.Decrypt).not.toHaveBeenCalled();
   });
 
-  it('lets a preview dealInForce read throw instead of refusing silently', async () => {
-    vi.mocked(dealInForce).mockRejectedValue(new Error('transport'));
+  it('lets a preview hasAgreement read throw instead of refusing silently', async () => {
+    vi.mocked(hasAgreement).mockRejectedValue(new Error('transport'));
+
+    await expect(
+      decryptRaw(PKP, BODY, AUTHOR_SAFE, PUBLICATION_MODULE, SIGNER, RPCS, { preview: true }),
+    ).rejects.toThrow('transport');
+    expect((globalThis as any).Lit.Actions.Decrypt).not.toHaveBeenCalled();
+  });
+
+  it('lets a preview canPreview read throw instead of refusing silently', async () => {
+    vi.mocked(hasAgreement).mockResolvedValue(false);
+    vi.mocked(canPreview).mockRejectedValue(new Error('transport'));
 
     await expect(
       decryptRaw(PKP, BODY, AUTHOR_SAFE, PUBLICATION_MODULE, SIGNER, RPCS, { preview: true }),
@@ -117,33 +154,24 @@ describe('decryptRaw — which gate admits the plaintext', () => {
     expect((globalThis as any).Lit.Actions.Decrypt).not.toHaveBeenCalled();
   });
 
-  it('refuses a preview on any non-true answer', async () => {
-    vi.mocked(dealInForce).mockResolvedValue(1 as unknown as boolean);
+  it('refuses a preview when neither an agreement nor a preview right admits it', async () => {
+    vi.mocked(hasAgreement).mockResolvedValue(1 as unknown as boolean);
+    vi.mocked(canPreview).mockResolvedValue(false);
 
     expect(
       await decryptRaw(PKP, BODY, AUTHOR_SAFE, PUBLICATION_MODULE, SIGNER, RPCS, { preview: true }),
     ).toBeUndefined();
+    expect(canPreview).toHaveBeenCalledTimes(1);
     expect((globalThis as any).Lit.Actions.Decrypt).not.toHaveBeenCalled();
   });
 
-  it('never asks canRead', async () => {
-    vi.mocked(hasAgreement).mockResolvedValue(true);
-    vi.mocked(dealInForce).mockResolvedValue(true);
-
-    await decryptRaw(PKP, BODY, AUTHOR_SAFE, PUBLICATION_MODULE, SIGNER, RPCS);
-    await decryptRaw(PKP, BODY, AUTHOR_SAFE, PUBLICATION_MODULE, SIGNER, RPCS, { preview: true });
-
-    expect(canRead).not.toHaveBeenCalled();
-  });
-
   it('threads the options through decrypt', async () => {
-    vi.mocked(dealInForce).mockResolvedValue(true);
+    vi.mocked(hasAgreement).mockResolvedValue(true);
 
     expect(
       await decrypt(PKP, BODY, AUTHOR_SAFE, PUBLICATION_MODULE, SIGNER, RPCS, { preview: true }),
     ).toEqual({ title: 'hello' });
-    expect(dealInForce).toHaveBeenCalledTimes(1);
-    expect(hasAgreement).not.toHaveBeenCalled();
-    expect(canRead).not.toHaveBeenCalled();
+    expect(hasAgreement).toHaveBeenCalledTimes(1);
+    expect(canPreview).not.toHaveBeenCalled();
   });
 });

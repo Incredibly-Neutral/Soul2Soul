@@ -32,6 +32,7 @@ import {
   extractSignerAddress,
   canPublish,
   canPreview,
+  dealInForce,
   isOutOfForce,
   canAuthorVerdict,
 } from '../libs/gates';
@@ -305,17 +306,30 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
     // trigger (the manuscript), not on its own home genesis.
     const admissionId = (triggeredContentIds ?? [])[0] ?? signerId;
 
-    // GATES-4: one caller check governs the whole render. A preview asks only
-    // canPreview; a publish asks canPublish, which admits the author Safe and
-    // the publication's holders and delegates. A revoked genesis retracts
-    // first, so canPublish is false for its author once the publication has
-    // unlisted them; GATES-4 still serves the author of content the site has
-    // carried, so out-of-force + authored admits them. The individual
-    // collection items are not caller-gated again: their decrypt is gated on
-    // the deal alone (GATES-3).
+    // GATES-4: one caller check governs the whole render. A publish asks
+    // canPublish, which admits the author Safe and the publication's holders
+    // and delegates. A revoked genesis retracts first, so canPublish is false
+    // for its author once the publication has unlisted them; GATES-4 still
+    // serves the author of content the site has carried, so out-of-force +
+    // authored admits them.
+    //
+    // A preview asks the trigger's deal first. A genesis the publication holds
+    // (agreement or open offer) needs a previewer, so canPreview decides. A
+    // genesis it does not hold is an unpublished/local note: nothing is
+    // recorded to gate, so it is admitted. This is what lets `s2s author
+    // preview` render a note the publication has never seen (sequence.ts sends
+    // preview=true for dev). dealInForce is asked first so the dev case pays no
+    // canPreview module reads.
+    //
+    // The individual collection items are not caller-gated again: their decrypt
+    // admits an agreed genesis for everyone (GATES-3), and a preview item under
+    // an open offer additionally needs the caller's own preview right
+    // (GATES-2).
     let admitted: boolean;
     if (preview) {
-      admitted = await canPreview(admissionId, publicationModule, signerAddress, rpcs?.L2);
+      const held = await dealInForce(toBytes32Id(admissionId), publicationModule, rpcs?.L2);
+      admitted =
+        !held || (await canPreview(admissionId, publicationModule, signerAddress, rpcs?.L2));
     } else {
       admitted = await canPublish(authorSafeAddress, publicationModule, signerAddress, rpcs?.L2);
       if (!admitted) {

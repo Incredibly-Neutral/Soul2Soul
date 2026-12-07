@@ -169,10 +169,23 @@ The effect on a de-listed author: one request completes the takedown, their own 
 every page listing it refreshed. A render admits its caller once, after the publication's modules
 resolve and before any page's body is fetched: a publish asks `canPublish` first, and only when
 that is false admits the revocation path, which needs `isOutOfForce(genesis)` and an `ok`
-`canAuthorVerdict` for the genesis author whose page the site has carried (GATES-4). A preview
-admits only through `canPreview`. A caller admitted by neither is refused before the render.
-Refreshes are unmetered, so a refresh stays open to the callers GATES-4 admits, and the output is
-unchanged because the render is a function of the ledger.
+`canAuthorVerdict` for the genesis author whose page the site has carried (GATES-4). A caller
+admitted by neither is refused before the render. Refreshes are unmetered, so a refresh stays open
+to the callers GATES-4 admits, and the output is unchanged because the render is a function of the
+ledger.
+
+A preview admits its caller against the trigger, the content id the caller asked to render
+(`triggeredContentIds[0]`, falling back to the body id). It asks `dealInForce(trigger)` first. A
+genesis the publication does not hold is an unpublished or local note: nothing is recorded to gate,
+so the render is admitted, which is what lets an author preview a note the publication has never
+seen (the `dev` path sends `preview` too). A held genesis, under an agreement or an open offer,
+needs `canPreview`.
+
+Each collection item then faces its own genesis at the decrypt. An agreement admits it for every
+caller, because an agreed manuscript is public and lists for everyone (GATES-3). Only a genesis
+under an open offer needs the caller's own `canPreview` right (GATES-2). An author therefore sees
+every agreed item in a collection but never another author's offer, and a listed reviewer opens
+the offer. `dealInForce` is the start gate's question only; it is not the item gate.
 
 ## Not yet established
 

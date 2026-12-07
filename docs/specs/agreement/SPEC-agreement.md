@@ -83,11 +83,12 @@ Read against `src/publication/contracts/src/S2SPublicationModuleV3.sol`,
   V3 made the asymmetry two functions with different guards.
 - **AGREEMENT-5 is the live one, through `hasAgreement` or `canPreview`.** A publish decrypts by the
   module's `hasAgreement(genesis)`, read through the press's adapter: that is GATES-3, the renderer
-  opening every item the publication approved. A preview admits its caller once through `canPreview`
-  instead: while an agreement or an offer holds, the module's `canReview`, an owner of the publication
-  Safe, or the manuscript's author, named by the publication's `authorOf` and proved by the drafts log
-  and `canAuthor`. Each item then decrypts while `dealInForce` holds, the module's
-  `canRead(genesis, safe)`. The revoke guard reads the same bare boolean through `isOutOfForce`, and the
+  opening every item the publication approved. A preview admits its caller once against the trigger:
+  an unheld trigger has nothing recorded to gate and is admitted, a held one asks `canPreview`,
+  which, while an agreement or an offer holds, admits the module's `canReview`, an owner of the
+  publication Safe, or the manuscript's author, named by the publication's `authorOf` and proved by
+  the drafts log and `canAuthor`. Each item then decrypts through `hasAgreement` for everyone, or
+  `canPreview` for an offer. The revoke guard reads the same bare boolean through `isOutOfForce`, and the
   overwrite guard reads it directly.
 - **Rule changes are upgrades.** The module sits behind a proxy that only the publication's safe may
   upgrade, so the entry and ending rules change through the protocol's procedure and never through

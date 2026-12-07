@@ -2,10 +2,12 @@
  * render/main.ts — the start gate (GATES-4).
  *
  * One caller check runs after the publication's modules resolve and before any
- * body is fetched or decrypted. A preview asks only `canPreview`; a publish asks
- * `canPublish`, and when that is false admits the author of content the site has
- * carried: out of force AND authored. A refusal is ok:false and reaches nothing
- * downstream — no fetchById, no decrypt, no render.
+ * body is fetched or decrypted. A publish asks `canPublish`, and when that is
+ * false admits the author of content the site has carried: out of force AND
+ * authored. A preview asks the trigger's deal first: a held genesis needs
+ * `canPreview`, while an unheld one is an unpublished/local note with nothing
+ * recorded to gate and is admitted without it. A refusal is ok:false and
+ * reaches nothing downstream — no fetchById, no decrypt, no render.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as ethers from 'ethers5'; // the action runs against ethers v5 semantics
@@ -34,6 +36,7 @@ vi.mock('../libs/gates', () => ({
   extractSignerAddress: vi.fn(),
   canPublish: vi.fn(),
   canPreview: vi.fn(),
+  dealInForce: vi.fn(),
   isOutOfForce: vi.fn(),
   canAuthorVerdict: vi.fn(),
 }));
@@ -63,6 +66,7 @@ import {
   extractSignerAddress,
   canPublish,
   canPreview,
+  dealInForce,
   isOutOfForce,
   canAuthorVerdict,
 } from '../libs/gates';
@@ -183,12 +187,31 @@ describe('render start gate — publish', () => {
 });
 
 describe('render start gate — preview', () => {
-  it('admits a caller canPreview allows and reaches fetchById', async () => {
-    vi.mocked(canPreview).mockResolvedValue(true);
-    vi.mocked(canPublish).mockResolvedValue(false);
+  it('admits an unheld (unpublished) trigger without asking canPreview', async () => {
+    // The dev case: a local note the publication has never seen is not held by
+    // an agreement or an offer, so there is nothing recorded to gate. Asking
+    // dealInForce first keeps this path free of canPreview module reads.
+    vi.mocked(dealInForce).mockResolvedValue(false);
+    vi.mocked(canPreview).mockResolvedValue(false);
 
     await result(true);
 
+    expect(vi.mocked(dealInForce)).toHaveBeenCalledWith(GENESIS, PUBLICATION_MODULE, [
+      'https://rpc.l2',
+    ]);
+    expect(vi.mocked(canPreview)).not.toHaveBeenCalled();
+    expect(vi.mocked(fetchById)).toHaveBeenCalledTimes(1);
+  });
+
+  it('admits a held trigger canPreview allows and reaches fetchById', async () => {
+    vi.mocked(dealInForce).mockResolvedValue(true);
+    vi.mocked(canPreview).mockResolvedValue(true);
+
+    await result(true);
+
+    expect(vi.mocked(dealInForce)).toHaveBeenCalledWith(GENESIS, PUBLICATION_MODULE, [
+      'https://rpc.l2',
+    ]);
     expect(vi.mocked(canPreview)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(canPreview)).toHaveBeenCalledWith(GENESIS, PUBLICATION_MODULE, SIGNER, [
       'https://rpc.l2',
@@ -201,9 +224,12 @@ describe('render start gate — preview', () => {
 
   it('admits a ripple preview on the triggered manuscript, not the destination genesis', async () => {
     // A ripple job has no sourceId: job.id is the destination (home), which the
-    // caller did not ask to render. canPreview refuses the destination and
-    // admits the manuscript named in triggeredContentIds; the render proceeds
-    // to decrypt the deal instead of throwing the refusal.
+    // caller did not ask to render. Admission asks dealInForce and canPreview
+    // for the manuscript named in triggeredContentIds; the body is still
+    // fetched at signerId (the destination). The destination's own collection
+    // items then face the decrypt gate: agreed renders, offered is dropped
+    // (see decrypt.test.ts).
+    vi.mocked(dealInForce).mockResolvedValue(true);
     vi.mocked(canPreview).mockImplementation(async (id: string) => id === MANUSCRIPT);
     vi.mocked(fetchById).mockResolvedValue({ id: GENESIS } as any);
     vi.mocked(initTemplateData).mockResolvedValue({ revoked: false, path: '/hello' } as any);
@@ -220,6 +246,9 @@ describe('render start gate — preview', () => {
 
     expect(out.ok).toBe(true);
     expect(out.error).toBeUndefined();
+    expect(vi.mocked(dealInForce)).toHaveBeenCalledWith(MANUSCRIPT, PUBLICATION_MODULE, [
+      'https://rpc.l2',
+    ]);
     expect(vi.mocked(canPreview)).toHaveBeenCalledWith(MANUSCRIPT, PUBLICATION_MODULE, SIGNER, [
       'https://rpc.l2',
     ]);
@@ -238,13 +267,15 @@ describe('render start gate — preview', () => {
     expect(vi.mocked(decryptRaw)).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses a preview canPreview denies, before fetchById', async () => {
+  it('refuses a held trigger canPreview denies, before fetchById', async () => {
+    vi.mocked(dealInForce).mockResolvedValue(true);
     vi.mocked(canPreview).mockResolvedValue(false);
 
     const out = await result(true);
 
     expect(out.ok).toBe(false);
     expect(out.error).toBe(REFUSAL);
+    expect(vi.mocked(canPreview)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(canPublish)).not.toHaveBeenCalled();
     expect(vi.mocked(isOutOfForce)).not.toHaveBeenCalled();
     expect(vi.mocked(fetchById)).not.toHaveBeenCalled();

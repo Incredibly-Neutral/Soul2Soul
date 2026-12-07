@@ -79,6 +79,7 @@ vi.mock('../libs/gates', () => ({
   extractSignerAddress: vi.fn(),
   canPublish: vi.fn(),
   canPreview: vi.fn(),
+  dealInForce: vi.fn(async () => true),
   isOutOfForce: vi.fn(),
   canAuthorVerdict: vi.fn(),
 }));

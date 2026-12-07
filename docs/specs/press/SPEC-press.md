@@ -175,7 +175,8 @@ a label: it is unsigned, so any relayer can rewrite it.
 ## Gaps without a proposal
 
 - **PRESS-7 is unbuilt.** Nothing in the press encrypts a rendered page; the gate is checked before
-  *decryption* (`hasAgreement` on a publish, or `dealInForce` on a preview after `canPreview` admits the caller), and the resulting HTML is uploaded and pinned
+  *decryption* (`hasAgreement` on a publish, or on a preview `hasAgreement` for an agreed item then
+  `canPreview` for an offer), and the resulting HTML is uploaded and pinned
   in the clear. A monetized manuscript is
   therefore protected where it is stored and not where it is read: the page that carries it is
   public, and the reader gate never sees it. The invariant stands; the implementation is behind it.

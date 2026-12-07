@@ -106,10 +106,11 @@ client ── signature over "lit actions auth" ───▶
            reads: ENS→modules, config, content bodies; expands "ripples" (related content)
         ▼
 [RENDER]   dev: runner · preview, publish: Lit   → job.html (CID)
-  "single"  gate: canPublish or canPreview (admission), hasAgreement or dealInForce (decrypt),
-            on-chain Base (canPublish admits an add; canPreview admits a preview caller;
-            hasAgreement on a publish and dealInForce in a preview gate the decrypt; canRead is
-            the reader gate for one manuscript)
+  "single"  gate: canPublish (publish) or dealInForce→canPreview (preview trigger) admission,
+            hasAgreement (publish) or hasAgreement→canPreview (preview item) decrypt,
+            on-chain Base (canPublish admits an add; canPreview admits a held trigger or an offer;
+            hasAgreement on a publish and on a preview's agreed items gate the decrypt; canRead
+            is the reader gate for one manuscript)
            PKP: Lit.Actions.Decrypt (gated collections; Lit only)
            render: Handlebars → HTML
            provenance: embed the colophon; sign on publish, and `unsigned` skips only the key read
@@ -170,8 +171,10 @@ revoked. The manifest advertises `capabilities.offerPreview` beside `unsignedRen
 ignores it and the safe-app requires it for an offer row.
 
 **Decrypt gate.** A publish decrypts through `hasAgreement(genesis)`, the renderer's GATES-3. A
-preview admits its caller once through `canPreview`, then decrypts each item while `dealInForce`
-holds, the module's `canRead(genesis, safe)`. `canPreview` requires the genesis to sit under an
+preview admits its caller once against the trigger: `dealInForce` first, and an unheld trigger is
+admitted because nothing is recorded to gate, while a held one needs `canPreview`. It then decrypts
+each item through `hasAgreement`, so an agreed item is public to every author, and falls through to
+`canPreview` for an offer. `canPreview` requires the genesis to sit under an
 agreement or an offer on every path: a
 listed reviewer; an owner of the publication Safe; or the manuscript's author, whom the module's
 `authorOf` records and whose drafts log names the same Safe, with `canAuthor` admitting the signer at
