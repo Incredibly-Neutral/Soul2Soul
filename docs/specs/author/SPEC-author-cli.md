@@ -188,7 +188,7 @@ silent no-op:
 | `--owner <addr>,...` | (new) Initial Safe owners; defaults to empty (single initial signer). |
 | `--key <0x…>` | (author new) Private key to store. Without it the key is read from stdin when stdin is not a TTY (`echo 0x… \| s2s author new zomi`); with neither, a fresh phrase is generated (see below). |
 | `--mnemonic <words>` | (author new) BIP39 phrase to restore from — the key is derived at `m/44'/60'/0'/0/0`. A piped line that is not a single `0x…` word is read as a phrase too. |
-| `-s`, `--supported` | (author new) After the contracts install, ask the gateway for paymaster support for the new author's key and Safe, store the session, and mark the row supported. A failure warns and leaves the author created. |
+| `-s`, `--supported` | (author new) Ask the gateway for paymaster support for the new author's predicted Safe before the contracts install: the signup stores the session and marks the row supported, and the deploy then runs routed through the gateway. A failed request warns, reports `requested: false`, and the install continues without a session: it is skipped when no local Pimlico key supplies a bundler. |
 | `--clear` | (author bio) Delete the `bio` record instead of writing it; a `<text>` positional alongside it is a usage error. |
 | `--check` | (author rename) Report whether `<new>` is available and why not; sends nothing. Any spelling may be checked. |
 | `--registry <address>` | (author rename) Registry address to use instead of `contracts.registry`. |
@@ -251,11 +251,14 @@ The nested shape, one section per service:
   across one. A singleton merges field by field (a custom `paymaster.key` keeps the default
   `paymaster.url`); a list is **replaced**, never concatenated. Entries are copied, never aliased,
   so one `loadConfig` call's env can never leak into the next.
-- **Two ERC-4337 endpoints, two leaves.** `bundler.url` is the bundler and `paymaster.url` the
-  paymaster; a Pimlico key derives **both** (`https://api.pimlico.io/v2/<chainId>/rpc?apikey=<key>`,
-  the same URL for the two roles, which is how Pimlico exposes them). Each URL is its own escape
-  hatch, resolved independently: `bundlerUrl = bundler.url ?? pimlico`,
-  `paymasterUrl = paymaster.url ?? pimlico`. An explicit bundler with no key therefore means
+- **Two ERC-4337 endpoints, two leaves, and a session that can stand in for both.**
+  `bundler.url` is the bundler and `paymaster.url` the paymaster; a Pimlico key derives **both**
+  (`https://api.pimlico.io/v2/<chainId>/rpc?apikey=<key>`, the same URL for the two roles, which is
+  how Pimlico exposes them). Each URL is its own escape hatch, resolved independently:
+  `bundlerUrl = bundler.url ?? pimlico`, `paymasterUrl = paymaster.url ?? pimlico`. With no key, a
+  live gateway session supplies `pimlico` as `<gateway>/pimlico/rpc/<chainId>` for both roles,
+  because the gateway injects the upstream secret; an expired session, or one bound to another
+  Safe, supplies neither. An explicit bundler with no key and no session therefore means
   **no sponsorship** (`paymasterUrl` undefined, the userOp runs unsponsored) — never "call the
   bundler as if it were a paymaster" — and an explicit paymaster URL never moves the bundler. The
   legacy flat keys map to their own leaves (`bundlerUrl` → `bundler.url`, `paymasterUrl` →
@@ -392,8 +395,17 @@ signature }`. `--url <origin>` overrides the configured `gateway.url` for this r
   refresh warns `paymaster support session not refreshed … run 's2s support request'` and the
   command continues unsponsored; it never fails the command. That check is why a supported author
   does not have to re-run `request` when the token lapses. Author-store commands `author switch`,
-  `list` and `rm` stay offline; `author new` does not refresh unless `--supported` sends one signup
-  after the install; `author bio` and `author rename` prepare because they read and write on chain.
+  `list` and `rm` stay offline; `author bio` and `author rename` prepare because they read and
+  write on chain.
+- **`author new -s` asks before it installs.** The run predicts the Safe, signs up for that Safe,
+  stores the session and marks the new row supported, then runs the contracts install routed
+  through the gateway, so the first userOp it sends is the Safe's own deployment. That is why the
+  gateway accepts a Safe with no code. A refused or unreachable signup warns, reports
+  `support.requested: false`, and the install continues without a session, so it is skipped
+  when no local Pimlico key supplies a bundler; the author is created either way.
+  A Safe that is already deployed is still owner-checked on every userOp, so `-s` grants no
+  ownership. The install reloads the config after the session is stored and installs as the new
+  identity, so the deploy carries the new author's token and never one recorded for another Safe.
 
 The leaves are ordinary registry entries, so `config set gateway.url …`, `config get
 gateway.expiresAt` and the merge precedence apply. The env names are `S2S_GATEWAY_URL`,
@@ -570,12 +582,14 @@ installs the author contracts on it
 ([below](#installing-the-author-contracts)); `author new` does the same inline, after the key is
 filed. Both steps need an L2 RPC; `init` also
 needs an ERC-4337 endpoint: `S2S_PIMLICO_KEY` (what the plugin stores as
-`pimlico_key`) is enough — the per-chain Pimlico URL is derived and doubles as
-bundler and paymaster. `S2S_BUNDLER_URL` / `S2S_PAYMASTER_URL` (or
-`config set bundler.url` / `paymaster.url`) remain as escape hatches for a
-different bundler and a different paymaster, independently: an explicit bundler
-with no key means the userOp runs **unsponsored**, not that the bundler is also
-the paymaster.
+`pimlico_key`) is one — the per-chain Pimlico URL is derived and doubles as
+bundler and paymaster. A live support session is the other: with no local key,
+both URLs come from it as `<gateway>/pimlico/rpc/<chainId>`, which is how a fresh
+`author new -s` deploys with nothing stored locally. `S2S_BUNDLER_URL` /
+`S2S_PAYMASTER_URL` (or `config set bundler.url` / `paymaster.url`) remain as
+escape hatches for a different bundler and a different paymaster, independently:
+an explicit bundler with no key and no session means the userOp runs
+**unsponsored**, not that the bundler is also the paymaster.
 
 The env files exist because **the CLI ships to people who do not have this
 repo**: `~/.config/s2s/.env` is the primary configuration surface for an

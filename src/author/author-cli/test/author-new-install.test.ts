@@ -24,9 +24,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CliOut } from '../src/lib/out';
 import { UsageError } from '../src/lib/errors';
+import { bundlerEndpoints, type CliConfig } from '../src/core/config';
+import { configFilePaths, writeConfigValue } from '../src/core/configfile';
 
 const KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
 const SAFE = '0x00000000000000000000000000000000000000aa';
+const OTHER_SAFE = '0x00000000000000000000000000000000000000bb';
 const FACTORY = '0x00000000000000000000000000000000000000f1';
 const DRAFTS = '0x00000000000000000000000000000000000000d1';
 const OWNER_HISTORY = '0x00000000000000000000000000000000000000d2';
@@ -39,11 +42,13 @@ interface InstallCall {
   safe: string;
   rpcUrl: string;
   configKey: string | undefined;
+  config: CliConfig;
+  authorSafe: string | null | undefined;
 }
 
 /** The argument shape `installAuthorContracts` is called with (as we call it). */
 interface InstallOpts {
-  config: { privateKey?: string };
+  config: { privateKey?: string; author?: { safe?: string | null } };
   safe: string;
   rpcUrl: string;
   privateKey: string;
@@ -80,6 +85,8 @@ vi.mock('../src/core/author-contracts', () => ({
       safe: opts.safe,
       rpcUrl: opts.rpcUrl,
       configKey: opts.config.privateKey,
+      config: opts.config as CliConfig,
+      authorSafe: opts.config.author?.safe,
     });
     const answer = installState.answer;
     if (!answer) return Promise.reject(new Error('test did not set an install answer'));
@@ -299,7 +306,7 @@ describe('author new installs the author contracts', () => {
     await authorNew.run(sink.out, { flags: { key: KEY }, positionals: ['zomi'] });
 
     expect(installState.calls).toHaveLength(1);
-    expect(installState.calls[0]).toEqual({
+    expect(installState.calls[0]).toMatchObject({
       privateKey: KEY,
       safe: SAFE,
       rpcUrl: RPC,
@@ -320,6 +327,42 @@ describe('author new installs the author contracts', () => {
     expect(sink.human).toContain('contracts   : installed');
     // A supplied key is never echoed back, whatever the install did.
     expect(sink.data).not.toHaveProperty('privateKey');
+  });
+
+  it('installs as the new identity so a stale session for another author is not used', async () => {
+    // A token for another Safe is sitting in the config, and S2S_PRIVATE_KEY
+    // names a different key. Both loads resolve author.source as 'env' with no
+    // Safe, so the first load already routed the derived drpc chain and the
+    // install config must be forced to bob; otherwise the gate accepts the old
+    // token and both RPC and the bundler URL point at the gateway.
+    vi.stubEnv('S2S_PRIVATE_KEY', '0x22'.repeat(32));
+    const file = configFilePaths().user;
+    writeConfigValue(file, 'paymaster.key', 'pk_test');
+    writeConfigValue(file, 'rpc.drpc.key', 'drpc-provider-key');
+    writeConfigValue(file, 'gateway.token', 'stored-token');
+    writeConfigValue(file, 'gateway.expiresAt', '2099-01-01T00:00:00.000Z');
+    writeConfigValue(file, 'gateway.safe', OTHER_SAFE);
+
+    installState.answer = () => installResult('installed');
+    const sink = recorder();
+    const parsed = parseCommandArgs(['bob', '-s', '--key', KEY], authorNew.flags);
+    await authorNew.run(sink.out, {
+      flags: parsed.flags,
+      positionals: parsed.positionals,
+    });
+
+    expect(installState.calls).toHaveLength(1);
+    const call = installState.calls[0]!;
+    expect(call.authorSafe).toBe(SAFE);
+    expect(call.config.author).toEqual({ name: 'bob', safe: SAFE, source: 'store' });
+    // The derived drpc chain was routed by the first load; the install config
+    // must carry the direct URL, not the gateway without a bearer.
+    expect(call.config.rpc.l2[0]).toBe('https://lb.drpc.live/base/drpc-provider-key');
+    expect(call.config.rpc.l2[0]).not.toContain('pimlico.transport-union.dev');
+
+    const endpoints = bundlerEndpoints(call.config, 8453);
+    expect(endpoints?.bundlerUrl).toBe('https://api.pimlico.io/v2/8453/rpc?apikey=pk_test');
+    expect(endpoints?.bundlerUrl).not.toContain('pimlico.transport-union.dev');
   });
 
   it('reports the records module', async () => {
@@ -522,7 +565,7 @@ describe('author new files the name as the handle', () => {
 });
 
 describe('author new asks for paymaster support', () => {
-  it('requests support after the install for -s and marks the row', async () => {
+  it('requests support before the install for -s and marks the row', async () => {
     installState.answer = () => installResult('installed');
     supportState.answer = () =>
       Promise.resolve({

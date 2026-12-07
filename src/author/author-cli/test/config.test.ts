@@ -650,6 +650,61 @@ describe('bundlerEndpoints', () => {
   it('is undefined without a key or an explicit endpoint', () => {
     expect(bundlerEndpoints(loadConfig({}, nowhere), 8453)).toBeUndefined();
   });
+
+  it('derives both endpoints from a live session when there is no Pimlico key', () => {
+    // A fresh install has no key. The session is the whole endpoint: the
+    // gateway injects the upstream secret, so nothing is rewritten.
+    const config = loadConfig(
+      {
+        S2S_GATEWAY_URL: 'https://gateway.example',
+        S2S_GATEWAY_TOKEN: 'session-token',
+        S2S_GATEWAY_EXPIRES_AT: '2099-01-01T00:00:00.000Z',
+      },
+      nowhere,
+    );
+    expect(bundlerEndpoints(config, 8453)).toEqual({
+      bundlerUrl: 'https://gateway.example/pimlico/rpc/8453',
+      paymasterUrl: 'https://gateway.example/pimlico/rpc/8453',
+    });
+    expect(bundlerEndpoints(config, 1)?.bundlerUrl).toBe(
+      'https://gateway.example/pimlico/rpc/1',
+    );
+  });
+
+  it('does not take an expired session as the endpoint', () => {
+    const config = loadConfig(
+      {
+        S2S_GATEWAY_URL: 'https://gateway.example',
+        S2S_GATEWAY_TOKEN: 'session-token',
+        S2S_GATEWAY_EXPIRES_AT: '2000-01-01T00:00:00.000Z',
+      },
+      nowhere,
+    );
+    expect(bundlerEndpoints(config, 8453)).toBeUndefined();
+  });
+
+  it("does not take another Safe's session as the endpoint", () => {
+    const authorsPath = file('authors.json', {
+      active: 'zomi',
+      authors: {
+        zomi: {
+          privateKey: '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d',
+          safe: '0x934E20411C9E8E92946BD8786D7c3E5bC4DB1387',
+        },
+      },
+    });
+    const config = loadConfig(
+      {
+        S2S_GATEWAY_URL: 'https://gateway.example',
+        S2S_GATEWAY_TOKEN: 'session-token',
+        S2S_GATEWAY_EXPIRES_AT: '2099-01-01T00:00:00.000Z',
+        S2S_GATEWAY_SAFE: '0x1111111111111111111111111111111111111111',
+      },
+      { ...nowhere, authorsPath },
+    );
+    expect(config.author).toMatchObject({ source: 'store' });
+    expect(bundlerEndpoints(config, 8453)).toBeUndefined();
+  });
 });
 
 describe('the defaults layer', () => {

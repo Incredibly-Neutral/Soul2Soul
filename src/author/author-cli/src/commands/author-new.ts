@@ -30,7 +30,9 @@
 // last step deploys the Safe and installs them (drafts/ownerHistory/guard, then
 // the protocol's records module, which holds the bio only). It runs strictly
 // AFTER the key is filed: the store order is unchanged, and every
-// failure here is a warning naming the recovery (`s2s author init`). A Safe this
+// failure here is a warning naming the recovery (`s2s author init`). With
+// `--supported` the paymaster signup comes first, so the deploy itself is the
+// first sponsored userOp. A Safe this
 // run cannot install on — its owners are not solely the filed key, or it already
 // carries a guard that is not ours — leaves the install as a `pending-safe`
 // transaction its owners must propose, reported with the reason core returns.
@@ -69,7 +71,7 @@ import {
 import { registerOnInstall, handleRuleViolation } from '../core/author-registry';
 import { buildRpcEndpoints } from '../adapters/rpc';
 import { hexKey, loadConfig, type CliConfig } from '../core/config';
-import { requestSupport, storeSupportSession } from '../core/support';
+import { prepareGateway, requestSupport, storeSupportSession } from '../core/support';
 
 /** The key piped on stdin, when stdin is not a terminal (`echo 0x… | s2s …`). */
 function stdinKey(): string | undefined {
@@ -363,11 +365,13 @@ async function installContracts(
 }
 
 /**
- * Ask for paymaster support for the key this run just filed. Runs strictly
- * after the contracts install (the gateway's owner policy reads the deployed
- * Safe on chain) and never fails `author new`: the key and the Safe are the
- * things that cannot be recovered by a retry, a session can (`s2s support
- * request`).
+ * Ask for paymaster support for the key this run just filed, BEFORE the
+ * contracts install. A fresh install has no Pimlico key, so the deploy is the
+ * first sponsored userOp, and the gateway accepts a Safe it has no code for:
+ * that userOp is the deployment. A Safe that is already deployed is still
+ * owner-checked on every userOp. Never fails `author new`: the key and the Safe
+ * are the things that cannot be recovered by a retry, a session can (`s2s
+ * support request`), and a failed request only means the install runs direct.
  */
 async function requestSupportForAuthor(
   out: CliOut,
@@ -479,7 +483,7 @@ export const authorNew: StoreCommandSpec = {
     supported: {
       type: 'boolean',
       alias: 's',
-      summary: 'ask the gateway for paymaster support once the Safe is installed',
+      summary: 'ask for paymaster support for the new Safe, then install through it',
     },
   },
   async run(out: CliOut, args: ParsedArgs) {
@@ -519,20 +523,44 @@ export const authorNew: StoreCommandSpec = {
     const safe = await predictSafe(out, config, privateKey, eoa);
     if (safe !== null) writeBackAuthorSafe(name, safe, file);
 
-    // Only now, with the key on disk and the Safe recorded, does anything touch
-    // the chain — and nothing below may turn this into a failed command.
-    const contracts = await installContracts(out, config, name, privateKey, safe);
+    // The first load ran while this author still had no Safe, so its session
+    // gate could not tell a token minted for another author. Reload for the
+    // Safe that was just recorded and force the new identity: with
+    // S2S_PRIVATE_KEY set, the reload's author is the env key, so its Safe is
+    // still undefined and the gate would accept the old token for both RPC and
+    // Pimlico routing. `predictSafe` stays on the first config.
+    const forcedInstallConfig = (): CliConfig => ({
+      ...loadConfig(process.env, { expectedSafe: safe ?? undefined }),
+      privateKey,
+      author: { name, safe: safe ?? undefined, source: 'store' },
+    });
+    let installConfig = forcedInstallConfig();
 
-    // Support is additive too: it asks the gateway for a session only after the
-    // Safe is deployed, and a failure is a warning beside the created author.
+    // Support is asked for before the install. A fresh install has no Pimlico
+    // key, so the first Safe deploy has to be sponsored; the gateway accepts a
+    // Safe with no code because the first userOp is its deployment. A failed
+    // request is a warning, and the install runs direct.
     const support = await requestSupportForAuthor(
       out,
-      config,
+      installConfig,
       name,
       privateKey,
       safe,
       flagBool(args.flags, 'supported'),
     );
+
+    if (support.requested) {
+      // The session is stored; preparing it installs the bearer routing for the
+      // gateway, and the rebuild picks up both routing and token for the
+      // deploy, which is the first userOp the session signs.
+      await prepareGateway(out);
+      installConfig = forcedInstallConfig();
+    }
+
+    // Only now, with the key on disk, the Safe recorded and any session in
+    // place, does the install touch the chain — and nothing below may turn this
+    // into a failed command.
+    const contracts = await installContracts(out, installConfig, name, privateKey, safe);
 
     out.result(
       {

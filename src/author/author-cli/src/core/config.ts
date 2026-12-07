@@ -37,6 +37,7 @@
 import { buildFallbackRpcs } from '@s2s/soul2soul-shared';
 
 import {
+  gatewayPimlicoUrl,
   gatewaySessionFor,
   gatewaySessionForConfig,
   routeDrpcChain,
@@ -181,6 +182,13 @@ export interface LoadConfigOptions {
   defaultsPath?: string;
   /** The author store (`core/authors.ts`) — test seam, like the config files. */
   authorsPath?: string;
+  /**
+   * The Safe this load routes for, overriding the store lookup. Use it when the
+   * caller signs as an identity that is not (yet) the active stored author: an
+   * env key shadows the store, which would otherwise accept a session minted
+   * for a different Safe and route RPC through the gateway without a bearer.
+   */
+  expectedSafe?: string;
 }
 
 /** Builtin, not a file key: the Lit-action runner is infrastructure, not taste. */
@@ -653,7 +661,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: LoadConfi
   const privateKey = resolvePrivateKey(env, readAuthors(opts.authorsPath), paths);
   const routingSession = gatewaySessionFor(
     { gateway: file.gateway ?? {} },
-    privateKey.source === 'store' ? privateKey.safe : undefined,
+    opts.expectedSafe ?? (privateKey.source === 'store' ? privateKey.safe : undefined),
   );
 
   const pinning = Object.values(file.pinning ?? {});
@@ -889,19 +897,32 @@ export interface BundlerEndpoints {
  * undefined) — it is not a Pimlico paymaster and must not be called as one —
  * while an explicit paymaster URL never moves the bundler. No bundler endpoint
  * at all → undefined, and the caller says which env var to set.
+ *
+ * A live gateway session is the other source: with no `paymaster.key` both URLs
+ * come from the session as `<gateway>/pimlico/rpc/<chain>`, because the gateway
+ * injects the upstream secret. A fresh install therefore deploys with no local
+ * Pimlico key. An expired session, or one bound to another Safe, is not live
+ * and yields no endpoint.
  */
 export function bundlerEndpoints(
   config: CliConfig,
   chainId: number,
 ): BundlerEndpoints | undefined {
   const key = config.paymaster.key;
-  const pimlico = key ? pimlicoRpcUrl(key, chainId) : undefined;
   const session = gatewaySessionForConfig(config);
+  // The key stays the source when it exists; `route` moves its URL onto the
+  // gateway. Without one, the session itself is the endpoint, and `route`
+  // leaves it as it is (it is already the gateway).
+  const derived = key
+    ? pimlicoRpcUrl(key, chainId)
+    : session === undefined
+      ? undefined
+      : gatewayPimlicoUrl(session, chainId);
   const route = (url: string | undefined): string | undefined =>
     url === undefined ? undefined : routePimlicoUrl(url, session);
-  const bundlerUrl = route(config.bundler.url ?? pimlico);
+  const bundlerUrl = route(config.bundler.url ?? derived);
   if (!bundlerUrl) return undefined;
-  return { bundlerUrl, paymasterUrl: route(config.paymaster.url ?? pimlico) };
+  return { bundlerUrl, paymasterUrl: route(config.paymaster.url ?? derived) };
 }
 
 // The schema is shared with the config commands and the tests; re-exported so
