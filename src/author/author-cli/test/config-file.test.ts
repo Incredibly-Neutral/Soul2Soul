@@ -1,6 +1,5 @@
 // ============================================================================
-// The config file layer — paths, tolerant reads, atomic writes, masking, and
-// the legacy flat file translated on read.
+// The config file layer — paths, tolerant reads, atomic writes, and masking.
 // ============================================================================
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -15,7 +14,6 @@ import {
   maskSecret,
   readConfigFile,
   readFileConfig,
-  readLegacyFileConfig,
   writeConfigValue,
 } from '../src/core/configfile';
 import {
@@ -41,7 +39,6 @@ function paths() {
   return {
     userConfigPath: join(dir, 'user', 'custom.json'),
     projectConfigPath: join(dir, 'project', '.s2sconfig.json'),
-    legacyConfigPath: join(dir, 'user', 'config.json'),
     defaultsPath: join(dir, 'defaults.json'),
     authorsPath: join(dir, 'authors.json'),
   };
@@ -56,7 +53,7 @@ describe('configFilePaths', () => {
   it('honors XDG_CONFIG_HOME and the cwd', () => {
     const resolved = configFilePaths({ env: { XDG_CONFIG_HOME: '/xdg' }, cwd: '/work' });
     expect(resolved.user).toBe('/xdg/s2s/custom.json');
-    expect(resolved.legacy).toBe('/xdg/s2s/config.json');
+    expect('legacy' in resolved).toBe(false);
     expect(resolved.project).toBe('/work/.s2sconfig.json');
   });
 
@@ -125,72 +122,30 @@ describe('tolerant reads', () => {
   });
 });
 
-describe('the legacy flat file', () => {
-  it('translates every old key onto its nested path', () => {
-    writeJson(paths().legacyConfigPath, {
-      environment: 'dev',
-      kuboGateway: 'legacy.example',
-      pinataGateway: 'pinata.example',
-      filebaseToken: 'ft',
-      rpcL1: ['http://a'],
-      rpcL2: 'http://b,http://c',
-      bundlerUrl: 'https://bundler.example',
-      paymasterUrl: 'https://paymaster.example',
-      filecoinChain: 'calibration',
-      filecoinRpc: 'https://fc.example',
-      filecoinSessionKey: '/home/me/fc.json',
-      litAccountKey: 'la',
-      litUsageKey: 'lu',
-      ensRegistry: '0xEns',
-      githubToken: 'gt',
-    });
-    const legacy = readLegacyFileConfig(paths().legacyConfigPath);
-    expect(legacy.environment).toBe('dev');
-    expect(legacy.ipfs).toEqual({ kubo: { provider: 'kubo', url: 'legacy.example' } });
-    expect(legacy.pinning).toEqual({
-      pinata: { provider: 'pinata', url: 'pinata.example' },
-      filebase: { provider: 'filebase', key: 'ft' },
-    });
-    expect(legacy.rpc).toEqual({ custom: { l1: ['http://a'], l2: ['http://b', 'http://c'] } });
-    // Two independent escape hatches: folding both onto `paymaster.url` used to
-    // drop the real bundler (the later key won).
-    expect(legacy.paymaster).toEqual({ url: 'https://paymaster.example' });
-    expect(legacy.bundler).toEqual({ url: 'https://bundler.example' });
-    expect(legacy.filecoin).toEqual({
-      chain: 'calibration',
-      rpcUrl: 'https://fc.example',
-      sessionKeyFile: '/home/me/fc.json',
-    });
-    expect(legacy.lit).toEqual({ accountKey: 'la', usageKey: 'lu' });
-    expect(legacy.ens).toEqual({ registry: '0xEns' });
-    expect(legacy.github).toEqual({ token: 'gt' });
-  });
+describe('the config file set', () => {
+  it('has no legacy file: a config.json beside custom.json is not read', () => {
+    const resolved = configFilePaths({ env: { XDG_CONFIG_HOME: dir } });
+    expect('legacy' in resolved).toBe(false);
 
-  it('ignores the retired keys the env owns, but still honours a stranded privateKey', () => {
-    writeJson(paths().legacyConfigPath, {
+    writeJson(join(dir, 's2s', 'config.json'), {
+      filebaseToken: 'legacy-token',
+      litUsageKey: 'legacy-lit',
       privateKey: `0x${'a'.repeat(64)}`,
-      filecoinPrivateKey: 'fckey',
-      entryPoint: '0.6',
-      kuboToken: 'kt',
-      pinataJwt: 'pj',
-      pimlicoKey: 'pk',
     });
-    const legacy = readLegacyFileConfig(paths().legacyConfigPath);
-    // `privateKey` is not a FileConfig leaf (it is read separately, as the
-    // deprecated fallback below the author store); the other two are env-only.
-    expect(legacy).toEqual({});
-    const config = loadConfig({}, paths());
-    expect(config.privateKey).toBe(`0x${'a'.repeat(64)}`);
-    expect(config.author).toEqual({ name: undefined, safe: undefined, source: 'user' });
-    expect(config.entryPoint).toBe('0.7');
-    expect(config.filecoin.privateKey).toBeUndefined();
-  });
 
-  it('still resolves through loadConfig, below the custom file', () => {
-    writeJson(paths().legacyConfigPath, { kuboGateway: 'legacy.example', litUsageKey: 'legacy-lit' });
-    expect(loadConfig({}, paths()).ipfs.primary?.url).toBe('legacy.example');
-    writeConfigValue(paths().userConfigPath, 'ipfs.kubo.url', 'custom.example');
-    expect(loadConfig({}, paths()).ipfs.primary?.url).toBe('custom.example');
+    const cwd = process.cwd();
+    try {
+      process.chdir(dir);
+      const config = loadConfig(
+        { XDG_CONFIG_HOME: dir },
+        { authorsPath: join(dir, 'authors.json') },
+      );
+      expect(config.pinning).toEqual([]);
+      expect(config.lit.usageKey).toBeUndefined();
+      expect(config.privateKey).toBeUndefined();
+    } finally {
+      process.chdir(cwd);
+    }
   });
 });
 

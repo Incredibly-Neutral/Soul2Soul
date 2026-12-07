@@ -3,13 +3,11 @@
 //
 //   custom   ~/.config/s2s/custom.json   (XDG_CONFIG_HOME honored), 0600
 //   project  ./.s2sconfig.json           (cwd)
-//   legacy   ~/.config/s2s/config.json   READ-ONLY fallback: the old flat file
 //   defaults <dist>/defaults.json        ships with the CLI (core/defaults.ts)
 //
 // `s2s setup` and `s2s config set` write the custom file by default, or the
-// project file with --local. The legacy file is never written by this CLI: it
-// is translated on read, so an install that predates the nested schema keeps
-// working and a fresh install has exactly one file it owns.
+// project file with --local. The CLI owns those two files; defaults.json is
+// read-only.
 //
 // Writer contract: mkdir -p, atomic (tmp + rename), 0600. The files hold
 // tokens, so the permission is not advisory.
@@ -36,8 +34,6 @@ export interface ConfigFilePaths {
   user: string;
   /** .s2sconfig.json in the current working directory (`config set --local`). */
   project: string;
-  /** ~/.config/s2s/config.json — the old flat file, read-only here. */
-  legacy: string;
   /** The `defaults.json` that ships with the CLI (see core/defaults.ts). */
   defaults: string;
 }
@@ -55,7 +51,6 @@ export function configFilePaths(input: ConfigPathsInput = {}): ConfigFilePaths {
   return {
     user: join(base, 's2s', 'custom.json'),
     project: join(cwd, '.s2sconfig.json'),
-    legacy: join(base, 's2s', 'config.json'),
     defaults: defaultsFilePath(env),
   };
 }
@@ -115,56 +110,6 @@ export function readConfigFile(path: string): Record<string, unknown> {
 /** Read a config file as a typed, normalized FileConfig (tolerant, never throws). */
 export function readFileConfig(path: string): FileConfig {
   return normalizeFileConfig(readConfigFile(path));
-}
-
-/**
- * The pre-reorganisation flat keys, translated onto their nested paths.
- *
- * The two escape hatches land on two leaves: `bundlerUrl` is the bundler and
- * `paymasterUrl` the paymaster, independently, exactly as they were separate
- * settings before the reorganisation (folding them together silently dropped
- * one of the two, and made an explicit bundler imply sponsorship).
- *
- * Deliberately absent: `privateKey`, `filecoinPrivateKey`, `entryPoint`,
- * `runnerUrl`. The first two are secrets with another home (the env and
- * `authors.json`); the last two are not preferences (`entryPoint` is part of the
- * counterfactual Safe address, `runnerUrl` is a builtin). The provider keys the
- * assisted-access gateway supplies (`pimlicoKey`, `kuboToken`, `pinataJwt`, a
- * dRPC key) are absent too: a legacy value is ignored, never routed direct.
- */
-const LEGACY_KEY_PATHS: readonly (readonly [string, string])[] = [
-  ['environment', 'environment'],
-  ['kuboGateway', 'ipfs.kubo.url'],
-  ['pinataGateway', 'pinning.pinata.url'],
-  ['filebaseToken', 'pinning.filebase.key'],
-  ['rpcL1', 'rpc.custom.l1'],
-  ['rpcL2', 'rpc.custom.l2'],
-  ['bundlerUrl', 'bundler.url'],
-  ['paymasterUrl', 'paymaster.url'],
-  ['filecoinChain', 'filecoin.chain'],
-  ['filecoinRpc', 'filecoin.rpcUrl'],
-  ['filecoinSessionKey', 'filecoin.sessionKeyFile'],
-  ['litAccountKey', 'lit.accountKey'],
-  ['litUsageKey', 'lit.usageKey'],
-  ['ensRegistry', 'ens.registry'],
-  ['githubToken', 'github.token'],
-];
-
-/**
- * Read the legacy flat file as a FileConfig. The file is only ever read: an
- * install that has one keeps working, and nothing here writes it back.
- */
-export function readLegacyFileConfig(path: string): FileConfig {
-  const raw = readConfigFile(path);
-  const translated: Record<string, unknown> = {};
-  for (const [flatKey, nestedPath] of LEGACY_KEY_PATHS) {
-    const value = raw[flatKey];
-    if (value === undefined || value === null) continue;
-    const resolved = matchField(nestedPath)?.spec.list ? parseList(value) : value;
-    if (resolved === undefined) continue;
-    writePath(translated, nestedPath, resolved);
-  }
-  return normalizeFileConfig(translated);
 }
 
 /** A path may be written only when it is concrete: `*` is a schema placeholder. */
