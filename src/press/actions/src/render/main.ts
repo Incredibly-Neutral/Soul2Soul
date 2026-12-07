@@ -28,7 +28,14 @@ import {
 import { addAndSignMetadata, type S2SContentInfoWithDates } from './metadata';
 import { renderHTML } from '../renderer/html.ctrlr';
 
-import { extractSignerAddress } from '../libs/gates';
+import {
+  extractSignerAddress,
+  canPublish,
+  canPreview,
+  dealInForce,
+  isOutOfForce,
+  canAuthorVerdict,
+} from '../libs/gates';
 import { requireFields, setRpcAuth } from '../libs/helpers';
 import { toBytes32Id } from '@s2s/soul2soul-shared/lit-actions';
 
@@ -289,10 +296,55 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
       throw MODULES_UNRESOLVED;
 
     // The synthetic member id (`bundle:key`) is not an on-chain id. Anything
-    // that must resolve on chain — the fetched bundle, the revoke check, the
-    // provenance genesis and the metadata signature — uses the signed bundle
-    // genesis. job.id stays the job's identity; job.path stays the member path.
+    // that must resolve on chain — the fetched bundle, the provenance genesis
+    // and the metadata signature — uses the signed bundle genesis. job.id stays
+    // the job's identity; job.path stays the member path.
     const signerId = job.sourceId ?? job.id;
+    // The admission judges what the caller asked to render, not the destination
+    // body. sequence.ts sends the caller's contentIds as triggeredContentIds on
+    // every job call, so a ripple/collection destination is admitted on the
+    // trigger (the manuscript), not on its own home genesis.
+    const admissionId = (triggeredContentIds ?? [])[0] ?? signerId;
+
+    // GATES-4: one caller check governs the whole render. A publish asks
+    // canPublish, which admits the author Safe and the publication's holders
+    // and delegates. A revoked genesis retracts first, so canPublish is false
+    // for its author once the publication has unlisted them; GATES-4 still
+    // serves the author of content the site has carried, so out-of-force +
+    // authored admits them.
+    //
+    // A preview asks the trigger's deal first. A genesis the publication holds
+    // (agreement or open offer) needs a previewer, so canPreview decides. A
+    // genesis it does not hold has nothing recorded to gate, so it is admitted.
+    // The reachable case is content the publication once held and no longer
+    // does (retracted or rejected): the run removes the page and re-renders its
+    // destinations. A note the publication has never seen never reaches the
+    // render, because prep cannot fetch a version. dealInForce is asked first
+    // so this case pays no canPreview module reads.
+    //
+    // The individual collection items are not caller-gated again: their decrypt
+    // admits an agreed genesis for everyone (GATES-3), and a preview item under
+    // an open offer additionally needs the caller's own preview right
+    // (GATES-2).
+    let admitted: boolean;
+    if (preview) {
+      const held = await dealInForce(toBytes32Id(admissionId), publicationModule, rpcs?.L2);
+      admitted =
+        !held || (await canPreview(admissionId, publicationModule, signerAddress, rpcs?.L2));
+    } else {
+      admitted = await canPublish(authorSafeAddress, publicationModule, signerAddress, rpcs?.L2);
+      if (!admitted) {
+        const outOfForce = await isOutOfForce(
+          toBytes32Id(admissionId),
+          publicationModule,
+          rpcs?.L2,
+        );
+        admitted =
+          outOfForce &&
+          (await canAuthorVerdict(admissionId, authorSafeAddress, signerAddress, rpcs?.L2)).ok;
+      }
+    }
+    if (!admitted) throw 'render refused: signer may neither publish nor preview this content';
 
     let body: any | undefined | null = await fetchById(
       signerId,

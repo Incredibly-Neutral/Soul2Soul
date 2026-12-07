@@ -560,8 +560,8 @@ async function main(input: EvmUpdateInput): Promise<ActionResult<EvmUpdateData>>
         } else if (!preview && !reset && !(await mayPublish())) {
           // A preview writes the caller's page into a temp copy of the
           // publication tree and never touches the live root, so the publish
-          // gate has nothing to protect there. Gated bytes were already judged
-          // by `canPreview` at the decrypt stage.
+          // gate has nothing to protect there. The preview render admitted the
+          // caller through `canPreview`; the decrypt stage checked the deal.
           throw 'cannot publish';
         }
 

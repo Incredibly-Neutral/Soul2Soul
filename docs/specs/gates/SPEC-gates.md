@@ -53,7 +53,7 @@ genesis that is under an agreement or an offer, including the offer they made th
 genesis whose offer was declined or retracted, or that the publication never recorded, is refused to
 everyone, the author included, and the render's preview revoke guard would drop the page anyway. A
 publication's owner or a listed reviewer reads a manuscript between the offer and the agreement. A
-publish still decrypts through `canRead`.
+publish decrypts through `hasAgreement` (GATES-3), not `canRead`.
 
 `canAuthor` answers at the append block. Where the drafts log's `blocksOf(genesis)` gives a finite
 block above 0, the owner history answers `isOwnerAt` there: a key rotated out still reads what it
@@ -166,9 +166,27 @@ GATES-4's "has carried" is why an author's own page can be out of force while th
 carries it, and nothing but a rebuild takes it off.
 
 The effect on a de-listed author: one request completes the takedown, their own page removed and
-every page listing it refreshed. Refreshes are unmetered, so an untrusted caller can make the
-press re-render pages it already carries, and the output is unchanged because the render is a
-function of the ledger.
+every page listing it refreshed. A render admits its caller once, after the publication's modules
+resolve and before any page's body is fetched: a publish asks `canPublish` first, and only when
+that is false admits the revocation path, which needs `isOutOfForce(genesis)` and an `ok`
+`canAuthorVerdict` for the genesis author whose page the site has carried (GATES-4). A caller
+admitted by neither is refused before the render. Refreshes are unmetered, so a refresh stays open
+to the callers GATES-4 admits, and the output is unchanged because the render is a function of the
+ledger.
+
+A preview admits its caller against the trigger, the content id the caller asked to render
+(`triggeredContentIds[0]`, falling back to the body id). It asks `dealInForce(trigger)` first. A
+genesis the publication does not hold has nothing recorded to gate, so the render is admitted. The
+reachable case is content the publication once held and no longer does (retracted or rejected): the
+run removes the page and re-renders its destinations. A preview of a note the publication has never
+seen does not reach the render, because prep cannot fetch a version. A held genesis, under an
+agreement or an open offer, needs `canPreview`.
+
+Each collection item then faces its own genesis at the decrypt. An agreement admits it for every
+caller, because an agreed manuscript is public and lists for everyone (GATES-3). Only a genesis
+under an open offer needs the caller's own `canPreview` right (GATES-2). An author therefore sees
+every agreed item in a collection but never another author's offer, and a listed reviewer opens
+the offer. `dealInForce` is the start gate's question only; it is not the item gate.
 
 ## Not yet established
 

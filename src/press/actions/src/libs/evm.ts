@@ -71,15 +71,17 @@ const RECEIPT_RETRY_BUDGET_MS = 90_000; // ~90s total budget before we give up
 //
 // One Lit Action invocation is one session, one block window, one 50-request
 // budget. The gates re-derive the same ground truth for every item they judge:
-// `canRead` per encrypted collection item resolves the author Safe's modules
-// from `getModulesPaginated` plus two `supportsInterface` probes per enabled
-// module, and asks `isOwnerAt` for the same Safe and signer. None of that
-// changes between items of one render.
+// a publish asks `hasAgreement(genesis)` per encrypted collection item, and a
+// preview asks `hasAgreement(genesis)` first and `canPreview(genesis, signer)`
+// only for an offer. Caching the shared reads means an agreed genesis costs one
+// `hasAgreement` however many collections list it, and `canPreview` is paid
+// only for the offered items. Where the same question is asked about the same
+// genesis, the answer does not change between items of one render.
 //
 // The cache holds the PROMISE, not the settled value, because the collection
-// loop runs its items concurrently: four `canRead` calls start before the first
-// module page resolves, and only a shared in-flight promise collapses them into
-// one request. A failed read is dropped so it is not remembered as an answer.
+// loop runs its items concurrently: identical reads start before the first
+// answer resolves, and only a shared in-flight promise collapses them into one
+// request. A failed read is dropped so it is not remembered as an answer.
 // The cache does not outlive the invocation: a fresh action bundle starts with
 // none, so a stale module answer cannot outlive its session.
 // ---------------------------------------------------------------------------

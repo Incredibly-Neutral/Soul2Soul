@@ -72,6 +72,10 @@ vi.mock('../libs/gates', () => ({
   extractSignerAddress: vi.fn(),
   canRead: vi.fn(),
   canPublish: vi.fn(),
+  canPreview: vi.fn(),
+  dealInForce: vi.fn(async () => true),
+  isOutOfForce: vi.fn(),
+  canAuthorVerdict: vi.fn(),
 }));
 vi.mock('../libs/helpers', () => ({
   requireFields: vi.fn(),
@@ -104,7 +108,7 @@ import { initTemplateData, fetchCollections, shouldWriteBackCache } from './data
 import { fetchById, verifyDecryptedBody } from '../libs/module.factory';
 import { getManifest } from '../libs/protocol.factory';
 import { getDomainOwnerAndModules } from '../libs/ens.factory';
-import { extractSignerAddress } from '../libs/gates';
+import { extractSignerAddress, canPreview, canPublish } from '../libs/gates';
 import { uploadFile, decodeArchiveCid } from '../libs/ipfs.factory';
 import { renderHTML } from '../renderer/html.ctrlr';
 import { addAndSignMetadata } from './metadata';
@@ -126,6 +130,8 @@ const baseInput: SingleInput = {
 
 function setupHappyDeps() {
   vi.mocked(extractSignerAddress).mockReturnValue('0xSigner');
+  vi.mocked(canPreview).mockResolvedValue(true);
+  vi.mocked(canPublish).mockResolvedValue(true);
   vi.mocked(getManifest).mockResolvedValue({
     gateway: 'https://ipfs.example.com',
     publicationFactory: '0x' + '88'.repeat(20),
