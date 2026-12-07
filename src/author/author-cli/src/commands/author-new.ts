@@ -157,7 +157,7 @@ async function predictSafe(
   eoa: Address,
 ): Promise<Address | null> {
   // `config.rpc.l2` is already the fully resolved chain (custom endpoints, else
-  // DRPC → public → Alchemy → Infura), the same one `ctx.rpcs.L2` carries.
+  // public → Alchemy → Infura), the same one `ctx.rpcs.L2` carries.
   const rpcUrl = buildRpcEndpoints(config).L2[0];
   if (!rpcUrl) {
     out.warn(
@@ -366,8 +366,8 @@ async function installContracts(
 
 /**
  * Ask for paymaster support for the key this run just filed, BEFORE the
- * contracts install. A fresh install has no Pimlico key, so the deploy is the
- * first sponsored userOp, and the gateway accepts a Safe it has no code for:
+ * contracts install. A fresh install has no local bundler key, so the deploy
+ * is the first sponsored userOp, and the gateway accepts a Safe it has no code for:
  * that userOp is the deployment. A Safe that is already deployed is still
  * owner-checked on every userOp. Never fails `author new`: the key and the Safe
  * are the things that cannot be recovered by a retry, a session can (`s2s

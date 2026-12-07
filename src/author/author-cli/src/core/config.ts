@@ -416,9 +416,9 @@ function applyTombstones(
 
 /**
  * The effective file config for this process: merged layers, unset markers,
- * env applied, then normalized once more (the env can create an entry — a
- * Pimlico key with no `pinning` section — that needs the same validation the
- * files get).
+ * env applied, then normalized once more (the env can create an entry — an
+ * env-set label such as `S2S_FILEBASE_TOKEN` with no `pinning` section — that
+ * needs the same validation the files get).
  */
 function resolvedFileConfig(
   env: NodeJS.ProcessEnv,
