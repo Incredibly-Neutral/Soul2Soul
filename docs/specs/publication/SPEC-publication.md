@@ -44,7 +44,8 @@ A publication MUST be able to read any manuscript offered to it, through the rev
 authorised, from the moment the manuscript is offered until it declines it or the author withdraws
 it. The right ends when the offer ends; nothing already read is recalled.
 
-Note (this implementation): the press's preview gate, `canPreview`, is that reading. It admits a
+Note (this implementation): the press admits a preview's caller once through `canPreview`, and
+decrypts each item while the module's `canRead(genesis, safe)` holds it. `canPreview` admits a
 listed reviewer through the module's `canReview` and an owner of the publication Safe, and it
 requires an agreement or an offer, so the reviewer's right ends when the offer does. It also admits
 the manuscript's author, named by the publication's `authorOf` and proved by the drafts log and
@@ -151,7 +152,7 @@ Read against `src/publication/` (contracts), `src/press/actions` (the press),
   PUBLICATION-8 does not hold at all. The deployment is not in this repo, so this has to be
   answered from the chain, not from code.
 - **Where the decryption conditions live.** The action-level decrypt gate (`hasAgreement` on a
-  publish, `canPreview` in a preview) is code, but the ciphertext
+  publish, `dealInForce` in a preview) is code, but the ciphertext
   was sealed at encryption with a condition set that is not in this repo — it belongs to the PKP
   authorisation registered with the network, not to code that ships with the press. That splits
   responsibility across a boundary no file records, and it decides whether the same manuscript can
