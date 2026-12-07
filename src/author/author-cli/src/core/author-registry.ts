@@ -24,9 +24,10 @@
 // only the read-back counts.
 //
 // The registry address resolves from `--registry`, then `contracts.registry`
-// (env `S2S_REGISTRY_ADDRESS`), then the shipped default. That default is the
-// zero address until the registry is deployed, so "no code at the address" is
-// reported as "not deployed yet" — a named state, not a generic RPC error.
+// (env `S2S_REGISTRY_ADDRESS`), then the shipped default, the deployed
+// `S2SRegistry` proxy on Base. A codeless address (the zero override, or a
+// chain where the registry is not deployed) is reported as "not deployed yet"
+// — a named state, not a generic RPC error.
 // ============================================================================
 
 import { base } from 'viem/chains';
@@ -285,9 +286,9 @@ export const defaultRegistrySeam: RegistrySeam = {
 };
 
 /**
- * Refuse an address with no code as "not deployed yet". The default registry is
- * the zero address, so this is the ordinary state of a build whose registry has
- * not shipped, and it must not read like a network failure.
+ * Refuse an address with no code as "not deployed yet". A codeless override (or
+ * a chain where the registry is not deployed) is reported by name, and it must
+ * not read like a network failure.
  */
 export async function requireRegistryDeployed(
   registry: Address,

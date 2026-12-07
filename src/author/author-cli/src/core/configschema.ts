@@ -135,6 +135,13 @@ export interface FileConfig {
  */
 export const DEFAULT_AUTHOR_CONTRACTS_FACTORY = '0xeE0edDB23909f38eA39bb441aA95ed06e63e147c';
 
+/**
+ * The deployed `S2SRegistry` proxy on Base. A protocol constant with a shipped
+ * default, overridable (`contracts.registry` / `S2S_REGISTRY_ADDRESS`) so a
+ * redeploy does not need a new CLI build.
+ */
+export const DEFAULT_AUTHOR_REGISTRY = '0x6850A2DDD3C67865E69876e0CCc23c85F2533c85';
+
 /** One settable leaf. `path` uses `*` for "one map label" (e.g. `pinning.*.key`). */
 export interface ConfigFieldSpec {
   path: string;
@@ -245,12 +252,13 @@ export const CONFIG_FIELDS: readonly ConfigFieldSpec[] = [
     env: ['S2S_AUTHOR_CONTRACTS_FACTORY'],
     default: DEFAULT_AUTHOR_CONTRACTS_FACTORY,
   },
-  // The handle registry. Zero until it is deployed: an address with no code is
-  // reported as "not deployed yet", never as an RPC failure.
+  // The deployed handle registry on Base. An address with no code (an override,
+  // or a chain where it is not deployed) is reported as "not deployed yet",
+  // never as an RPC failure.
   {
     path: 'contracts.registry',
     env: ['S2S_REGISTRY_ADDRESS'],
-    default: '0x0000000000000000000000000000000000000000',
+    default: DEFAULT_AUTHOR_REGISTRY,
   },
 ];
 
@@ -309,9 +317,9 @@ export const BUILTIN_FILE_CONFIG: FileConfig = {
   // author contracts uninstallable.
   contracts: {
     authorFactory: DEFAULT_AUTHOR_CONTRACTS_FACTORY,
-    // The handle registry. The zero address is the honest floor: no code at it,
-    // so `s2s author rename` says the registry is not deployed yet.
-    registry: '0x0000000000000000000000000000000000000000',
+    // The handle registry. A codeless address (an override, or a chain where
+    // it is not deployed) is the honest "not deployed yet" state.
+    registry: DEFAULT_AUTHOR_REGISTRY,
   },
 };
 

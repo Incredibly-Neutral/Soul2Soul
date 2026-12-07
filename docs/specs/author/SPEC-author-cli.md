@@ -1019,9 +1019,9 @@ the row to the new name, keeping its position, the active slot, the Safe, keys a
 record, and leaves no duplicate. `s2s author list` and `author info` show the new name.
 
 **Registry resolution.** `--registry` wins; then `contracts.registry`, which `S2S_REGISTRY_ADDRESS`
-sets; then the shipped default, which is the zero address until a registry is deployed. An address
-with no code is reported as not deployed yet, not as an RPC failure, and the zero default says so
-by name. Every read and write refuses before reading state when the registry is not deployed.
+sets; then the shipped default, the deployed `S2SRegistry` proxy on Base. An address
+with no code is reported as not deployed yet, not as an RPC failure. Every read and write
+refuses before reading state when the registry is not deployed.
 
 **The name is the handle.** `s2s author new <name>` validates `<name>` against the handle byte rules before it writes anything: 3..32 bytes, `a-z`, `0-9` and `-` only, no leading, trailing or doubled hyphen. Uppercase is refused, never folded. An invalid name is a usage error naming the rule, and nothing is created. There is no second spelling and no `--handle`.
 
@@ -1612,7 +1612,7 @@ lists the env names; every one is also settable in a config file as a dotted pat
 | `S2S_RPC_L1` / `S2S_RPC_L2` | — | fallback chain | Explicit comma-separated L1/L2 RPC lists. Set **both** ⇒ they replace the derived chains; one alone heads its own chain and keeps the failover behind it. |
 | `MAINNET_RPC_URL` / `BASE_RPC_URL` | — | fallback chain | Not aliases of the two above: they take the head of their own chain (the DRPC slot of shared `buildFallbackRpcs`), so an explicit endpoint never costs the Alchemy/Infura/public fallbacks. |
 | `S2S_ENS_REGISTRY` | — | protocolInfo | Override the ENS OpenSubdomainRegistry address. |
-| `S2S_REGISTRY_ADDRESS` | `author rename` | zero address | The handle registry (`contracts.registry`). The zero default is reported as not deployed yet. |
+| `S2S_REGISTRY_ADDRESS` | `author rename` | `0x6850A2DDD3C67865E69876e0CCc23c85F2533c85` | The handle registry (`contracts.registry`). A codeless address is reported as not deployed yet. |
 | `S2S_FILECOIN_CHAIN` | filecoin | `mainnet` | `mainnet` or `calibration`. |
 | `S2S_FILECOIN_RPC` | filecoin | `https://api.node.glif.io/rpc/v1` | Filecoin JSON-RPC. |
 | `S2S_FILECOIN_SESSION_KEY` | filecoin (protocol-payer) | — | Path to a `session-key.json`. Mutually exclusive with private key. |

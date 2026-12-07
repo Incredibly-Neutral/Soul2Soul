@@ -56,6 +56,10 @@ describe('loadConfig', () => {
     expect(config.filecoin.chain).toBe('mainnet');
     expect(config.filecoin.rpcUrl).toBe('https://api.node.glif.io/rpc/v1');
     expect(config.paymaster).toEqual({ key: undefined, url: undefined });
+    expect(config.contracts).toEqual({
+      authorFactory: '0xeE0edDB23909f38eA39bb441aA95ed06e63e147c',
+      registry: '0x6850A2DDD3C67865E69876e0CCc23c85F2533c85',
+    });
     expect(config.privateKey).toBeUndefined();
     expect(config.author).toBeUndefined();
     // Not empty: the keyless public endpoints are the floor of the chain.
