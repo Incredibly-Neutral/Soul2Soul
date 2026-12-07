@@ -36,11 +36,7 @@
 
 import { buildFallbackRpcs } from '@s2s/soul2soul-shared';
 
-import {
-  gatewayPimlicoUrl,
-  gatewaySessionForConfig,
-  type GatewaySession,
-} from './gateway';
+import { gatewayPimlicoUrl, gatewaySessionForConfig } from './gateway';
 import {
   activeAuthorRecord,
   readAuthors,

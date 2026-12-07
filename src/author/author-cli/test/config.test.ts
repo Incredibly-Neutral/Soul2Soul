@@ -169,7 +169,17 @@ describe('loadConfig', () => {
     );
     expect(loadConfig({}, nowhere).ipfs.primary?.url).toBe('ipfs.transport-union.dev');
     // A credential the gateway supplies has no local leaf and no env name.
-    expect(loadConfig({ S2S_KUBO_TOKEN: 'ignored' }, nowhere).ipfs.entries).toHaveLength(1);
+    const resolved = loadConfig(
+      {
+        S2S_KUBO_TOKEN: 'kubo-write-token',
+        S2S_PINATA_JWT: 'pinata-local-jwt',
+      },
+      nowhere,
+    );
+    expect(JSON.stringify(resolved.ipfs)).not.toContain('kubo-write-token');
+    expect(JSON.stringify(resolved.pinning)).not.toContain('pinata-local-jwt');
+    expect(matchField('ipfs.kubo.key')).toBeUndefined();
+    expect(matchField('pinning.pinata.key')).toBeUndefined();
   });
 });
 

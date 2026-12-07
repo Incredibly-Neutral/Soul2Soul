@@ -36,8 +36,6 @@ const AUTHOR_KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b
 const TOKEN = 'gateway-session-token';
 const EXPIRES_AT = '2030-01-02T03:04:05.000Z';
 const PIMLICO_KEY = 'pimlico-provider-key';
-const KUBO_TOKEN = 'kubo-provider-token';
-const PINATA_JWT = 'pinata-provider-jwt';
 const SAFE_KEY = 'safetx-provider-key';
 
 interface Received {
@@ -206,6 +204,32 @@ describe('bundler routing', () => {
     expect(seen.path).not.toContain('apikey');
   });
 
+  it('keeps an explicit Pimlico bundler direct and takes only the paymaster from the session', () => {
+    const bundlerUrl = `https://api.pimlico.io/v2/8453/rpc?apikey=${PIMLICO_KEY}`;
+    const endpoints = bundlerEndpoints(
+      config({ S2S_BUNDLER_URL: bundlerUrl }),
+      8453,
+    );
+    // Per-role escape hatch: an explicit bundler is never rewritten, even when
+    // it is a Pimlico URL the gateway could front and a session is live.
+    expect(endpoints).toEqual({
+      bundlerUrl,
+      paymasterUrl: `${stub.url}/pimlico/rpc/8453`,
+    });
+  });
+
+  it('keeps an explicit Pimlico paymaster direct and takes only the bundler from the session', () => {
+    const paymasterUrl = `https://api.pimlico.io/v2/8453/rpc?apikey=${PIMLICO_KEY}`;
+    const endpoints = bundlerEndpoints(
+      config({ S2S_PAYMASTER_URL: paymasterUrl }),
+      8453,
+    );
+    expect(endpoints).toEqual({
+      bundlerUrl: `${stub.url}/pimlico/rpc/8453`,
+      paymasterUrl,
+    });
+  });
+
   it('keeps explicit endpoints direct with no session', () => {
     const endpoints = bundlerEndpoints(
       noSession({
@@ -284,7 +308,6 @@ describe('ipfs routing', () => {
     const seen = lastReceived();
     expect(seen.path).toBe('/kubo/api/v0/add');
     expect(seen.headers.authorization).toBe(`Bearer ${TOKEN}`);
-    expect(JSON.stringify(seen.headers)).not.toContain(KUBO_TOKEN);
   });
 
   it('sends Pinata pins to the gateway with the session bearer', async () => {
@@ -295,7 +318,6 @@ describe('ipfs routing', () => {
     const seen = lastReceived();
     expect(seen.path).toBe('/pinata/pinning/pinFileToIPFS');
     expect(seen.headers.authorization).toBe(`Bearer ${TOKEN}`);
-    expect(JSON.stringify(seen.headers)).not.toContain(PINATA_JWT);
   });
 
   it('gives Pinata the public Kubo source, never the gateway', async () => {

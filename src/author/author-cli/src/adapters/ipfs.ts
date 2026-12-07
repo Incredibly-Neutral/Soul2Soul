@@ -4,11 +4,13 @@
 // hot-storage leg via backupToProviders.
 //
 // Mapping (see core/configschema.ts):
-//   ipfs.entries[0]              → the primary gateway + its write token
-//   pinning[provider=pinata]     → the Pinata JWT and, if given, its gateway
-//   pinning[provider=filebase]   → the Filebase token
-// A pinning entry with no key is a gateway-only label: it is skipped here
-// rather than passed on as a credential-shaped empty string.
+//   ipfs.entries[0]              → the primary Kubo read gateway
+//   pinning[provider=pinata]     → the Pinata gateway host only
+//   pinning[provider=filebase]   → the Filebase token, the one provider key
+//                                  this adapter still sends itself
+// Kubo and Pinata write credentials come from the gateway session, not from
+// the config. A pinning entry with no key is a gateway-only label: it is
+// skipped here rather than passed on as a credential-shaped empty string.
 //
 // With a gateway session the Kubo and Pinata legs move under `<gateway>/kubo`
 // and `<gateway>/pinata/pinning`; both send only the session bearer, because
