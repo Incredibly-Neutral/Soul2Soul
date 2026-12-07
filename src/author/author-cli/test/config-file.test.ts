@@ -90,20 +90,18 @@ describe('tolerant reads', () => {
         dead: { key: 'no-url' },
       },
       pinning: { mypin: { key: 'k' } },
-      rpc: { custom: { l1: 'a, b' }, drpc: { key: 'dk' } },
+      rpc: { custom: { l1: 'a, b' } },
       github: { token: 42 },
     });
     const config = readFileConfig(join(dir, 'a.json'));
     expect(config.environment).toBeUndefined();
-    // provider defaults to the label. An entry with no url survives here — its
-    // credential is what merges onto a same-provider gateway from a lower layer
-    // — but it is not an endpoint, so `ipfs.entries` drops it.
+    // provider defaults to the label. An entry with no url is dropped: Kubo
+    // has no local credential to merge onto a lower layer any more.
     expect(config.ipfs).toEqual({
       kubo: { provider: 'kubo', url: 'gateway.example' },
-      dead: { provider: 'dead', key: 'no-url' },
     });
     expect(config.pinning).toEqual({ mypin: { provider: 'mypin', key: 'k' } });
-    expect(config.rpc).toEqual({ drpc: { key: 'dk' }, custom: { l1: ['a', 'b'] } });
+    expect(config.rpc).toEqual({ custom: { l1: ['a', 'b'] } });
     expect(config.github).toBeUndefined();
   });
 
@@ -132,13 +130,10 @@ describe('the legacy flat file', () => {
     writeJson(paths().legacyConfigPath, {
       environment: 'dev',
       kuboGateway: 'legacy.example',
-      kuboToken: 'kt',
-      pinataJwt: 'pj',
       pinataGateway: 'pinata.example',
       filebaseToken: 'ft',
       rpcL1: ['http://a'],
       rpcL2: 'http://b,http://c',
-      pimlicoKey: 'pk',
       bundlerUrl: 'https://bundler.example',
       paymasterUrl: 'https://paymaster.example',
       filecoinChain: 'calibration',
@@ -151,15 +146,15 @@ describe('the legacy flat file', () => {
     });
     const legacy = readLegacyFileConfig(paths().legacyConfigPath);
     expect(legacy.environment).toBe('dev');
-    expect(legacy.ipfs).toEqual({ kubo: { provider: 'kubo', url: 'legacy.example', key: 'kt' } });
+    expect(legacy.ipfs).toEqual({ kubo: { provider: 'kubo', url: 'legacy.example' } });
     expect(legacy.pinning).toEqual({
-      pinata: { provider: 'pinata', key: 'pj', url: 'pinata.example' },
+      pinata: { provider: 'pinata', url: 'pinata.example' },
       filebase: { provider: 'filebase', key: 'ft' },
     });
     expect(legacy.rpc).toEqual({ custom: { l1: ['http://a'], l2: ['http://b', 'http://c'] } });
     // Two independent escape hatches: folding both onto `paymaster.url` used to
     // drop the real bundler (the later key won).
-    expect(legacy.paymaster).toEqual({ key: 'pk', url: 'https://paymaster.example' });
+    expect(legacy.paymaster).toEqual({ url: 'https://paymaster.example' });
     expect(legacy.bundler).toEqual({ url: 'https://bundler.example' });
     expect(legacy.filecoin).toEqual({
       chain: 'calibration',
@@ -176,6 +171,9 @@ describe('the legacy flat file', () => {
       privateKey: `0x${'a'.repeat(64)}`,
       filecoinPrivateKey: 'fckey',
       entryPoint: '0.6',
+      kuboToken: 'kt',
+      pinataJwt: 'pj',
+      pimlicoKey: 'pk',
     });
     const legacy = readLegacyFileConfig(paths().legacyConfigPath);
     // `privateKey` is not a FileConfig leaf (it is read separately, as the
@@ -250,17 +248,17 @@ describe('writeConfigValue', () => {
 
   it('round-trips through loadConfig', () => {
     writeConfigValue(paths().userConfigPath, 'ipfs.kubo.url', 'mine.example');
-    writeConfigValue(paths().userConfigPath, 'pinning.pinata.key', 'jwt');
+    writeConfigValue(paths().userConfigPath, 'pinning.filebase.key', 'fb-token');
     const config = loadConfig({}, paths());
     expect(config.ipfs.primary).toEqual({ provider: 'kubo', url: 'mine.example' });
-    expect(config.pinning).toEqual([{ provider: 'pinata', key: 'jwt' }]);
+    expect(config.pinning).toEqual([{ provider: 'filebase', key: 'fb-token' }]);
   });
 });
 
 describe('matchField', () => {
   it('matches a concrete path exactly and a label path by wildcard', () => {
     expect(matchField('environment')?.spec.path).toBe('environment');
-    expect(matchField('pinning.pinata.key')?.spec.secret).toBe(true);
+    expect(matchField('pinning.filebase.key')?.spec.secret).toBe(true);
     expect(matchField('ipfs.home.url')?.spec.path).toBe('ipfs.*.url');
   });
 

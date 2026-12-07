@@ -157,15 +157,15 @@ describe('config unset privateKey', () => {
 
 describe('config unset for a real key', () => {
   it('still prunes the leaf and reports the file', () => {
-    const file = configFile('custom.json', { pinning: { pinata: { key: 'jwt' } } });
+    const file = configFile('custom.json', { pinning: { filebase: { key: 'jwt' } } });
 
-    const sink = run('unset', ['pinning.pinata.key']);
+    const sink = run('unset', ['pinning.filebase.key']);
 
     // the empty `pinning.pinata` object is pruned with it
     expect(JSON.parse(readFileSync(file, 'utf8')) as unknown).toEqual({});
     expect(sink.results[0]).toMatchObject({
       action: 'config.unset',
-      key: 'pinning.pinata.key',
+      key: 'pinning.filebase.key',
       file,
     });
   });
@@ -196,42 +196,42 @@ describe('config unset for a real key', () => {
   it('writes an unset marker when a lower layer still supplies the value', () => {
     // Nothing in custom.json to delete, and the value keeps resolving from the
     // read-only legacy file: deleting is not enough, the marker is.
-    configFile('config.json', { pinataJwt: 'legacy-jwt' });
+    configFile('config.json', { filebaseToken: 'legacy-token' });
     const file = configFile('custom.json', {});
 
-    const sink = run('unset', ['pinning.pinata.key']);
+    const sink = run('unset', ['pinning.filebase.key']);
 
     expect(JSON.parse(readFileSync(file, 'utf8')) as unknown).toEqual({
-      pinning: { pinata: { key: null } },
+      pinning: { filebase: { key: null } },
     });
     expect(sink.results[0]).toMatchObject({
       action: 'config.unset',
-      key: 'pinning.pinata.key',
+      key: 'pinning.filebase.key',
       tombstone: true,
     });
     // …and the value really is gone from the effective config.
-    expect(configKeyValue('pinning.pinata.key')).toBeUndefined();
+    expect(configKeyValue('pinning.filebase.key')).toBeUndefined();
   });
 
   it('writes a marker when the target holds a copy and a lower layer holds another', () => {
-    configFile('config.json', { pinataJwt: 'legacy-jwt' });
-    const file = configFile('custom.json', { pinning: { pinata: { key: 'custom-jwt' } } });
+    configFile('config.json', { filebaseToken: 'legacy-token' });
+    const file = configFile('custom.json', { pinning: { filebase: { key: 'custom-token' } } });
 
-    const sink = run('unset', ['pinning.pinata.key']);
+    const sink = run('unset', ['pinning.filebase.key']);
 
     // Deleting the custom copy would reveal the legacy one: the marker is what
     // makes the revocation stick all the way down.
     expect(JSON.parse(readFileSync(file, 'utf8')) as unknown).toEqual({
-      pinning: { pinata: { key: null } },
+      pinning: { filebase: { key: null } },
     });
     expect(sink.results[0]).toMatchObject({ tombstone: true });
-    expect(configKeyValue('pinning.pinata.key')).toBeUndefined();
+    expect(configKeyValue('pinning.filebase.key')).toBeUndefined();
   });
 
   it('leaves no marker when nothing below supplies the value', () => {
-    const file = configFile('custom.json', { pinning: { pinata: { key: 'jwt' } } });
+    const file = configFile('custom.json', { pinning: { filebase: { key: 'jwt' } } });
 
-    const sink = run('unset', ['pinning.pinata.key']);
+    const sink = run('unset', ['pinning.filebase.key']);
 
     expect(readConfigFile(file)).toEqual({});
     expect(sink.results[0]).not.toHaveProperty('tombstone');
@@ -257,12 +257,12 @@ describe('config unset for a real key', () => {
     process.chdir(dir);
     writeFileSync(
       join(dir, '.s2sconfig.json'),
-      JSON.stringify({ paymaster: { key: 'PR0JECTKEY' } }),
+      JSON.stringify({ safeTx: { key: 'PR0JECTKEY' } }),
       'utf8',
     );
     const file = configFile('custom.json', {});
 
-    const sink = run('unset', ['paymaster.key']);
+    const sink = run('unset', ['safeTx.key']);
 
     expect(readConfigFile(file)).toEqual({});
     expect(sink.results[0]).toMatchObject({ suppliedBy: 'project' });
@@ -270,7 +270,7 @@ describe('config unset for a real key', () => {
     expect(sink.warnings[0]).toContain('.s2sconfig.json');
     expect(sink.warnings[0]).toMatch(/--local/);
     // …and the value really is still in effect, which is what it said.
-    expect(configKeyValue('paymaster.key')).toBe('PR0JECTKEY');
+    expect(configKeyValue('safeTx.key')).toBe('PR0JECTKEY');
   });
 
   it('does not write a marker when the env supplies the value, and names the var', () => {
@@ -394,11 +394,11 @@ describe('config unset for a real key', () => {
   it('does not invent a masked secret for a label that has no credential', () => {
     // `maskSecret('')` used to return `********`, so `list` claimed a credential
     // for a gateway-only label while `get` said (unset).
-    configFile('custom.json', { pinning: { pinata: { provider: 'pinata', url: 'mine.example' } } });
+    configFile('custom.json', { pinning: { filebase: { provider: 'filebase', url: 'mine.example' } } });
 
-    expect(run('get', ['pinning.pinata.key']).results[0]).toMatchObject({ value: null });
+    expect(run('get', ['pinning.filebase.key']).results[0]).toMatchObject({ value: null });
     const listed = run('list', []);
-    expect(JSON.stringify(listed.results[0])).not.toContain('pinning.pinata.key');
-    expect(listed.humans[0] ?? '').not.toContain('pinning.pinata.key');
+    expect(JSON.stringify(listed.results[0])).not.toContain('pinning.filebase.key');
+    expect(listed.humans[0] ?? '').not.toContain('pinning.filebase.key');
   });
 });

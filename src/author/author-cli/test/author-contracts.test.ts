@@ -896,8 +896,8 @@ describe('installAuthorContracts', () => {
 
     expect(result.state).toBe('skipped');
     expect(result.txs).toEqual([]);
-    expect(result.note).toContain('S2S_PIMLICO_KEY');
     expect(result.note).toContain('S2S_BUNDLER_URL');
+    expect(result.note).toContain('s2s support request');
     // Nothing was attempted beyond the best-effort read.
     expect(seen.ensureSafe).toBe(0);
     expect(seen.openRunner).toBe(0);

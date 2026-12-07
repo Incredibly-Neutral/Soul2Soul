@@ -222,9 +222,10 @@ describe('author new asks for support before installing', () => {
     // it in every config load.
     expect(install.privateKey).toBe(KEY);
     expect(install.config.author).toEqual({ name: 'zomi', safe: SAFE, source: 'store' });
-    // The session token reached the install config, and with no Pimlico key the
-    // session alone supplies the bundler: the deploy rides the sponsored route.
-    expect(install.config.paymaster.key).toBeUndefined();
+    // The session token reached the install config, and with no explicit
+    // endpoint the session alone supplies the bundler: the deploy rides the
+    // sponsored route.
+    expect(install.config.paymaster.url).toBeUndefined();
     expect(install.config.gateway.token).toBe('stub-token');
     expect(install.config.gateway.safe?.toLowerCase()).toBe(SAFE.toLowerCase());
     expect(bundlerEndpoints(install.config, 8453)?.bundlerUrl).toBe(

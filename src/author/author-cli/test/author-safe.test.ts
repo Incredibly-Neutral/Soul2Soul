@@ -375,7 +375,7 @@ describe('author writes through a given Safe', () => {
         safe: SAFE,
         readSafe: oneOfOne(),
       }),
-    ).rejects.toThrow(/S2S_PIMLICO_KEY|S2S_BUNDLER_URL/);
+    ).rejects.toThrow(/S2S_BUNDLER_URL|s2s support request/);
   });
 });
 

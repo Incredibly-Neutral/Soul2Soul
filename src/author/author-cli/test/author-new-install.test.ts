@@ -332,13 +332,11 @@ describe('author new installs the author contracts', () => {
   it('installs as the new identity so a stale session for another author is not used', async () => {
     // A token for another Safe is sitting in the config, and S2S_PRIVATE_KEY
     // names a different key. Both loads resolve author.source as 'env' with no
-    // Safe, so the first load already routed the derived drpc chain and the
+    // Safe, so the first load already routed the fallback chain and the
     // install config must be forced to bob; otherwise the gate accepts the old
     // token and both RPC and the bundler URL point at the gateway.
     vi.stubEnv('S2S_PRIVATE_KEY', '0x22'.repeat(32));
     const file = configFilePaths().user;
-    writeConfigValue(file, 'paymaster.key', 'pk_test');
-    writeConfigValue(file, 'rpc.drpc.key', 'drpc-provider-key');
     writeConfigValue(file, 'gateway.token', 'stored-token');
     writeConfigValue(file, 'gateway.expiresAt', '2099-01-01T00:00:00.000Z');
     writeConfigValue(file, 'gateway.safe', OTHER_SAFE);
@@ -355,14 +353,11 @@ describe('author new installs the author contracts', () => {
     const call = installState.calls[0]!;
     expect(call.authorSafe).toBe(SAFE);
     expect(call.config.author).toEqual({ name: 'bob', safe: SAFE, source: 'store' });
-    // The derived drpc chain was routed by the first load; the install config
-    // must carry the direct URL, not the gateway without a bearer.
-    expect(call.config.rpc.l2[0]).toBe('https://lb.drpc.live/base/drpc-provider-key');
+    // No drpc key is derived any more, and the stale session belongs to another
+    // Safe, so the install config carries neither a gateway RPC nor an endpoint.
+    expect(call.config.rpc.l2[0]).toBe('https://mainnet.base.org');
     expect(call.config.rpc.l2[0]).not.toContain('pimlico.transport-union.dev');
-
-    const endpoints = bundlerEndpoints(call.config, 8453);
-    expect(endpoints?.bundlerUrl).toBe('https://api.pimlico.io/v2/8453/rpc?apikey=pk_test');
-    expect(endpoints?.bundlerUrl).not.toContain('pimlico.transport-union.dev');
+    expect(bundlerEndpoints(call.config, 8453)).toBeUndefined();
   });
 
   it('reports the records module', async () => {

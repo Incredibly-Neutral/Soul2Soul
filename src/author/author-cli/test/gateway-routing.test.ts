@@ -1,14 +1,14 @@
 // ============================================================================
-// Gateway routing — a real socket proves four things per provider leg:
+// Gateway routing — a real socket proves three things per provider leg:
 //
 //   1. the URL moved under `<gateway>/<provider>/…`,
-//   2. the provider credential is gone from that request,
-//   3. `Authorization: Bearer <session token>` is what arrived,
-//   4. with no session the direct URL and its provider credential are intact.
+//   2. no provider credential is in that request,
+//   3. `Authorization: Bearer <session token>` is what arrived.
 //
-// The stub is one server for every leg: each test swaps the reply for the path
-// it is about to hit. A 401 must name `s2s support request`, because that is the
-// one failure a retry cannot fix.
+// The legs the gateway fronts are Pimlico, Kubo and Pinata. RPC and Filebase
+// are not routed: RPC has no local credential any more, and Filebase keeps its
+// own key, so both stay direct. A 401 must name `s2s support request`, because
+// that is the one failure a retry cannot fix.
 // ============================================================================
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -35,7 +35,6 @@ const OTHER_SAFE = '0x1111111111111111111111111111111111111111' as Address;
 const AUTHOR_KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
 const TOKEN = 'gateway-session-token';
 const EXPIRES_AT = '2030-01-02T03:04:05.000Z';
-const DRPC_KEY = 'drpc-provider-key';
 const PIMLICO_KEY = 'pimlico-provider-key';
 const KUBO_TOKEN = 'kubo-provider-token';
 const PINATA_JWT = 'pinata-provider-jwt';
@@ -161,172 +160,36 @@ afterEach(async () => {
 });
 
 describe('rpc routing', () => {
-  it('moves the drpc key path to the gateway and sends only the session bearer', async () => {
-    const resolved = config({ S2S_DRPC_KEY: DRPC_KEY });
-    const url = resolved.rpc.l2[0];
-    expect(url).toBe(`${stub.url}/drpc/rpc/8453`);
-
-    configureGatewayFetch(gatewaySession(resolved));
-    stub.reply(200, { jsonrpc: '2.0', id: 1, result: '0x1' });
-    const response = await fetch(required(url, 'rpc endpoint'), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] }),
-    });
-    expect(response.status).toBe(200);
-
-    const seen = lastReceived();
-    expect(seen.path).toBe('/drpc/rpc/8453');
-    expect(seen.headers.authorization).toBe(`Bearer ${TOKEN}`);
-    expect(seen.path).not.toContain(DRPC_KEY);
-    expect(JSON.stringify(seen.headers)).not.toContain(DRPC_KEY);
-  });
-
-  it('keeps the direct drpc URL and its key with no session', () => {
-    const resolved = noSession({ S2S_DRPC_KEY: DRPC_KEY });
-    expect(resolved.rpc.l2[0]).toBe(`https://lb.drpc.live/base/${DRPC_KEY}`);
-  });
-
-  it('keeps provider URLs direct when the session belongs to another Safe', () => {
-    writeFileSync(
-      join(dir, 'authors.json'),
-      JSON.stringify({
-        active: 'zomi',
-        authors: { zomi: { privateKey: AUTHOR_KEY, safe: SAFE } },
-      }),
-      { mode: 0o600 },
-    );
+  it('leaves explicit custom URLs direct even with a live session', () => {
     const resolved = config({
-      S2S_PRIVATE_KEY: '',
-      S2S_DRPC_KEY: DRPC_KEY,
-      S2S_PIMLICO_KEY: PIMLICO_KEY,
-      S2S_GATEWAY_SAFE: OTHER_SAFE,
-    });
-
-    expect(resolved.author).toMatchObject({ source: 'store', safe: SAFE });
-    expect(gatewaySessionForConfig(resolved)).toBeUndefined();
-    expect(resolved.rpc.l2[0]).toBe(`https://lb.drpc.live/base/${DRPC_KEY}`);
-    expect(bundlerEndpoints(resolved, 8453)?.bundlerUrl).toBe(
-      `https://api.pimlico.io/v2/8453/rpc?apikey=${PIMLICO_KEY}`,
-    );
-  });
-
-  it('routes derived drpc URLs in the custom lists with only the session bearer', async () => {
-    const resolved = config({
-      S2S_DRPC_KEY: DRPC_KEY,
-      S2S_RPC_L1: `https://lb.drpc.live/eth/${DRPC_KEY}`,
-      S2S_RPC_L2: `https://lb.drpc.live/base/${DRPC_KEY}`,
-    });
-    expect(resolved.rpc.l1[0]).toBe(`${stub.url}/drpc/rpc/1`);
-    expect(resolved.rpc.l2[0]).toBe(`${stub.url}/drpc/rpc/8453`);
-
-    configureGatewayFetch(gatewaySession(resolved));
-    stub.reply(200, { jsonrpc: '2.0', id: 1, result: '0x1' });
-    await fetch(required(resolved.rpc.l1[0], 'l1 rpc endpoint'), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: '{}',
-    });
-    const l1 = lastReceived();
-    expect(l1.path).toBe('/drpc/rpc/1');
-    expect(l1.headers.authorization).toBe(`Bearer ${TOKEN}`);
-    expect(l1.path).not.toContain(DRPC_KEY);
-
-    await fetch(required(resolved.rpc.l2[0], 'l2 rpc endpoint'), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: '{}',
-    });
-    const l2 = lastReceived();
-    expect(l2.path).toBe('/drpc/rpc/8453');
-    expect(l2.headers.authorization).toBe(`Bearer ${TOKEN}`);
-    expect(l2.path).not.toContain(DRPC_KEY);
-  });
-
-  it('keeps a non-drpc custom URL direct while routing the derived one', () => {
-    const resolved = config({
-      S2S_DRPC_KEY: DRPC_KEY,
-      S2S_RPC_L1: `https://lb.drpc.live/eth/${DRPC_KEY}`,
+      S2S_RPC_L1: 'https://my-own-l1.example',
       S2S_RPC_L2: 'https://my-own-base.example',
     });
-    expect(resolved.rpc.l1[0]).toBe(`${stub.url}/drpc/rpc/1`);
+    expect(resolved.rpc.l1[0]).toBe('https://my-own-l1.example');
     expect(resolved.rpc.l2[0]).toBe('https://my-own-base.example');
   });
 
-  it('keeps derived drpc URLs in the custom lists direct with no session', () => {
-    const l1 = `https://lb.drpc.live/eth/${DRPC_KEY}`;
-    const l2 = `https://lb.drpc.live/base/${DRPC_KEY}`;
-    const resolved = noSession({
-      S2S_DRPC_KEY: DRPC_KEY,
-      S2S_RPC_L1: l1,
-      S2S_RPC_L2: l2,
-    });
-    expect(resolved.rpc.l1[0]).toBe(l1);
-    expect(resolved.rpc.l2[0]).toBe(l2);
-  });
-
-  it('routes derived drpc URLs from a legacy config file', () => {
-    const l1 = `https://lb.drpc.live/eth/${DRPC_KEY}`;
-    const l2 = `https://lb.drpc.live/base/${DRPC_KEY}`;
-    writeFileSync(
-      join(dir, 'config.json'),
-      JSON.stringify({ rpcL1: l1, rpcL2: l2 }),
-      { mode: 0o600 },
-    );
-
-    const resolved = config({ S2S_DRPC_KEY: DRPC_KEY });
-    expect(resolved.rpc.l1[0]).toBe(`${stub.url}/drpc/rpc/1`);
-    expect(resolved.rpc.l2[0]).toBe(`${stub.url}/drpc/rpc/8453`);
-  });
-
-  it('routes a lone derived custom URL and dedupes it against the fallback', () => {
+  it('never derives an RPC URL from a removed drpc key', () => {
     const resolved = config({
-      S2S_DRPC_KEY: DRPC_KEY,
-      S2S_RPC_L1: `https://lb.drpc.live/eth/${DRPC_KEY}`,
+      S2S_DRPC_KEY: 'drpc-provider-key',
+      VITE_DRPC_API_KEY: 'drpc-provider-key',
     });
-    const routed = `${stub.url}/drpc/rpc/1`;
-    expect(resolved.rpc.l1[0]).toBe(routed);
-    expect(resolved.rpc.l1.filter((url) => url === routed)).toHaveLength(1);
+    expect(resolved.rpc.l2[0]).toBe('https://mainnet.base.org');
+    expect(JSON.stringify(resolved.rpc)).not.toContain('drpc-provider-key');
+    expect(JSON.stringify(resolved.rpc)).not.toContain(stub.url);
   });
 
-  it('routes only the derived drpc entry in a mixed custom list', () => {
-    const derived = `https://lb.drpc.live/eth/${DRPC_KEY}`;
-    const explicit = 'https://my-own-l1.example';
+  it('keeps an explicit drpc URL in the custom list direct', () => {
     const resolved = config({
-      S2S_DRPC_KEY: DRPC_KEY,
-      S2S_RPC_L1: `${derived},${explicit}`,
-      S2S_RPC_L2: 'https://my-own-base.example',
+      S2S_RPC_L2: 'https://lb.drpc.live/base/explicit-key',
     });
-    expect(resolved.rpc.l1[0]).toBe(`${stub.url}/drpc/rpc/1`);
-    expect(resolved.rpc.l1[1]).toBe(explicit);
-    expect(resolved.rpc.l2[0]).toBe('https://my-own-base.example');
-  });
-
-  it('leaves an explicit RPC URL direct', () => {
-    const resolved = config({
-      S2S_DRPC_KEY: DRPC_KEY,
-      S2S_RPC_L2: 'https://my-own-base.example',
-    });
-    expect(resolved.rpc.l2[0]).toBe('https://my-own-base.example');
-  });
-
-  it('turns a gateway 401 into a message that names `s2s support request`', async () => {
-    const resolved = config({ S2S_DRPC_KEY: DRPC_KEY });
-    configureGatewayFetch(gatewaySession(resolved));
-    stub.reply(401, { error: 'expired' });
-    await expect(
-      fetch(required(resolved.rpc.l2[0], 'rpc endpoint'), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: '{}',
-      }),
-    ).rejects.toThrow(/s2s support request/);
+    expect(resolved.rpc.l2[0]).toBe('https://lb.drpc.live/base/explicit-key');
   });
 });
 
 describe('bundler routing', () => {
-  it('moves the derived Pimlico endpoint and drops the apikey query', async () => {
-    const resolved = config({ S2S_PIMLICO_KEY: PIMLICO_KEY });
+  it('moves the Pimlico endpoints under the gateway', async () => {
+    const resolved = config();
     const endpoints = bundlerEndpoints(resolved, 8453);
     expect(endpoints?.bundlerUrl).toBe(`${stub.url}/pimlico/rpc/8453`);
     expect(endpoints?.paymasterUrl).toBe(`${stub.url}/pimlico/rpc/8453`);
@@ -341,25 +204,75 @@ describe('bundler routing', () => {
     expect(seen.path).toBe('/pimlico/rpc/8453');
     expect(seen.headers.authorization).toBe(`Bearer ${TOKEN}`);
     expect(seen.path).not.toContain('apikey');
-    expect(seen.path).not.toContain(PIMLICO_KEY);
   });
 
-  it('keeps the direct Pimlico URL and apikey with no session', () => {
+  it('keeps explicit endpoints direct with no session', () => {
     const endpoints = bundlerEndpoints(
-      noSession({ S2S_PIMLICO_KEY: PIMLICO_KEY }),
+      noSession({
+        S2S_BUNDLER_URL: 'https://bundler.example',
+        S2S_PAYMASTER_URL: 'https://paymaster.example',
+      }),
       8453,
     );
-    expect(endpoints?.bundlerUrl).toBe(
-      `https://api.pimlico.io/v2/8453/rpc?apikey=${PIMLICO_KEY}`,
+    expect(endpoints).toEqual({
+      bundlerUrl: 'https://bundler.example',
+      paymasterUrl: 'https://paymaster.example',
+    });
+  });
+
+  it('never derives the endpoints from a removed Pimlico key', () => {
+    const endpoints = bundlerEndpoints(
+      noSession({
+        S2S_PIMLICO_KEY: PIMLICO_KEY,
+        PIMLICO_KEY: PIMLICO_KEY,
+        PIMLICO_API_KEY: PIMLICO_KEY,
+      }),
+      8453,
     );
+    expect(endpoints).toBeUndefined();
+  });
+
+  it('keeps explicit endpoints direct when the session belongs to another Safe', () => {
+    writeFileSync(
+      join(dir, 'authors.json'),
+      JSON.stringify({
+        active: 'zomi',
+        authors: { zomi: { privateKey: AUTHOR_KEY, safe: SAFE } },
+      }),
+      { mode: 0o600 },
+    );
+    const resolved = config({
+      S2S_PRIVATE_KEY: '',
+      S2S_BUNDLER_URL: 'https://bundler.example',
+      S2S_PAYMASTER_URL: 'https://paymaster.example',
+      S2S_GATEWAY_SAFE: OTHER_SAFE,
+    });
+
+    expect(resolved.author).toMatchObject({ source: 'store', safe: SAFE });
+    expect(gatewaySessionForConfig(resolved)).toBeUndefined();
+    expect(bundlerEndpoints(resolved, 8453)).toEqual({
+      bundlerUrl: 'https://bundler.example',
+      paymasterUrl: 'https://paymaster.example',
+    });
+  });
+
+  it('turns a gateway 401 into a message that names `s2s support request`', async () => {
+    const resolved = config();
+    configureGatewayFetch(gatewaySession(resolved));
+    stub.reply(401, { error: 'expired' });
+    await expect(
+      fetch(required(bundlerEndpoints(resolved, 8453)?.bundlerUrl, 'bundler endpoint'), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      }),
+    ).rejects.toThrow(/s2s support request/);
   });
 });
 
 describe('ipfs routing', () => {
   const ipfsEnv = {
     S2S_KUBO_GATEWAY: 'kubo.example',
-    S2S_KUBO_TOKEN: KUBO_TOKEN,
-    S2S_PINATA_JWT: PINATA_JWT,
     S2S_PINATA_GATEWAY: 'pinata.example',
   };
 
@@ -400,12 +313,23 @@ describe('ipfs routing', () => {
     expect(JSON.stringify(body)).not.toContain(stub.url);
   });
 
-  it('keeps the configured provider with no session', () => {
+  it('refuses Kubo writes without a session and names the support request', async () => {
     const direct = createIpfs(noSession(ipfsEnv));
-    expect(direct.gateway).toBe('kubo.example');
+    await expect(direct.addToKubo('hello', 'note.txt')).rejects.toThrow(/s2s support request/);
+    await expect(direct.dagPut('{}', 'dag.json')).rejects.toThrow(/s2s support request/);
   });
 
-  it('keeps the configured provider when the session belongs to another Safe', () => {
+  it('refuses Pinata writes without a session and names the support request', async () => {
+    const direct = createIpfs(noSession(ipfsEnv));
+    await expect(direct.uploadToPinata('hello', 'note.txt', 'pinata')).rejects.toThrow(
+      /s2s support request/,
+    );
+    await expect(direct.pinCidRemote('bafypin', 'pinata')).rejects.toThrow(
+      /s2s support request/,
+    );
+  });
+
+  it('refuses Kubo and Pinata writes when the session belongs to another Safe', async () => {
     writeFileSync(
       join(dir, 'authors.json'),
       JSON.stringify({
@@ -417,7 +341,10 @@ describe('ipfs routing', () => {
     const direct = createIpfs(
       config({ ...ipfsEnv, S2S_PRIVATE_KEY: '', S2S_GATEWAY_SAFE: OTHER_SAFE }),
     );
-    expect(direct.gateway).toBe('kubo.example');
+    await expect(direct.addToKubo('hello', 'note.txt')).rejects.toThrow(/s2s support request/);
+    await expect(direct.uploadToPinata('hello', 'note.txt', 'pinata')).rejects.toThrow(
+      /s2s support request/,
+    );
   });
 });
 
@@ -452,7 +379,6 @@ describe('safe transaction routing', () => {
     expect(seen.path).toBe(`/direct/api/v1/safes/${SAFE}/multisig-transactions/?executed=false&ordering=nonce&limit=100`);
     expect(seen.headers.authorization).toBe(`Bearer ${SAFE_KEY}`);
   });
-
 });
 
 describe('filecoin routing', () => {
