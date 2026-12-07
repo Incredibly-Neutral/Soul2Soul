@@ -1,0 +1,214 @@
+/**
+ * render/main.ts — the start gate (GATES-4).
+ *
+ * One caller check runs after the publication's modules resolve and before any
+ * body is fetched or decrypted. A preview asks only `canPreview`; a publish asks
+ * `canPublish`, and when that is false admits the author of content the site has
+ * carried: out of force AND authored. A refusal is ok:false and reaches nothing
+ * downstream — no fetchById, no decrypt, no render.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import * as ethers from 'ethers5'; // the action runs against ethers v5 semantics
+
+(globalThis as { ethers?: unknown }).ethers = ethers;
+
+vi.mock('../libs/evm', () => ({
+  enableReadCache: vi.fn(),
+  evmRead: vi.fn(),
+  evmWrite: vi.fn(),
+  toHexString: vi.fn(),
+}));
+vi.mock('../libs/ipfs.factory', () => ({
+  uploadFile: vi.fn(),
+  catFile: vi.fn(),
+  decodeArchiveCid: vi.fn(() => ''),
+}));
+vi.mock('../libs/decrypt', () => ({ decryptRaw: vi.fn() }));
+vi.mock('../libs/module.factory', () => ({
+  fetchById: vi.fn(),
+  verifyDecryptedBody: vi.fn(),
+}));
+vi.mock('../libs/protocol.factory', () => ({ getManifest: vi.fn() }));
+vi.mock('../libs/ens.factory', () => ({ getDomainOwnerAndModules: vi.fn() }));
+vi.mock('../libs/gates', () => ({
+  extractSignerAddress: vi.fn(),
+  canPublish: vi.fn(),
+  canPreview: vi.fn(),
+  isOutOfForce: vi.fn(),
+  canAuthorVerdict: vi.fn(),
+}));
+vi.mock('../libs/helpers', () => ({
+  requireFields: vi.fn(),
+  setRpcAuth: vi.fn(),
+  fetchWithTimeout: vi.fn(),
+  addressToUserId: vi.fn(),
+}));
+vi.mock('./config.ctrl', () => ({ getConfig: vi.fn() }));
+vi.mock('./data.ctrlr', () => ({
+  initTemplateData: vi.fn(),
+  fetchCollections: vi.fn(),
+  mergeDecrypted: vi.fn(),
+  pathsForCollections: vi.fn(),
+  shouldWriteBackCache: vi.fn(),
+}));
+vi.mock('./metadata', () => ({ addAndSignMetadata: vi.fn() }));
+vi.mock('../renderer/html.ctrlr', () => ({ renderHTML: vi.fn() }));
+
+import { main } from './main';
+import { getDomainOwnerAndModules } from '../libs/ens.factory';
+import { getManifest } from '../libs/protocol.factory';
+import { fetchById } from '../libs/module.factory';
+import { decryptRaw } from '../libs/decrypt';
+import {
+  extractSignerAddress,
+  canPublish,
+  canPreview,
+  isOutOfForce,
+  canAuthorVerdict,
+} from '../libs/gates';
+import { getConfig } from './config.ctrl';
+import { renderHTML } from '../renderer/html.ctrlr';
+import type { SingleInput } from '@s2s/soul2soul-shared/lit-actions';
+
+const GENESIS = '0x' + '9a'.repeat(32);
+const PUBLICATION_MODULE = '0x' + '33'.repeat(20);
+const AUTHOR_SAFE = '0x' + 'aa'.repeat(20);
+const SIGNER = '0x' + 'cc'.repeat(20);
+const REFUSAL = 'render refused: signer may neither publish nor preview this content';
+
+const input = (preview: boolean): SingleInput => ({
+  job: {
+    id: GENESIS,
+    templateConfig: { reference: 'post', file: 'post.hbs', path: '/{slug}' },
+    html: '',
+    path: '/hello',
+  },
+  signature: '0x' + 'ab'.repeat(65),
+  authorSafeAddress: AUTHOR_SAFE,
+  publication: 'test.soul2soul.eth',
+  preview,
+  endpoints: {
+    ipfsGateway: 'https://ipfs.example',
+    rpcs: { L1: ['https://rpc.l1'], L2: ['https://rpc.l2'] },
+  },
+});
+
+const result = (preview: boolean) =>
+  main(input(preview)) as Promise<{ ok: boolean; error?: string; trace: unknown[] }>;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(extractSignerAddress).mockReturnValue(SIGNER);
+  vi.mocked(getManifest).mockResolvedValue({
+    pkp: '0x' + '44'.repeat(20),
+    ensRecords: '0x' + '55'.repeat(20),
+    moduleFactory: '0x' + '77'.repeat(20),
+  } as any);
+  vi.mocked(getDomainOwnerAndModules).mockResolvedValue({
+    multisig: '0x' + '11'.repeat(20),
+    configModule: '0x' + '22'.repeat(20),
+    publicationModule: PUBLICATION_MODULE,
+  } as any);
+  // Reaching the gate is the point of these tests; nothing downstream needs to
+  // succeed, only to be reached or not.
+  vi.mocked(fetchById).mockResolvedValue(undefined as any);
+  vi.mocked(getConfig).mockResolvedValue({ localePaths: {} } as any);
+  vi.mocked(renderHTML).mockResolvedValue('<html>rendered</html>');
+});
+
+describe('render start gate — publish', () => {
+  it('admits a caller canPublish allows and reaches fetchById', async () => {
+    vi.mocked(canPublish).mockResolvedValue(true);
+    vi.mocked(canPreview).mockResolvedValue(false);
+
+    await result(false);
+
+    expect(vi.mocked(canPublish)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(canPublish)).toHaveBeenCalledWith(AUTHOR_SAFE, PUBLICATION_MODULE, SIGNER, [
+      'https://rpc.l2',
+    ]);
+    expect(vi.mocked(canPreview)).not.toHaveBeenCalled();
+    expect(vi.mocked(isOutOfForce)).not.toHaveBeenCalled();
+    expect(vi.mocked(fetchById)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(decryptRaw)).not.toHaveBeenCalled();
+  });
+
+  it('refuses before fetchById when canPublish is false and the revoke path is not satisfied', async () => {
+    vi.mocked(canPublish).mockResolvedValue(false);
+    vi.mocked(isOutOfForce).mockResolvedValue(false);
+
+    const out = await result(false);
+
+    expect(out.ok).toBe(false);
+    expect(out.error).toBe(REFUSAL);
+    expect(vi.mocked(isOutOfForce)).toHaveBeenCalledWith(
+      '0x' + '9a'.repeat(32),
+      PUBLICATION_MODULE,
+      ['https://rpc.l2'],
+    );
+    expect(vi.mocked(canAuthorVerdict)).not.toHaveBeenCalled();
+    expect(vi.mocked(fetchById)).not.toHaveBeenCalled();
+    expect(vi.mocked(getConfig)).not.toHaveBeenCalled();
+    expect(vi.mocked(decryptRaw)).not.toHaveBeenCalled();
+    expect(vi.mocked(renderHTML)).not.toHaveBeenCalled();
+  });
+
+  it('admits an out-of-force author the site has carried', async () => {
+    vi.mocked(canPublish).mockResolvedValue(false);
+    vi.mocked(isOutOfForce).mockResolvedValue(true);
+    vi.mocked(canAuthorVerdict).mockResolvedValue({ ok: true } as any);
+
+    await result(false);
+
+    expect(vi.mocked(canAuthorVerdict)).toHaveBeenCalledWith(GENESIS, AUTHOR_SAFE, SIGNER, [
+      'https://rpc.l2',
+    ]);
+    expect(vi.mocked(fetchById)).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses before fetchById when out of force but the signer is not the author', async () => {
+    vi.mocked(canPublish).mockResolvedValue(false);
+    vi.mocked(isOutOfForce).mockResolvedValue(true);
+    vi.mocked(canAuthorVerdict).mockResolvedValue({ ok: false } as any);
+
+    const out = await result(false);
+
+    expect(out.ok).toBe(false);
+    expect(out.error).toBe(REFUSAL);
+    expect(vi.mocked(fetchById)).not.toHaveBeenCalled();
+    expect(vi.mocked(decryptRaw)).not.toHaveBeenCalled();
+  });
+});
+
+describe('render start gate — preview', () => {
+  it('admits a caller canPreview allows and reaches fetchById', async () => {
+    vi.mocked(canPreview).mockResolvedValue(true);
+    vi.mocked(canPublish).mockResolvedValue(false);
+
+    await result(true);
+
+    expect(vi.mocked(canPreview)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(canPreview)).toHaveBeenCalledWith(GENESIS, PUBLICATION_MODULE, SIGNER, [
+      'https://rpc.l2',
+    ]);
+    expect(vi.mocked(canPublish)).not.toHaveBeenCalled();
+    expect(vi.mocked(isOutOfForce)).not.toHaveBeenCalled();
+    expect(vi.mocked(fetchById)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(decryptRaw)).not.toHaveBeenCalled();
+  });
+
+  it('refuses a preview canPreview denies, before fetchById', async () => {
+    vi.mocked(canPreview).mockResolvedValue(false);
+
+    const out = await result(true);
+
+    expect(out.ok).toBe(false);
+    expect(out.error).toBe(REFUSAL);
+    expect(vi.mocked(canPublish)).not.toHaveBeenCalled();
+    expect(vi.mocked(isOutOfForce)).not.toHaveBeenCalled();
+    expect(vi.mocked(fetchById)).not.toHaveBeenCalled();
+    expect(vi.mocked(getConfig)).not.toHaveBeenCalled();
+    expect(vi.mocked(decryptRaw)).not.toHaveBeenCalled();
+    expect(vi.mocked(renderHTML)).not.toHaveBeenCalled();
+  });
+});

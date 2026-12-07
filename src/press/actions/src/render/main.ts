@@ -28,7 +28,13 @@ import {
 import { addAndSignMetadata, type S2SContentInfoWithDates } from './metadata';
 import { renderHTML } from '../renderer/html.ctrlr';
 
-import { extractSignerAddress } from '../libs/gates';
+import {
+  extractSignerAddress,
+  canPublish,
+  canPreview,
+  isOutOfForce,
+  canAuthorVerdict,
+} from '../libs/gates';
 import { requireFields, setRpcAuth } from '../libs/helpers';
 import { toBytes32Id } from '@s2s/soul2soul-shared/lit-actions';
 
@@ -293,6 +299,28 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
     // provenance genesis and the metadata signature — uses the signed bundle
     // genesis. job.id stays the job's identity; job.path stays the member path.
     const signerId = job.sourceId ?? job.id;
+
+    // GATES-4: one caller check governs the whole render. A preview asks only
+    // canPreview; a publish asks canPublish, which admits the author Safe and
+    // the publication's holders and delegates. A revoked genesis retracts
+    // first, so canPublish is false for its author once the publication has
+    // unlisted them; GATES-4 still serves the author of content the site has
+    // carried, so out-of-force + authored admits them. The individual
+    // collection items are not caller-gated again: their decrypt is gated on
+    // the deal alone (GATES-3).
+    let admitted: boolean;
+    if (preview) {
+      admitted = await canPreview(signerId, publicationModule, signerAddress, rpcs?.L2);
+    } else {
+      admitted = await canPublish(authorSafeAddress, publicationModule, signerAddress, rpcs?.L2);
+      if (!admitted) {
+        const outOfForce = await isOutOfForce(toBytes32Id(signerId), publicationModule, rpcs?.L2);
+        admitted =
+          outOfForce &&
+          (await canAuthorVerdict(signerId, authorSafeAddress, signerAddress, rpcs?.L2)).ok;
+      }
+    }
+    if (!admitted) throw 'render refused: signer may neither publish nor preview this content';
 
     let body: any | undefined | null = await fetchById(
       signerId,

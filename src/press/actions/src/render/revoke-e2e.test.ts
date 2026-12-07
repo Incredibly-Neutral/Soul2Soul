@@ -46,7 +46,7 @@ import { fetchById } from '../libs/module.factory';
 import { getConfig } from './config.ctrl';
 import { getManifest } from '../libs/protocol.factory';
 import { getDomainOwnerAndModules } from '../libs/ens.factory';
-import { extractSignerAddress } from '../libs/gates';
+import { extractSignerAddress, canPreview, canPublish } from '../libs/gates';
 import { renderHTML } from '../renderer/html.ctrlr';
 import { uploadFile } from '../libs/ipfs.factory';
 
@@ -77,6 +77,10 @@ vi.mock('../libs/ens.factory', () => ({
 }));
 vi.mock('../libs/gates', () => ({
   extractSignerAddress: vi.fn(),
+  canPublish: vi.fn(),
+  canPreview: vi.fn(),
+  isOutOfForce: vi.fn(),
+  canAuthorVerdict: vi.fn(),
 }));
 // Stub renderHTML itself: mocking the module does NOT replace the
 // fetchTemplateBundle binding that the module's own renderHTML calls, so the
@@ -175,6 +179,8 @@ describe('renderwithLitActions — revoke propagation (end-to, real render actio
   it('rendering a revoked postId yields a remove entry, a cascaded home job, and excludes the revoked job from the update', async () => {
     // ---- real render action deps (revoked path) ----
     vi.mocked(extractSignerAddress).mockReturnValue('0xSigner');
+    vi.mocked(canPreview).mockResolvedValue(true);
+    vi.mocked(canPublish).mockResolvedValue(true);
     vi.mocked(getManifest).mockResolvedValue(protocolInfo as any);
     vi.mocked(getDomainOwnerAndModules).mockResolvedValue({
       multisig: '0xms',
