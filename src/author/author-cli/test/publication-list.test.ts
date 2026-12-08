@@ -91,7 +91,7 @@ describe('publication list', () => {
     expect(rows.map((row) => row.name)).toEqual(['blog.soul2soul.eth', 'notes.soul2soul.eth']);
     expect(sink.human[0]).toContain('blog.soul2soul.eth');
     expect(sink.human[0]).toContain('safe 0x934E20411C9E8E92946BD8786D7c3E5bC4DB1387');
-    expect(sink.human[0]).toContain('repo soul2soul/blog/main');
+    expect(sink.human[0]).toContain('repo soul2soul/blog branch main');
     expect(sink.human[0]).toContain('owners L2 0x00000000000000000000000000000000000000a5');
     expect(sink.human[0]?.split('\n')).toHaveLength(2);
   });

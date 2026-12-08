@@ -77,9 +77,9 @@ function text(value: unknown): string | undefined {
 
 /**
  * A string that may be empty, or undefined when the field is not a string at
- * all. `branch` is omitted by `publication new` as `''`, and an omitted branch
- * is a real row: dropping it on read would lose a publication that renders
- * from the repo's default branch.
+ * all. A stored `branch` is normally the branch `new` resolved (the repo's
+ * default, `main`, when the flag was omitted), but a hand-edited row may carry
+ * an empty branch, and dropping it on read would lose that publication.
  */
 function stringOrEmpty(value: unknown): string | undefined {
   return typeof value === 'string' ? value.trim() : undefined;
@@ -229,8 +229,9 @@ function documentVersion(path: string): unknown {
 }
 
 /**
- * Read, replace the row filed under the same full name (exact), or append it,
- * then write. The insertion order of the other rows is kept.
+ * Read, replace the row whose name matches case-insensitively (keeping the
+ * stored key's spelling), or append it, then write. The insertion order of the
+ * other rows is kept.
  *
  * A read-modify-write of the whole file, so it holds the same store lock the
  * author store uses. A file from a later version is refused rather than
@@ -254,9 +255,10 @@ function upsertPublicationLocked(record: PublicationRecord, path: string): strin
   }
   const store = readPublications(path);
   const publications: Record<string, PublicationRecord> = {};
+  const needle = record.name.toLowerCase();
   let replaced = false;
   for (const [key, row] of Object.entries(store.publications)) {
-    if (key === record.name) {
+    if (!replaced && key.toLowerCase() === needle) {
       publications[key] = record;
       replaced = true;
     } else {

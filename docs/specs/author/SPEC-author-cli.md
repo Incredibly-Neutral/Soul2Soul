@@ -117,6 +117,7 @@ s2s signer propose   --file <call.json> [--json]                                
 s2s signer rotate    [--name <pet-name>] [--key <0x…> | --mnemonic <words>] [--json]             # swap this machine's key on its Safe, threshold untouched
 s2s signer queue     [--json]                                                                    # unexecuted proposals, oldest nonce first, and what this key owes
 s2s signer confirm   <safeTxHash> [--no-execute] [--self-paid] [--json]                          # sign a queued proposal, then execute it at the threshold
+s2s publication list [--name <ens>] [--json]                                                     # recorded publications and where they live
 s2s publication new  <name> --repo <owner/repo> [--branch <b>] [--author <addr>...] [--owner <addr>...] [--json]
 s2s setup            [--accept-defaults] [--json]                                               # guided first-run config: keep the defaults or paste your own
 s2s config set       <key> <value> [--local] [--json]                                             # write a config value
@@ -185,9 +186,9 @@ silent no-op:
 | `--cid <cid>` | Explicit content CID. Defaults to the `cid` the last `upload` wrote to the note's frontmatter; a usage error if neither is present. | offer |
 | `--allow-plaintext` | Accept a plaintext write the encryption downgrade guard refuses: the note says `encrypted: false` while the previous revision of the same identity (`genesis`, else `content_id`) was encrypted, could not be read to check, or cannot even be located because the frontmatter records no `cid`. It skips only that guard — offer's "note says `encrypted: true`, anchored item is plaintext" refusal and its refusal of a stored body that is not JSON ciphertext still apply. | upload, offer, preview, publish, works append |
 | `--repo <owner/repo>` | Dev repository of the publication — required. | publication new |
-| `--branch <b>` | Default render branch; empty string when omitted. | publication new |
+| `--branch <b>` | Default render branch; when omitted, the branch the repo URL names, else `main`. | publication new |
 | `--author <addr>,...` | Initial author whitelist; defaults to the **author Safe** (`s2s author info`) — never the EOA. Repeatable (or comma-separated). | publication new |
-| `--owner <addr>,...` | Publication Safe owner; repeatable (or comma-separated). | publication new |
+| `--owner <addr>,...` | Publication Safe owner; repeatable (or comma-separated). Defaults to the author Safe, so the default shape is EOA → author Safe → publication Safe. | publication new |
 | `--local` | Target the project config file (`.s2sconfig.json`) instead of the custom one (`~/.config/s2s/custom.json`). | config set, unset, path |
 | `--url <origin>` | Gateway origin to use for this signup instead of `gateway.url`. An http(s) origin; any path is dropped. | support request |
 | `--accept-defaults` | `setup`: ask nothing, write nothing, keep every provided default (the no-TTY path). | setup |
@@ -540,6 +541,54 @@ value falls back to `~/.config`) is written mode `0600`, atomically (tmp + renam
 - **No context needed.** The four store actions are dispatched by `cli.ts` *before* `buildContext`
   (the `config` group's contract): no private key, no RPC, no bundler, no Lit keys. Every other
   `author` action still builds a context.
+
+### The publications store
+
+`~/.config/s2s/publications.json` (`XDG_CONFIG_HOME` honored; a blank value falls back to
+`~/.config`) holds what `s2s publication new` created. It is written mode `0600`, atomically
+(unique tmp + rename), under the same store lock the author store uses:
+
+```json
+{ "v": 1,
+  "publications": { "blog.soul2soul.eth": {
+    "name": "blog.soul2soul.eth", "safe": "0x…",
+    "recordsModule": "0x…", "publicationModule": "0x…",
+    "authors": ["0x…"], "owners": { "l1": ["0x…"], "l2": ["0x…"] },
+    "repo": "owner/repo", "branch": "main",
+    "configCid": "bafy…", "feed": "0x…", "createdAt": "2026-…" } } }
+```
+
+- **Keyed by the full ENS name.** Two publications under one author are told apart by the name the
+  chain knows. `publication list --name` accepts the spelling the user typed — exact, any case,
+  with or without the `.soul2soul.eth` suffix.
+- **Reads are tolerant.** A missing, unparsable or malformed file is an empty store, and a row this
+  build cannot read is skipped rather than guessed at, so `publication list` still lists the rest.
+- **A write replaces the row whose name matches case-insensitively**, keeping the stored key's spelling,
+  so `Blog.soul2soul.eth` and `blog.soul2soul.eth` cannot become two rows. The insertion order of the
+  other rows is kept.
+- **A future version is refused.** `upsertPublication` reads `v` first: a file whose version is not
+  `1` fails with `store_version` rather than being rewritten as v1, because the rows this build
+  cannot read would be dropped.
+- **No context needed.** `publication list` is a store command, dispatched before `buildContext`:
+  no private key, no RPC, no bundler. `--name` that is not recorded is a usage error, not an empty
+  answer.
+
+### Creating a publication (`s2s publication new`)
+
+`new` runs one kind-factory flow (`core/publication-create.ts`). The twin Safes are derived from one
+salt and checked equal on L1 and L2; the subdomain is registered on L1. Both modules are then
+created on L2 through the one V0_1 factory: `createModule` for records, then for publication, the
+author whitelist travelling as that call's params. The L2 runner stays on the fresh account until
+both creates are sent, because the first userOp carries the initCode that deploys the salted Safe.
+
+`moduleOf` is the authority afterwards: both kinds are polled until the factory answers, and a
+recorded address that contradicts `moduleAddress` is an error before anything is enabled. Both
+modules are then enabled on the Safe in one batch. The records module takes name, config, repo,
+branch and feed. Extra owners are added on L2 with threshold 1; the signing EOA stays an owner.
+
+No `--owner` means the author Safe is the default extra owner, so the default shape is EOA → author
+Safe → publication Safe. The created row is written to the publications store; a row already filed
+under that name in any case is replaced, with a warning on stderr.
 
 ### Joining a Safe from a machine with no owner key
 
@@ -1556,13 +1605,17 @@ envelope carries the status and not the action's words.
 ### `publication` group — result types
 
 ```ts
+// s2s publication list [--name <ens>] [--json]   — store command, no context
+{ action: 'publication.list'; publications: PublicationRecord[] }
+
 // s2s publication new <name> --repo <owner/repo> [--branch <b>] [--author <a>,…] [--owner <o>,…] [--json]
 { action: 'new'; name: string; safeAddress: string;
   configCid: string | null; owners: string[]; authors: string[];
   devRepository: string; branch: string; feed: string }
 ```
 
-`feed` is the zero address when Lens feed wiring is not present (current stub).
+`feed` is the zero address when Lens feed wiring is not present (current stub). `new` writes the row
+to the publications store and prints its path as `store        : <path>`.
 
 ### `config` group — result types (no private key / RPC required)
 
@@ -1646,15 +1699,15 @@ The provider credentials the gateway injects are not env names of this CLI: `S2S
 src/
   cli.ts            top-level dispatch (s2s <group> <action>), json/help/version, error envelope
   lib/              args parser, command spec, errors, output contract, frontmatter write-back
-  core/             configschema (the nested shape + field registry), config (the merger), configfile (config-file IO), defaults (the shipped layer — S2S_DEFAULTS_FILE seam), authors (the multi-identity store), context (clients), service, author write/revoke, encrypt seam, preview-mode (the render mode decision, pure)
+  core/             configschema (the nested shape + field registry), config (the merger), configfile (config-file IO), defaults (the shipped layer — S2S_DEFAULTS_FILE seam), authors (the multi-identity store), publications (the publication store), publication-create (the kind-factory creation flow), context (clients), service, author write/revoke, encrypt seam, preview-mode (the render mode decision, pure)
   adapters/         signer (viem EOA), tx-runner (EOA + permissionless Safe), safe-tx (Safe Transaction Service + the signed struct), ipfs, lit, rpc, filecoin
-  commands/         upload / offer / preview / publish / revoke (author), new / switch / list / rm (author store), new (publication), config set/get/unset/list/path, setup
+  commands/         upload / offer / preview / publish / revoke (author), new / switch / list / rm (author store), list / new (publication), config set/get/unset/list/path, setup
 ```
 
 Reused from shared (only): `parseMarkdownNote`, `extractFrontmatter`, `buildSignedContentItem`,
 `noOpEncrypt`, `renderwithLitActions`, `revokedPathFor`, `runFilecoinLeg`,
 `toPreviewLabel`, `resolvePublicationSafe`, `resolvePublicationModules`, `subdomainOf`,
-`newPublicationSafe` + `buildNewPublicationDeps`, `S2SPublication`, `TxRunner`, `buildFallbackRpcs`,
+`TxRunner`, `buildFallbackRpcs`,
 and the protocol generated ABIs, `toBytes32Id`.
 
 Written fresh (nothing imported from neutralpress/0xobsidian):
@@ -1695,9 +1748,8 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   carry the author Safe. `s2s author info`/`config` print the EOA only as the Safe's owner.
 - **new** — the Safe is the actor for the deployment sequence: both L1 and L2 Safes are deployed
   with the same salt via `toSafeSmartAccount`; the SafeRunner sends the registerSubdomain (L1),
-  module installs (L2: drafts and owner-history proxies, `enableModule`×2, `setGuard`), publication
-  module, config records, and owner-setup userOps through the bundler (Pimlico paymaster when
-  configured).
+  both `createModule` calls through the one publication kind factory (L2), the `enableModule`×2
+  batch, the records write, and the owner adds on L2.
 
 ## Flow notes
 

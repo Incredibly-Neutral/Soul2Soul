@@ -30,7 +30,7 @@ function rowLine(record: PublicationRecord): string {
     record.name,
     `safe ${record.safe}`,
     `modules ${record.recordsModule}, ${record.publicationModule}`,
-    `repo ${record.repo}/${record.branch}`,
+    `repo ${record.repo} branch ${record.branch || '(default)'}`,
     `owners L2 ${owners}`,
   ].join('  ');
 }

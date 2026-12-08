@@ -158,6 +158,18 @@ describe('upsertPublication', () => {
     expect(read.publications['b.soul2soul.eth']).toEqual(second);
   });
 
+  it('replaces a case-variant row without adding a second key', () => {
+    const path = storePath();
+    upsertPublication(record('Blog.soul2soul.eth'), path);
+
+    const updated = record('blog.soul2soul.eth', { branch: 'next' });
+    upsertPublication(updated, path);
+
+    const read = readPublications(path);
+    expect(Object.keys(read.publications)).toEqual(['Blog.soul2soul.eth']);
+    expect(read.publications['Blog.soul2soul.eth']).toEqual(updated);
+  });
+
   it('refuses to rewrite a file from a later version', () => {
     const path = localPath('v2');
     const original = JSON.stringify({ v: 2, publications: { future: { shape: 'unknown' } } });

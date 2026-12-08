@@ -205,7 +205,10 @@ export async function createPublication(
   );
   log('modules enabled on the L2 safe');
 
-  const { owner, repo, branch } = parseGitHubUrl(input.repo);
+  const repoUrl = input.repo.includes('github.com/')
+    ? input.repo
+    : `https://github.com/${input.repo}`;
+  const { owner, repo, branch } = parseGitHubUrl(repoUrl);
   const effectiveBranch = input.branch || branch;
 
   const assetsBuilder =

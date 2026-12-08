@@ -349,6 +349,27 @@ describe('createPublication', () => {
     });
   });
 
+  it('accepts owner/repo and stores it unchanged', async () => {
+    const chain = fakeChain();
+    const assetsArgs: any[][] = [];
+    const deps = depsFor(chain, {
+      assetsBuilder: {
+        buildAssets: async (...args: any[]) => {
+          assetsArgs.push(args);
+          return { cid: ASSETS_CID, commitSha: COMMIT_SHA };
+        },
+      },
+    });
+
+    const created = await createPublication(deps, input({ repo: 'owner/repo' }));
+
+    expect(assetsArgs[0]?.[0]).toBe('owner');
+    expect(assetsArgs[0]?.[1]).toBe('repo');
+    expect(assetsArgs[0]?.[2]).toBe('main');
+    expect(created.repo).toBe('owner/repo');
+    expect(created.branch).toBe('main');
+  });
+
   it('does not add the signing EOA as a second L2 owner', async () => {
     const chain = fakeChain();
 
