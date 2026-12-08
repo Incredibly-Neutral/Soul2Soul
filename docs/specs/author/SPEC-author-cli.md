@@ -996,7 +996,7 @@ value {"v":1,"works":[{"genesis":"0x<64 hex>","publication":"0x<module>","path":
 | field | meaning |
 |---|---|
 | `v` | `1`. Any other value is refused, not rewritten. |
-| `genesis` | The content id normalised by shared `toBytes32Id`, stored as `0x` and 64 hex digits. |
+| `genesis` | The content id as `0x` plus 64 hex digits, lowercased. It is validated, never hashed: any other form is refused. |
 | `publication` | The publication **module** address, never the publication Safe. |
 | `path` | Root-absolute page path the preview returned, at most 256 bytes. Every entry this build writes carries one; an entry read from an older record without a path is shown without one and left as it is. |
 | `title` | The note's own title, the same string the publisher renders. Trimmed, non-empty and at most 256 bytes on every entry this build writes. An entry read from an older record without a title is serialised back without the field, never given a made-up one. |
@@ -1041,7 +1041,8 @@ entry for it; it does not render or re-hash the note. A note with no frontmatter
 usage error, and nothing is read from chain or written.
 
 An argument that is neither a genesis (`0x` and 64 hex digits) nor an existing note path is a usage
-error naming both forms and pointing at `s2s works list --json`. A non-hex string is never keccaked
+error naming both forms and pointing at `s2s works list --json`; an existing directory with no
+`_collection.md` is refused by its own message naming that file. A non-hex string is never keccaked
 into an id.
 
 **The write is a Safe self-call, and a multisig gets a proposal.** A key that solely owns the Safe
@@ -1418,7 +1419,7 @@ is one constant (`IPFS_GATEWAY_BASE`) — serving them from the configured `ipfs
   genesis: string;                // 0x and 64 hex digits; the note's frontmatter genesis for a note
   publication?: string;            // present only when --publication narrowed it
   removed: number;
-  count: number;                   // entries left; absent when removed is 0
+  count: number;                   // entries left; absent when removed is 0 or the write is pending-safe
   state?: 'pending-safe';
   safeTxs?: { to: string; data: string }[] }
 ```
