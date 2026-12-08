@@ -1,37 +1,41 @@
 // ============================================================================
 // s2s publication new <name> — create a twin L1+L2 publication Safe + ENS.
 //
-// Ports neutralpress' createPublication via shared's newPublicationSafe, with
-// two blank-slate host differences:
+// Runs one kind-factory flow (core/publication-create): register the ENS
+// subdomain on L1, create the records and publication modules on L2 through
+// the one V0_1 factory, enable both, build the content, write the records, add
+// the extra owners, then file the row in the publications store.
+//
+// Two blank-slate host differences remain:
 //   1. The Safe is an ERC-4337 smart account (permissionless + Pimlico
 //      bundler/paymaster, all HTTP) — AD-1.
 //   2. createFeed is a stub returning a zero address (Lens is not wired into
 //      the headless CLI; documented follow-up).
-// Requires --repo <owner/repo> (the publication's dev repository) and a
-// bundler URL (S2S_BUNDLER_URL).
+// Requires a dev repository: --repo <owner/repo>, or the answer on a TTY
+// (enter takes the website-starter). The render branch is asked next,
+// defaulting to the repo's own branch (demo for the starter). A bundler URL
+// (S2S_BUNDLER_URL) is required as well.
 // ============================================================================
 
-import {
-  buildNewPublicationDeps,
-  newPublicationSafe,
-  type S2SPublication,
-} from '@s2s/soul2soul-shared';
 import { mainnet, base } from 'viem/chains';
 import type { Hex } from 'viem';
-
-import {
-  S2SRecordsModuleV0_1,
-  S2SRecordsModuleFactory,
-  S2SPublicationModulesFactoryV0_1,
-} from '@s2s/publication-contracts';
 
 import { createSafeRunner } from '../adapters/tx-runner';
 import { flagList, flagString, type ParsedArgs } from '../lib/args';
 import { UsageError } from '../lib/errors';
+import { isInteractive, prompt } from '../lib/prompt';
+import { resolveBranchAnswer, resolveRepoAnswer, validateRepoFlag } from '../lib/publication-prompt';
 import type { CommandSpec } from '../lib/command';
 import type { CliContext } from '../core/context';
 import { authorSafeState } from '../core/author-safe';
 import { bundlerEndpoints } from '../core/config';
+import { createPublication } from '../core/publication-create';
+import {
+  upsertPublication,
+  findPublication,
+  readPublications,
+  type PublicationRecord,
+} from '../core/publications';
 
 const ENS_SUFFIX = '.soul2soul.eth';
 
@@ -56,13 +60,27 @@ export const newPublication: CommandSpec = {
       type: 'string',
       value: '<addr>',
       repeatable: true,
-      summary: 'publication Safe owner address (repeatable, or comma-separated)',
+      summary: 'publication Safe owner (repeatable; defaults to the author Safe)',
     },
+  },
+  validate(args) {
+    validateRepoFlag(flagString(args.flags, 'repo'));
   },
   async run(ctx, args) {
     const name = requireName(args);
-    const repo = requireRepo(args);
-    const branch = flagString(args.flags, 'branch');
+    const answers = {
+      ask: (question: string) => prompt(question),
+      interactive: isInteractive(),
+    };
+    const resolvedRepo = await resolveRepoAnswer({
+      flag: flagString(args.flags, 'repo'),
+      ...answers,
+    });
+    const branch = await resolveBranchAnswer(resolvedRepo, {
+      flag: flagString(args.flags, 'branch'),
+      ...answers,
+    });
+    const repo = resolvedRepo.repo;
     const authors = flagList(args.flags, 'author');
     const owners = flagList(args.flags, 'owner');
     // The EntryPoint version picks the Safe4337Module inside each Safe's
@@ -114,45 +132,67 @@ export const newPublication: CommandSpec = {
       safeVersion,
     });
 
-    const publication: S2SPublication = {
-      name,
-      owners,
-      authors: authors.length > 0 ? authors : [author.address],
-      devRepository: repo,
-      branch: branch ?? '',
+    // No --owner means the author Safe owns the publication Safe: the default
+    // shape is EOA -> author Safe -> publication Safe.
+    const extraOwners = owners.length > 0 ? owners : [author.address];
+
+    const created = await createPublication(
+      {
+        runners: { l1: l1Runner, l2: l2Runner },
+        privateKey: requirePrivateKey(ctx),
+        factory: ctx.protocolInfo.publicationFactory as `0x${string}`,
+        ensRegistry: ctx.protocolInfo.ensRegistry as `0x${string}`,
+        ipfs: ctx.ipfs,
+        githubToken: ctx.config.github.token ?? '',
+        createFeed: createFeedStub,
+      },
+      {
+        name,
+        authors: authors.length > 0 ? authors : [author.address],
+        repo,
+        branch,
+        owners: extraOwners,
+      },
+    );
+
+    const existing = findPublication(readPublications(), name);
+    if (existing) {
+      ctx.out.warn(`publications store already has a row for ${existing.name} — replacing it`);
+    }
+
+    const record: PublicationRecord = {
+      name: created.name,
+      safe: created.safe,
+      recordsModule: created.recordsModule,
+      publicationModule: created.publicationModule,
+      authors: created.authors,
+      owners: created.owners,
+      repo: created.repo,
+      branch: created.branch,
+      configCid: created.configCid,
+      feed: created.feed,
+      createdAt: new Date().toISOString(),
     };
-
-    const deps = buildNewPublicationDeps({
-      runners: { l1: l1Runner, l2: l2Runner },
-      privateKey: requirePrivateKey(ctx),
-      protocolInfo: ctx.protocolInfo,
-      recordsModuleFactoryAbi: S2SRecordsModuleFactory,
-      publicationModuleFactoryAbi: S2SPublicationModulesFactoryV0_1,
-      recordsModuleAbi: S2SRecordsModuleV0_1,
-      ipfs: ctx.ipfs,
-      githubToken: ctx.config.github.token ?? '',
-      createFeed: createFeedStub,
-    });
-
-    await newPublicationSafe(deps, publication);
+    const storePath = upsertPublication(record);
 
     ctx.out.result(
       {
         action: 'new',
         name,
-        safeAddress: publication.contract,
-        configCid: publication.configCid,
-        owners: publication.owners,
-        authors: publication.authors,
-        devRepository: publication.devRepository,
-        branch: publication.branch,
-        feed: publication.feed,
+        safeAddress: created.safe,
+        configCid: created.configCid,
+        owners: created.owners.l2,
+        authors: created.authors,
+        devRepository: created.repo,
+        branch: created.branch,
+        feed: created.feed,
       },
       [
         `Created publication ${name}`,
-        `  safe (L1=L2) : ${publication.contract ?? '(unset)'}`,
-        `  config       : ${publication.configCid ?? '(built by render pipeline)'}`,
-        `  feed         : ${publication.feed ?? '(Lens feed not wired — zero-address stub)'}`,
+        `  safe (L1=L2) : ${created.safe}`,
+        `  config       : ${created.configCid}`,
+        `  feed         : ${created.feed}`,
+        `  store        : ${storePath}`,
       ].join('\n'),
     );
   },
@@ -170,14 +210,6 @@ function requireName(args: ParsedArgs): string {
     throw new UsageError(`publication name must be under ${ENS_SUFFIX}`);
   }
   return name;
-}
-
-function requireRepo(args: ParsedArgs): string {
-  const repo = flagString(args.flags, 'repo');
-  if (!repo) {
-    throw new UsageError('missing required flag: --repo <owner/repo> (dev repository)');
-  }
-  return repo;
 }
 
 function requirePrivateKey(ctx: CliContext): Hex {

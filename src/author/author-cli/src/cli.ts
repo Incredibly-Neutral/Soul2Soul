@@ -13,7 +13,14 @@
 // a strict pass that rejects unknown flags. `--help` renders from that same spec.
 // ============================================================================
 
-import { commandHelp, flagBool, flagString, parseArgs, parseCommandArgs } from './lib/args';
+import {
+  commandHelp,
+  flagBool,
+  flagString,
+  parseArgs,
+  parseCommandArgs,
+  type ParsedArgs,
+} from './lib/args';
 import { CliError, UsageError, ActionError, describeError } from './lib/errors';
 import { loadEnvFiles } from './lib/env';
 import { nodeVersionError } from './lib/node-version';
@@ -30,9 +37,10 @@ import {
   findAuthorStoreCommand,
   findDraftsCommand,
   findPublicationCommand,
+  findPublicationStoreCommand,
   findSignerCommand,
   draftsHelpEntries,
-  publicationCommands,
+  publicationHelpEntries,
   resolveWorksAction,
   signerHelpEntries,
   worksHelpEntries,
@@ -109,7 +117,7 @@ const authorHelp = (): string =>
 const signerHelp = (): string =>
   groupHelp(signerHelpEntries, 'signer', 'a key as one owner of a Safe that already exists');
 const publicationHelp = (): string =>
-  groupHelp(publicationCommands, 'publication', 'publication lifecycle');
+  groupHelp(publicationHelpEntries, 'publication', 'publication lifecycle');
 const draftsHelp = (): string =>
   groupHelp(draftsHelpEntries, 'drafts', 'the drafts log on the author Safe');
 const worksHelp = (): string =>
@@ -142,16 +150,18 @@ async function runContextCommand(
   }
 
   const parsed = parseCommandArgs(argv, command.flags);
+  const args: ParsedArgs = {
+    flags: parsed.flags,
+    positionals: parsed.positionals.slice(options.offset),
+  };
+  command.validate?.(args);
   await prepareGateway(out);
   const context = await buildContext(
     out,
     loadConfig(),
     flagString(parsed.flags, 'manifest-version'),
   );
-  const code = await command.run(context, {
-    flags: parsed.flags,
-    positionals: parsed.positionals.slice(options.offset),
-  });
+  const code = await command.run(context, args);
   // A command that can finish with a partial result says so in its return: a
   // `drafts pull` that failed some rows still prints the rows, and the exit code
   // is how a script sees the difference.
@@ -357,6 +367,34 @@ async function main(argv: string[]): Promise<number> {
     if (storeCommand) {
       const text = commandHelp(
         'author',
+        storeCommand.name,
+        storeCommand.summary,
+        storeCommand.flags,
+        storeCommand.params,
+        storeCommand.detail,
+      );
+      if (wantHelp) {
+        out.result({ help: text }, text);
+        return 0;
+      }
+      const parsed = parseCommandArgs(argv, storeCommand.flags);
+      if (storeCommand.needsGateway) await prepareGateway(out);
+      await storeCommand.run(out, {
+        flags: parsed.flags,
+        positionals: parsed.positionals.slice(2),
+      });
+      return 0;
+    }
+  }
+
+  // The publication-store actions (list) are dispatched before buildContext,
+  // like the author store: reading what was recorded needs no key, RPC or
+  // bundler. `new` stays a content command and builds a context below.
+  if (group === 'publication') {
+    const storeCommand = findPublicationStoreCommand(action);
+    if (storeCommand) {
+      const text = commandHelp(
+        'publication',
         storeCommand.name,
         storeCommand.summary,
         storeCommand.flags,

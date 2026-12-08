@@ -44,25 +44,40 @@ also the ENS label (`<name>.eth`, or a subname of the protocol's parent) and the
 
 ## Two creation routes
 
-Both end in the same shape. They differ in who owns the Safe while it is being built.
+Both end in the same Safe at the same address, the same ENS name, and the same two modules enabled. They
+differ in who owns the Safe while it is being built, and in the end state: the CLI leaves the signing
+EOA an owner at threshold 1, while the admin app initialises an existing Safe without touching its
+owner set.
 
 ### Route A — CLI
 
-1. `connectToFreshSafe('publication_safe_' + name)` on L1 and L2 → same address, both returned.
+`s2s publication new` (`author-cli/src/core/publication-create.ts`) runs the sequence on one machine,
+sequentially:
+
+1. `connectToFreshSafe('publication_safe_' + name)` on L1 and L2 → same address, both returned and
+   checked equal.
 2. `registerSubdomain` on **L1**, as its own step. It cannot be batched with anything: the registry has
    no code on Base, so there is nothing to batch it with.
-3. Create both modules on L2 through the two factories.
-4. `verifyModulesEnabled` — poll ≤ 20 times at 5 s.
-5. `setRecordsWithRetry` — one `setRecords` call writing all five keys (`name`, `config`, `repo`,
+3. Create both modules on L2 through the **one kind factory**: `createModule(safe, RECORDS_KIND,
+   '0x')`, then `createModule(safe, PUBLICATION_KIND, abi.encode(authors, devs))`.
+4. Poll `moduleOf(safe, kind)` for both kinds (≤ 5 attempts at 1 s). `moduleAddress` is only a
+   prediction to check the recorded address against; a contradiction is an error before anything is
+   enabled.
+5. Enable both modules on the Safe in one L2 batch, then poll `isModuleEnabled` (≤ 10 attempts at 1 s).
+6. `setRecordsWithRetry` — one `setRecords` call writing all five keys (`name`, `config`, `repo`,
    `branch`, `feed`), retried 3× at 3 s. `config` may legitimately be empty at this stage.
-6. Per remaining owner: `addOwnerWithThreshold(owner, 1)`, batched on both chains, then
-   `verifyOwnersAdded`.
-7. `removeInitialSigner` — 3 retries, with the linked-list `prevOwner` computed.
+7. Per extra owner: `addOwnerWithThreshold(owner, 1)`, then poll `isOwner`. The signing EOA stays an
+   owner and is dropped from the add list; with no `--owner` the author Safe is the default extra
+   owner, so the default shape is EOA → author Safe → publication Safe.
 
-**Step 7 is where N-of-N comes from.** Lowering the threshold to 1 for each added owner and then
-removing the deployer leaves `threshold == owners.length`. There is no owner-management UI in the app,
-so a publication that wants 2-of-3 has to finish in Safe{Wallet} afterwards. This is a deliberate
-safety default (no single signer can act) and a UX cliff, in that order.
+**The runner stays on the fresh account until both creates are sent.** The first L2 userOp carries
+the initCode that deploys the salted Safe; reconnecting to the Safe before that would target an
+undeployed account with no saltNonce and never deploy it. `connectToExistingSafe` therefore comes
+after both `createModule` calls, not before them.
+
+Unlike the old two-factory route there is no initial-signer removal: the EOA remains an owner, and
+owners are added at threshold 1. The CLI route therefore does not produce N-of-N; a publication that
+wants 2-of-3 finishes in Safe{Wallet} afterwards.
 
 ### Route B — admin app
 
@@ -419,7 +434,9 @@ module is the only fresh one, because the records factory is still non-idempoten
 
 ## Test seams
 
-- Route A: assert `publicationAddress1 === publicationAddress2`; assert final `threshold == owners.length`.
+- Route A: assert `publicationAddress1 === publicationAddress2`; assert the signing EOA is still an
+  owner after the run, the extra owners were added at threshold 1, and the author Safe is the default
+  extra owner when none was named.
 - Route B: a mocked receipt with two `ModuleCreated` logs → assert the app picks the last per factory and
   the right topic indexes; assert batch 2 is one MultiSend and includes the name record.
 - Discovery: a Safe with a V1-named module → `shared` resolves it, the app does not (this asymmetry is
