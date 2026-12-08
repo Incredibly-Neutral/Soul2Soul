@@ -653,6 +653,23 @@ describe('s2s works remove', () => {
     expect(sink.results[0]).toMatchObject({ genesis: GENESIS, removed: 2 });
   });
 
+  it('refuses a directory with no collection manifest before any chain read or write', async () => {
+    const { deps, sent, state } = fakeDeps({ records: { [WORKS_KEY]: serialiseWorks(record) } });
+    const sink = capture();
+    const book = join(dir, 'book');
+    mkdirSync(book);
+
+    const error = await runWorksRemove(sink.out, parseArgs([book]), deps).then(
+      () => undefined,
+      (err: unknown) => err as Error,
+    );
+
+    expect(error).toBeInstanceOf(UsageError);
+    expect(error?.message).toBe(`no ${COLLECTION_MANIFEST_FILENAME} in ${book}`);
+    expect(state.reads).toBe(0);
+    expect(sent).toHaveLength(0);
+  });
+
   it('refuses a note with no genesis before any chain read or write', async () => {
     const { deps, sent, state } = fakeDeps({ records: { [WORKS_KEY]: serialiseWorks(record) } });
     const sink = capture();

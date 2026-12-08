@@ -346,7 +346,10 @@ function noteFileFor(arg: string): string | undefined {
   if (!existsSync(arg)) return undefined;
   if (!statSync(arg).isDirectory()) return arg;
   const manifest = join(arg, COLLECTION_MANIFEST_FILENAME);
-  return existsSync(manifest) ? manifest : undefined;
+  if (!existsSync(manifest)) {
+    throw new UsageError(`no ${COLLECTION_MANIFEST_FILENAME} in ${arg}`);
+  }
+  return manifest;
 }
 
 /** The genesis a remove argument names: a note path, or the `0x` id itself. */

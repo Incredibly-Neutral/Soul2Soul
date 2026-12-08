@@ -30,7 +30,7 @@ export const WORKS_PATH_MAX_BYTES = 256;
 export const WORKS_TITLE_MAX_BYTES = 256;
 
 export interface WorkEntry {
-  /** `0x` + 64 hex, the shared `toBytes32Id` form of the content id. */
+  /** `0x` + 64 hex, the content id exactly as the chain reports it. */
   genesis: string;
   /** The publication module that carries the work, not the publication Safe. */
   publication: Address;
