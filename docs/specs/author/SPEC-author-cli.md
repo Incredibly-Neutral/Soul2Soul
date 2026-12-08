@@ -118,7 +118,7 @@ s2s signer rotate    [--name <pet-name>] [--key <0x…> | --mnemonic <words>] [-
 s2s signer queue     [--json]                                                                    # unexecuted proposals, oldest nonce first, and what this key owes
 s2s signer confirm   <safeTxHash> [--no-execute] [--self-paid] [--json]                          # sign a queued proposal, then execute it at the threshold
 s2s publication list [--name <ens>] [--json]                                                     # recorded publications and where they live
-s2s publication new  <name> [--repo <owner/repo>] [--branch <b>] [--author <addr>...] [--owner <addr>...] [--json]
+s2s publication new  <name> [--repo <owner/repo>] [--branch <b>] [--author <addr>...] [--owner <addr>...] [--supported] [--json]
 s2s setup            [--accept-defaults] [--json]                                               # guided first-run config: keep the defaults or paste your own
 s2s config set       <key> <value> [--local] [--json]                                             # write a config value
 s2s config get       <key> [--json]                                                               # effective value for a key
@@ -193,6 +193,7 @@ silent no-op:
 | `--branch <b>` | Default render branch. Absent on a TTY it is asked for (`render branch [<default>]:`), with the branch the repo URL names (else `main`, or `demo` for the starter) as the shown default; enter keeps it. Without a TTY the same default is used, not an empty string. | publication new |
 | `--author <addr>,...` | Initial author whitelist; defaults to the **author Safe** (`s2s author info`) — never the EOA. Repeatable (or comma-separated). | publication new |
 | `--owner <addr>,...` | Publication Safe owner; repeatable (or comma-separated). Defaults to the author Safe, so the default shape is EOA → author Safe → publication Safe. | publication new |
+| `--supported` | Ask the gateway for a paymaster session for the **new publication Safe**, one per chain, and create through it. `gateway.url` is required; the routed endpoints win over explicit `bundler.url` / `paymaster.url`; a refused signup is fatal before the first userOp. The session is transient: minted, used through the runners, discarded — the **publication** session is never stored (never written to `gateway.*`); the only gateway write a run can still make is the pre-existing background refresh of a supported stored author, which stores an author session. | publication new |
 | `--local` | Target the project config file (`.s2sconfig.json`) instead of the custom one (`~/.config/s2s/custom.json`). | config set, unset, path |
 | `--url <origin>` | Gateway origin to use for this signup instead of `gateway.url`. An http(s) origin; any path is dropped. | support request |
 | `--accept-defaults` | `setup`: ask nothing, write nothing, keep every provided default (the no-TTY path). | setup |
@@ -435,11 +436,20 @@ state, not a preference; `support status` is the command that reports it.
 
 **Routing.** When `gateway.url` and a non-expired `gateway.token` are both present, the calls the
 CLI builds for Pinata, Kubo and Glif Filecoin move under that origin, and every routed request
-carries `Authorization: Bearer <gateway.token>`. There is no provider credential to carry:
+carries `Authorization: Bearer <gateway.token>` — except a gateway `/auth/signup` POST, whose
+authentication is the signed body alone (stamping a stored session there could mint the new
+session for the wrong Safe), and except an explicit `Authorization` on a
+`<gateway>/pimlico/rpc/<chainId>` request, which is a per-run session for another Safe (or another
+chain) and is kept as sent. On every other gateway-origin route an explicit header is replaced by
+the session bearer. There is no provider credential to carry:
 `rpc.drpc.key`, `paymaster.key`, `pinning.pinata.key` and `ipfs.kubo.key` are not settings of this
 CLI, because the gateway injects the upstream secret. An explicit URL always stays direct, Pimlico
 or not, and wins over the session; the session supplies the Pimlico endpoint only for an
-ERC-4337 role with no explicit URL. Without a live session a Pinata or Kubo write has no
+ERC-4337 role with no explicit URL. The one exception is `publication new --supported`, which
+routes **both** ERC-4337 roles for the publication Safe to `<gateway>/pimlico/rpc/<chainId>` and
+wins over explicit `bundler.url` / `paymaster.url`, because the create's userOps come from that
+Safe and must carry its session — the flag's own paragraph says why. Without a live session a
+Pinata or Kubo write has no
 credential and fails, and the error names `s2s support request`. A session whose `gateway.safe`
 names a different Safe than the active stored author is not used, even when the refresh could not
 run — a token minted for one identity must not sign another's traffic. When either Safe is unknown
@@ -450,11 +460,11 @@ the session is used, which is what every pre-marker install did.
 | `pinning.pinata` (upload and pin-by-hash) | `<gateway>/pinata/pinning/…` |
 | `ipfs.kubo` writes | `<gateway>/kubo/api/v0/…` |
 | `filecoin.rpcUrl`, when it is a Glif endpoint | `<gateway>/filecoin/rpc/<chainId>` |
-| an explicit `bundler.url` / `paymaster.url`, Pimlico or not | stays direct; wins over the session |
+| an explicit `bundler.url` / `paymaster.url`, Pimlico or not | stays direct; wins over the session, except under `publication new --supported` |
 
-Only those endpoints move. Every explicit URL stays direct, Pimlico or not: an RPC URL from
-`rpc.custom.*`, `bundler.url`, `paymaster.url`, a non-Glif Filecoin RPC, Filebase and `safeTx.url`
-are used as given, and the session does not override them. The Safe Transaction Service is read
+Only those endpoints move. Apart from `publication new --supported`, every explicit URL stays
+direct, Pimlico or not: an RPC URL from `rpc.custom.*`, `bundler.url`, `paymaster.url`, a non-Glif
+Filecoin RPC, Filebase and `safeTx.url` are used as given, and the session does not override them. The Safe Transaction Service is read
 with GETs, and the gateway accepts POST only, so reads cannot go through it. The Filecoin chain id
 is 314 for mainnet and 314159 for calibration, taken from the Glif URL when it names one and from
 `filecoin.chain` otherwise. The Filecoin direct-signer path (`init(chain)`) takes no RPC URL and
@@ -466,7 +476,10 @@ that URL server-side without the session bearer. When no Kubo URL is configured,
 omitted.
 
 A 401 from the gateway is `gateway_unauthorized`, naming `s2s support request`: the session expired
-or was revoked, and retrying cannot fix it. No error or log line prints the token.
+or was revoked, and retrying cannot fix it. The exception is a Pimlico route request that carried
+its own explicit authorization: that 401 is the gateway's answer about that session, so its words
+are surfaced instead of advice that renews the stored author session. No error or log line prints
+the token.
 
 ### The author store (several identities)
 
@@ -593,6 +606,21 @@ branch and feed. Extra owners are added on L2 with threshold 1; the signing EOA 
 No `--owner` means the author Safe is the default extra owner, so the default shape is EOA → author
 Safe → publication Safe. The created row is written to the publications store; a row already filed
 under that name in any case is replaced, with a warning on stderr.
+
+`--supported` changes where the userOps are paid for, not what the flow writes. The session a
+machine holds belongs to its **author** Safe; the create sends from the **publication** Safe, so
+reusing it is refused as `sender mismatch` at the first L1 userOp. The flag therefore mints one
+session for the predicted publication Safe per chain: a resolved `gateway.url` must exist — the
+builtin default counts, and only an explicitly empty one is a usage error naming `gateway.url` —
+both chains route their bundler and paymaster to `<origin>/pimlico/rpc/<chainId>`, and explicit
+`bundler.url` / `paymaster.url` are overridden. Both twins are predicted first and must be equal
+before any signup. The signups run for chain 1, then 8453, and each token is attached to that
+chain's runner; a refused signup is fatal before the first userOp, naming the chain and the
+gateway's words. The **publication** session is transient: minted, used through the runners,
+discarded — it is never written to `gateway.*` and never replaces the stored author session. The
+one gateway write a `new` run can still make is the pre-existing background refresh of a supported
+stored author, which mints and stores an author session for the author Safe and leaves the
+publication session alone.
 
 `--repo` is required off a terminal: absent there, the command is a usage error before anything is
 built. A `--repo` flag is parsed before the context is built and normalized to
@@ -1637,14 +1665,16 @@ envelope carries the status and not the action's words.
 // s2s publication list [--name <ens>] [--json]   — store command, no context
 { action: 'publication.list'; publications: PublicationRecord[] }
 
-// s2s publication new <name> [--repo <owner/repo>] [--branch <b>] [--author <a>,…] [--owner <o>,…] [--json]
+// s2s publication new <name> [--repo <owner/repo>] [--branch <b>] [--author <a>,…] [--owner <o>,…] [--supported] [--json]
 { action: 'new'; name: string; safeAddress: string;
   configCid: string | null; owners: string[]; authors: string[];
-  devRepository: string; branch: string; feed: string }
+  devRepository: string; branch: string; feed: string; supported: boolean }
 ```
 
 `feed` is the zero address when Lens feed wiring is not present (current stub). `new` writes the row
-to the publications store and prints its path as `store        : <path>`.
+to the publications store and prints its path as `store        : <path>`. `supported` is true only
+when `--supported` minted the per-chain sessions; the human block then carries one
+`  support      : session for <safe> on chains 1, 8453` line.
 
 ### `config` group — result types (no private key / RPC required)
 
