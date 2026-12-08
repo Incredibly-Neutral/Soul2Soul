@@ -82,7 +82,7 @@ Safe's draft log — `s2s drafts list` reads it, `s2s drafts append` records a v
 `s2s drafts fetch` / `s2s drafts pull` turn a row back into a note —
 [SPEC-author-drafts](SPEC-author-drafts.md). The `works` group is the seventh: the curated list of
 published works on that same Safe — `s2s works list` reads it (bare `s2s works` is the same read),
-`works append` records a rendered note, and `works remove` drops a work
+`works append` records a rendered note, and `works remove` drops a work by genesis or by note
 ([below](#the-authored-works-list-s2s-works)). The `support` group is the eighth: the
 assisted-access session — `request` signs up with the gateway, `status` reports it, and `logout`
 forgets it ([below](#s2s-support-the-assisted-access-session)).
@@ -100,7 +100,7 @@ s2s author upgrade   [--dry-run] [--module <drafts|owner-history|records>] [--js
 s2s author bio       [<text>] [--clear] [--json]                                                  # read the bio; write it, or clear it with --clear
 s2s works list       [--json]                                                                     # the active author Safe's curated list of published works
 s2s works append     <note> [--publication <ens>] [--allow-plaintext] [--json]                  # render a note and record it (no offer, no draft)
-s2s works remove     <genesis> [--publication <address>] [--json]                                 # drop a work, or one publication pair, from the list
+s2s works remove     <genesis|note> [--publication <address>] [--json]                            # drop a work (by genesis or note), or one publication pair, from the list
 s2s author rename    <new> [--check] [--registry <addr>] [--records <addr>] [--json]            # rename the author and its .s2s handle; the store entry moves
 s2s author upload    <note> [--publication <ens>] [--allow-plaintext] [--json]                    # ipfs + pins + drafts append (no offer)
 s2s author offer     <note> [--cid <cid>] [--publication <ens>] [--allow-plaintext] [--json]      # drafts append + on-chain offer only
@@ -1013,10 +1013,10 @@ one `getRecord('works')` call, reports
 `works: []` and "no works yet" for an absent record, and exits `0` in both cases. The human row is
 `title  publication  path`, two spaces between fields; an entry without a title prints its genesis
 in the title's place. The JSON keeps every field, genesis included, because `works remove` takes a
-genesis. Like `author bio` it resolves the records module on every run, and a module the Safe does
-not carry fails with the same `s2s author init` guidance. A factory whose `recordsImplementation()`
-reverts or answers nothing is reported as having no records implementation, naming the factory
-address.
+genesis or resolves one from a note. Like `author bio` it resolves the records module on every run,
+and a module the Safe does not carry fails with the same `s2s author init` guidance. A factory whose
+`recordsImplementation()` reverts or answers nothing is reported as having no records
+implementation, naming the factory address.
 
 **`s2s works append <note>`** always runs the same render as `s2s author preview` — `authorWrite`
 with `render: true`, `publish: false`, `offer: false`, plus `--allow-plaintext` when given — and
@@ -1032,8 +1032,17 @@ because the path only exists then. The write is `setRecord('works', <whole value
 devices appending at once do not merge: the last write wins and the read-back is what the command reports. The result
 names the entry that was read back, and the count is the read-back list's length.
 
-**`s2s works remove <genesis>`** drops every entry for that genesis. `--publication <address>`
+**`s2s works remove <genesis|note>`** drops every entry for that genesis. `--publication <address>`
 narrows it to one pair. Removing a pair that is not listed reports `removed: 0` and writes nothing.
+
+A note is a path to a markdown file, or a directory holding the collection manifest, resolved the
+way `works append` resolves it. The command reads that file's frontmatter `genesis` and removes the
+entry for it; it does not render or re-hash the note. A note with no frontmatter `genesis` is a
+usage error, and nothing is read from chain or written.
+
+An argument that is neither a genesis (`0x` and 64 hex digits) nor an existing note path is a usage
+error naming both forms and pointing at `s2s works list --json`. A non-hex string is never keccaked
+into an id.
 
 **The write is a Safe self-call, and a multisig gets a proposal.** A key that solely owns the Safe
 sends one userOp. On a Safe this key does not solely own, the CLI sends nothing: it returns the
@@ -1404,7 +1413,7 @@ is one constant (`IPFS_GATEWAY_BASE`) — serving them from the configured `ipfs
   state?: 'pending-safe';          // nothing was sent; the owners must propose safeTxs
   safeTxs?: { to: string; data: string }[] }
 
-// s2s works remove <genesis> [--publication <address>] [--json]
+// s2s works remove <genesis|note> [--publication <address>] [--json]
 { action: 'works.remove';
   genesis: string;
   publication?: string;            // present only when --publication narrowed it
