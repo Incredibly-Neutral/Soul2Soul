@@ -89,8 +89,8 @@ never a URL: the host that shows it chooses the origin.
 
 **The row names the work.** A works row shows the title in the genesis's place: the byline is
 what the reader needs, and 64 hex digits name nothing to them. The genesis stays in the record and
-in the JSON because `works remove` takes it; an entry from an older record without a title shows
-its genesis instead.
+in the JSON because `works remove` takes it, or resolves one from a note; an entry from an older
+record without a title shows its genesis instead.
 
 **No agreement list.** AUTHOR-9 also names agreements, and this record does not carry them. They
 are read from the publication's own log (`getDeals` / `getOffers`), which is the ledger that can

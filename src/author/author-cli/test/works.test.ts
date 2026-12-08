@@ -8,7 +8,7 @@
 // multisig path where the call is returned and nothing is sent.
 // ============================================================================
 
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,7 +16,8 @@ import { join } from 'node:path';
 import { decodeFunctionData, getAddress, type Address, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { S2SRecordsModuleV0_1 } from '@s2s/publication-contracts';
-import { describe, expect, it } from 'vitest';
+import { COLLECTION_MANIFEST_FILENAME } from '@s2s/soul2soul-shared';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   runWorksAppend,
@@ -587,6 +588,25 @@ describe('s2s works append', () => {
 });
 
 describe('s2s works remove', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 's2s-works-remove-'));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const writeNote = (name: string, text: string): string => {
+    const path = join(dir, name);
+    writeFileSync(path, text, 'utf8');
+    return path;
+  };
+
+  const NOTE_WITH_GENESIS = `---\ntitle: A note\ngenesis: "${GENESIS}"\n---\n\nbody\n`;
+  const NOTE_WITHOUT_GENESIS = '---\ntitle: A note\n---\n\nbody\n';
+
   const record = {
     v: 1 as const,
     works: [
@@ -605,6 +625,82 @@ describe('s2s works remove', () => {
     expect(sent).toHaveLength(1);
     expect(parseWorks(state.records[WORKS_KEY] ?? null).works).toHaveLength(1);
     expect(sink.results[0]).toMatchObject({ action: 'works.remove', removed: 2, count: 1 });
+  });
+
+  it("removes by the genesis in a note path's frontmatter", async () => {
+    const { deps, sent, state } = fakeDeps({ records: { [WORKS_KEY]: serialiseWorks(record) } });
+    const sink = capture();
+    const path = writeNote('note.md', NOTE_WITH_GENESIS);
+
+    await runWorksRemove(sink.out, parseArgs([path]), deps);
+
+    expect(sent).toHaveLength(1);
+    expect(parseWorks(state.records[WORKS_KEY] ?? null).works).toHaveLength(1);
+    expect(sink.results[0]).toMatchObject({ genesis: GENESIS, removed: 2, count: 1 });
+  });
+
+  it('resolves a directory to its collection manifest', async () => {
+    const { deps, sent, state } = fakeDeps({ records: { [WORKS_KEY]: serialiseWorks(record) } });
+    const sink = capture();
+    const book = join(dir, 'book');
+    mkdirSync(book);
+    writeFileSync(join(book, COLLECTION_MANIFEST_FILENAME), NOTE_WITH_GENESIS, 'utf8');
+
+    await runWorksRemove(sink.out, parseArgs([book]), deps);
+
+    expect(sent).toHaveLength(1);
+    expect(parseWorks(state.records[WORKS_KEY] ?? null).works).toHaveLength(1);
+    expect(sink.results[0]).toMatchObject({ genesis: GENESIS, removed: 2 });
+  });
+
+  it('refuses a directory with no collection manifest before any chain read or write', async () => {
+    const { deps, sent, state } = fakeDeps({ records: { [WORKS_KEY]: serialiseWorks(record) } });
+    const sink = capture();
+    const book = join(dir, 'book');
+    mkdirSync(book);
+
+    const error = await runWorksRemove(sink.out, parseArgs([book]), deps).then(
+      () => undefined,
+      (err: unknown) => err as Error,
+    );
+
+    expect(error).toBeInstanceOf(UsageError);
+    expect(error?.message).toBe(`no ${COLLECTION_MANIFEST_FILENAME} in ${book}`);
+    expect(state.reads).toBe(0);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('refuses a note with no genesis before any chain read or write', async () => {
+    const { deps, sent, state } = fakeDeps({ records: { [WORKS_KEY]: serialiseWorks(record) } });
+    const sink = capture();
+    const path = writeNote('plain.md', NOTE_WITHOUT_GENESIS);
+
+    const error = await runWorksRemove(sink.out, parseArgs([path]), deps).then(
+      () => undefined,
+      (err: unknown) => err as Error,
+    );
+
+    expect(error).toBeInstanceOf(UsageError);
+    expect(error?.message).toContain(path);
+    expect(error?.message).toContain('no genesis');
+    expect(state.reads).toBe(0);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('refuses a non-hex argument that is not an existing path, naming both forms', async () => {
+    const { deps, sent, state } = fakeDeps({ records: { [WORKS_KEY]: serialiseWorks(record) } });
+    const sink = capture();
+
+    const error = await runWorksRemove(sink.out, parseArgs(['not-a-file.md']), deps).then(
+      () => undefined,
+      (err: unknown) => err as Error,
+    );
+
+    expect(error).toBeInstanceOf(UsageError);
+    expect(error?.message).toContain('note path whose frontmatter carries genesis');
+    expect(error?.message).toContain('s2s works list --json');
+    expect(state.reads).toBe(0);
+    expect(sent).toHaveLength(0);
   });
 
   it('drops one publication pair when --publication is given', async () => {
@@ -676,6 +772,11 @@ describe('the works record', () => {
     expect(normaliseGenesis(`0x${'AB'.repeat(32)}`)).toBe(GENESIS);
   });
 
+  it('no longer keccaks a filename into a genesis', () => {
+    expect(() => normaliseGenesis('note.md')).toThrow(UsageError);
+    expect(() => normaliseGenesis('note.md')).toThrow(/s2s works list --json/);
+  });
+
   it('refuses a path that does not start with /', () => {
     expect(() => normalisePath('a-note/')).toThrow(UsageError);
   });
@@ -721,7 +822,7 @@ describe('registration', () => {
     expect(worksAppend.params).toBe('<note>');
     expect(worksAppend.flags).not.toHaveProperty('path');
     expect(worksRemove.name).toBe('remove');
-    expect(worksRemove.params).toBe('<genesis>');
+    expect(worksRemove.params).toBe('<genesis|note>');
   });
 
   it('resolves both spellings of the read to the same command', () => {
@@ -742,7 +843,7 @@ describe('registration', () => {
     const labels = worksHelpEntries.map((entry) =>
       [entry.name, entry.params].filter(Boolean).join(' '),
     );
-    expect(labels).toEqual(['list', 'append <note>', 'remove <genesis>']);
+    expect(labels).toEqual(['list', 'append <note>', 'remove <genesis|note>']);
 
     const help = commandHelp(
       'works',

@@ -4,8 +4,8 @@
 //   key   `works`
 //   value {"v":1,"works":[{"genesis":"0x<64 hex>","publication":"0x<module>","path":"/slug/","title":"The Book"}]}
 //
-// `genesis` is the content identity normalised by shared `toBytes32Id`; the
-// publication is the publication module's address, never the publication Safe.
+// `genesis` is the content identity the chain reports, `0x` + 64 lowercase hex;
+// the publication is the publication module's address, never the publication Safe.
 // `path` is the page path the preview returned and `title` the note's own title,
 // so every entry this build writes carries both. An entry read from an older
 // record without a path keeps the empty string and is serialised back without a
@@ -18,7 +18,6 @@
 // this module decides what the bytes are allowed to be.
 // ============================================================================
 
-import { toBytes32Id } from '@s2s/soul2soul-shared';
 import { getAddress, isAddress, type Address } from 'viem';
 
 import { CliError, UsageError } from '../lib/errors';
@@ -31,7 +30,7 @@ export const WORKS_PATH_MAX_BYTES = 256;
 export const WORKS_TITLE_MAX_BYTES = 256;
 
 export interface WorkEntry {
-  /** `0x` + 64 hex, the shared `toBytes32Id` form of the content id. */
+  /** `0x` + 64 hex, the content id exactly as the chain reports it. */
   genesis: string;
   /** The publication module that carries the work, not the publication Safe. */
   publication: Address;
@@ -59,18 +58,19 @@ export function emptyWorks(): WorksRecord {
   return { v: 1, works: [] };
 }
 
-/** Normalise a genesis from the note, a frontmatter field or a flag. */
+/**
+ * Validate a genesis and return it lowercase: exactly `0x` + 64 hex digits.
+ * A filename or any other string is refused, never keccaked into an id; the
+ * command resolves a note path to its frontmatter genesis before calling this.
+ */
 export function normaliseGenesis(genesis: string): string {
-  let bytes: string;
-  try {
-    bytes = toBytes32Id(genesis);
-  } catch (err) {
-    throw new UsageError(`not a content id: ${genesis} (${(err as Error).message})`);
+  const trimmed = genesis.trim();
+  if (!/^0x[0-9a-fA-F]{64}$/.test(trimmed)) {
+    throw new UsageError(
+      `not a genesis: ${genesis} — pass a note path whose frontmatter carries genesis, or the 0x id from \`s2s works list --json\``,
+    );
   }
-  if (!/^0x[0-9a-f]{64}$/.test(bytes)) {
-    throw new UsageError(`not a content id: ${genesis} (expected 0x and 64 hex digits)`);
-  }
-  return bytes;
+  return trimmed.toLowerCase();
 }
 
 /** Validate a page path and return it unchanged: a path, not a URL. */
