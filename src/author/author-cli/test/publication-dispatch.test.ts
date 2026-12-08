@@ -8,7 +8,11 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ events: [] as string[] }));
+const state = vi.hoisted(() => ({
+  events: [] as string[],
+  exitCode: undefined as number | undefined,
+  usageError: undefined as (new (message: string) => Error) | undefined,
+}));
 
 vi.mock('../src/core/support', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/core/support')>();
@@ -18,6 +22,24 @@ vi.mock('../src/core/support', async (importOriginal) => {
       state.events.push('prepare');
     },
   };
+});
+
+vi.mock('../src/commands/new', () => {
+  const fake = {
+    name: 'new',
+    summary: 'fake new',
+    params: '<name>',
+    flags: {},
+    validate: () => {
+      state.events.push('validate');
+      if (!state.usageError) throw new Error('test did not load UsageError');
+      throw new state.usageError('fake new rejected');
+    },
+    run: () => {
+      state.events.push('run');
+    },
+  };
+  return { newPublication: fake };
 });
 
 vi.mock('../src/commands/publication-store', () => {
@@ -36,7 +58,7 @@ vi.mock('../src/commands/publication-store', () => {
   };
 });
 
-async function runCli(argv: string[], waitFor: 'run' | 'help' = 'run'): Promise<string> {
+async function runCli(argv: string[], waitFor: 'run' | 'help' | 'exit' = 'run'): Promise<string> {
   const oldArgv = process.argv;
   const oldExitCode = process.exitCode;
   const written: string[] = [];
@@ -49,12 +71,22 @@ async function runCli(argv: string[], waitFor: 'run' | 'help' = 'run'): Promise<
   vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   process.argv = ['node', 's2s', ...argv];
   vi.resetModules();
+  // Load the error class from the same module registry `cli.ts` will use, so
+  // its `instanceof CliError` sees the fake command's UsageError.
+  state.usageError = (await import('../src/lib/errors')).UsageError;
   try {
     await import('../src/cli');
     if (waitFor === 'help') {
       await vi.waitFor(
         () => {
           expect(written.join('')).toContain('s2s publication');
+        },
+        { timeout: 5000 },
+      );
+    } else if (waitFor === 'exit') {
+      await vi.waitFor(
+        () => {
+          expect(process.exitCode).toBe(2);
         },
         { timeout: 5000 },
       );
@@ -68,6 +100,8 @@ async function runCli(argv: string[], waitFor: 'run' | 'help' = 'run'): Promise<
     }
     return written.join('');
   } finally {
+    state.exitCode =
+      typeof process.exitCode === 'number' ? process.exitCode : undefined;
     process.argv = oldArgv;
     process.exitCode = oldExitCode;
     vi.restoreAllMocks();
@@ -76,6 +110,8 @@ async function runCli(argv: string[], waitFor: 'run' | 'help' = 'run'): Promise<
 
 beforeEach(() => {
   state.events.length = 0;
+  state.exitCode = undefined;
+  state.usageError = undefined;
 });
 
 afterEach(() => {
@@ -86,6 +122,12 @@ describe('publication store dispatch', () => {
   it('runs `publication list` as a store command, with no gateway', async () => {
     await runCli(['publication', 'list']);
     expect(state.events).toEqual(['list']);
+  });
+
+  it('runs validate before prepareGateway and never runs the command', async () => {
+    await runCli(['publication', 'new', 'name'], 'exit');
+    expect(state.events).toEqual(['validate']);
+    expect(state.exitCode).toBe(2);
   });
 
   it('lists `list` before `new` in `publication --help`', async () => {

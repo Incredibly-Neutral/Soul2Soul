@@ -11,8 +11,10 @@
 //      bundler/paymaster, all HTTP) — AD-1.
 //   2. createFeed is a stub returning a zero address (Lens is not wired into
 //      the headless CLI; documented follow-up).
-// Requires --repo <owner/repo> (the publication's dev repository) and a
-// bundler URL (S2S_BUNDLER_URL).
+// Requires a dev repository: --repo <owner/repo>, or the answer on a TTY
+// (enter takes the website-starter). The render branch is asked next,
+// defaulting to the repo's own branch (demo for the starter). A bundler URL
+// (S2S_BUNDLER_URL) is required as well.
 // ============================================================================
 
 import { mainnet, base } from 'viem/chains';
@@ -21,6 +23,8 @@ import type { Hex } from 'viem';
 import { createSafeRunner } from '../adapters/tx-runner';
 import { flagList, flagString, type ParsedArgs } from '../lib/args';
 import { UsageError } from '../lib/errors';
+import { isInteractive, prompt } from '../lib/prompt';
+import { resolveBranchAnswer, resolveRepoAnswer, validateRepoFlag } from '../lib/publication-prompt';
 import type { CommandSpec } from '../lib/command';
 import type { CliContext } from '../core/context';
 import { authorSafeState } from '../core/author-safe';
@@ -59,10 +63,24 @@ export const newPublication: CommandSpec = {
       summary: 'publication Safe owner (repeatable; defaults to the author Safe)',
     },
   },
+  validate(args) {
+    validateRepoFlag(flagString(args.flags, 'repo'));
+  },
   async run(ctx, args) {
     const name = requireName(args);
-    const repo = requireRepo(args);
-    const branch = flagString(args.flags, 'branch');
+    const answers = {
+      ask: (question: string) => prompt(question),
+      interactive: isInteractive(),
+    };
+    const resolvedRepo = await resolveRepoAnswer({
+      flag: flagString(args.flags, 'repo'),
+      ...answers,
+    });
+    const branch = await resolveBranchAnswer(resolvedRepo, {
+      flag: flagString(args.flags, 'branch'),
+      ...answers,
+    });
+    const repo = resolvedRepo.repo;
     const authors = flagList(args.flags, 'author');
     const owners = flagList(args.flags, 'owner');
     // The EntryPoint version picks the Safe4337Module inside each Safe's
@@ -132,7 +150,7 @@ export const newPublication: CommandSpec = {
         name,
         authors: authors.length > 0 ? authors : [author.address],
         repo,
-        branch: branch ?? '',
+        branch,
         owners: extraOwners,
       },
     );
@@ -192,14 +210,6 @@ function requireName(args: ParsedArgs): string {
     throw new UsageError(`publication name must be under ${ENS_SUFFIX}`);
   }
   return name;
-}
-
-function requireRepo(args: ParsedArgs): string {
-  const repo = flagString(args.flags, 'repo');
-  if (!repo) {
-    throw new UsageError('missing required flag: --repo <owner/repo> (dev repository)');
-  }
-  return repo;
 }
 
 function requirePrivateKey(ctx: CliContext): Hex {

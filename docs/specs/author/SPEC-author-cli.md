@@ -118,7 +118,7 @@ s2s signer rotate    [--name <pet-name>] [--key <0x…> | --mnemonic <words>] [-
 s2s signer queue     [--json]                                                                    # unexecuted proposals, oldest nonce first, and what this key owes
 s2s signer confirm   <safeTxHash> [--no-execute] [--self-paid] [--json]                          # sign a queued proposal, then execute it at the threshold
 s2s publication list [--name <ens>] [--json]                                                     # recorded publications and where they live
-s2s publication new  <name> --repo <owner/repo> [--branch <b>] [--author <addr>...] [--owner <addr>...] [--json]
+s2s publication new  <name> [--repo <owner/repo>] [--branch <b>] [--author <addr>...] [--owner <addr>...] [--json]
 s2s setup            [--accept-defaults] [--json]                                               # guided first-run config: keep the defaults or paste your own
 s2s config set       <key> <value> [--local] [--json]                                             # write a config value
 s2s config get       <key> [--json]                                                               # effective value for a key
@@ -177,6 +177,10 @@ different version's action CIDs. `--manifest-version` steps outside that: the fo
 what `manifestFor` answers for every command, and the encrypt/decrypt leaves are read from it too
 (the config/env leaves still win over the document).
 
+An action that needs the context may declare `validate(args)`: it runs only on the context
+dispatch path, not for store or signer commands, after strict parsing and before `prepareGateway`
+and `buildContext`. A throw exits 2 before any deployment.
+
 Everything else is per-action, and an undeclared flag is a **usage error (exit 2)**, not a
 silent no-op:
 
@@ -185,8 +189,8 @@ silent no-op:
 | `--publication <ens>` | Target publication ENS (`name.soul2soul.eth`). Defaults to the first `--s2s` publication tag in the note's frontmatter, else the first usable `publications` frontmatter entry. | upload, offer, preview, publish, revoke |
 | `--cid <cid>` | Explicit content CID. Defaults to the `cid` the last `upload` wrote to the note's frontmatter; a usage error if neither is present. | offer |
 | `--allow-plaintext` | Accept a plaintext write the encryption downgrade guard refuses: the note says `encrypted: false` while the previous revision of the same identity (`genesis`, else `content_id`) was encrypted, could not be read to check, or cannot even be located because the frontmatter records no `cid`. It skips only that guard — offer's "note says `encrypted: true`, anchored item is plaintext" refusal and its refusal of a stored body that is not JSON ciphertext still apply. | upload, offer, preview, publish, works append |
-| `--repo <owner/repo>` | Dev repository of the publication — required. | publication new |
-| `--branch <b>` | Default render branch; when omitted, the branch the repo URL names, else `main`. | publication new |
+| `--repo <owner/repo>` | Dev repository of the publication. Given as a flag or as an answer it is validated and normalized to `https://github.com/<owner>/<repo>`; a `/tree/<branch>` in either route only seeds the branch default and is not stored. Absent on a TTY it is asked for (`dev repository [https://github.com/Joera/website-starter]:`), with that starter as the suggested answer and enter taking it. The input accepts a bare `owner/repo`, a `git@github.com:<owner>/<repo>` scp remote, or a `github.com/<owner>/<repo>[/tree/<branch>]` URL in any host case (trailing slash allowed); a trailing `.git` is stripped, and a bare owner containing `@` or `:` is rejected. Without a TTY, absent is a usage error. | publication new |
+| `--branch <b>` | Default render branch. Absent on a TTY it is asked for (`render branch [<default>]:`), with the branch the repo URL names (else `main`, or `demo` for the starter) as the shown default; enter keeps it. Without a TTY the same default is used, not an empty string. | publication new |
 | `--author <addr>,...` | Initial author whitelist; defaults to the **author Safe** (`s2s author info`) — never the EOA. Repeatable (or comma-separated). | publication new |
 | `--owner <addr>,...` | Publication Safe owner; repeatable (or comma-separated). Defaults to the author Safe, so the default shape is EOA → author Safe → publication Safe. | publication new |
 | `--local` | Target the project config file (`.s2sconfig.json`) instead of the custom one (`~/.config/s2s/custom.json`). | config set, unset, path |
@@ -589,6 +593,21 @@ branch and feed. Extra owners are added on L2 with threshold 1; the signing EOA 
 No `--owner` means the author Safe is the default extra owner, so the default shape is EOA → author
 Safe → publication Safe. The created row is written to the publications store; a row already filed
 under that name in any case is replaced, with a warning on stderr.
+
+`--repo` is required off a terminal: absent there, the command is a usage error before anything is
+built. A `--repo` flag is parsed before the context is built and normalized to
+`https://github.com/<owner>/<repo>`; a bad one is its own usage error naming the value and the
+accepted forms. A trailing `.git` is stripped and a `git@github.com:<owner>/<repo>` scp remote is
+accepted; a bare owner containing `@` or `:` is rejected. On a TTY the dev repository is asked
+first (`dev repository [https://github.com/Joera/website-starter]:`); enter takes that starter, a
+bare `owner/repo` is normalized to `https://github.com/<owner>/<repo>`, and an answer that does
+not parse re-asks with `not a GitHub repository` in the question, with three bad answers raising
+its own usage error.
+Ctrl-c or a closed stream aborts: it is not taken as enter. A `/tree/<branch>` in either route only
+seeds the render-branch default; the stored repo never carries the suffix, so the branch is stored
+once. The render branch is asked next (`render branch [<default>]:`), with that seed as the shown
+default, else `main` — the starter shows `demo`; enter keeps it. Off a TTY the same default is used,
+so a script and a human render the same branch. A given `--branch` skips its question.
 
 ### Joining a Safe from a machine with no owner key
 
@@ -1608,7 +1627,7 @@ envelope carries the status and not the action's words.
 // s2s publication list [--name <ens>] [--json]   — store command, no context
 { action: 'publication.list'; publications: PublicationRecord[] }
 
-// s2s publication new <name> --repo <owner/repo> [--branch <b>] [--author <a>,…] [--owner <o>,…] [--json]
+// s2s publication new <name> [--repo <owner/repo>] [--branch <b>] [--author <a>,…] [--owner <o>,…] [--json]
 { action: 'new'; name: string; safeAddress: string;
   configCid: string | null; owners: string[]; authors: string[];
   devRepository: string; branch: string; feed: string }
@@ -1933,7 +1952,7 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   re-render so the revoked path stops resolving. Revoke-path derivation honors the real on-chain
   `localePaths` (read via Records `getRecord('config')` → config CID → mapping), falling back to
   the legacy `/${locale}` prefix scheme when the map can't be resolved.
-- **new**: requires `--repo` + an ERC-4337 endpoint (`S2S_BUNDLER_URL` or a live support session). `createFeed` is a **stub returning the zero
+- **new**: requires a dev repository (`--repo`, or the answer asked on a TTY) and an ERC-4337 endpoint (`S2S_BUNDLER_URL` or a live support session). `createFeed` is a **stub returning the zero
   address** — Lens feed creation is not wired headless (see gaps).
 
 ### A folder is one collection

@@ -29,6 +29,12 @@ export interface CommandSpec {
   detail?: string;
   flags: FlagSpecs;
   /**
+   * Optional pre-context check of the parsed flags and positionals. `cli.ts`
+   * runs it after strict parsing and before `prepareGateway` / `buildContext`,
+   * so a bad flag fails without spending a key, RPC or bundler on the run.
+   */
+  validate?: (args: ParsedArgs) => void;
+  /**
    * The command's work. A `ResultRun` returns a number, which sets the process
    * exit code; the commands that can finish with a partial result (a pull that
    * failed some rows) use that, and the rest return nothing and exit 0.

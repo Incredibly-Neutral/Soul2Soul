@@ -13,7 +13,14 @@
 // a strict pass that rejects unknown flags. `--help` renders from that same spec.
 // ============================================================================
 
-import { commandHelp, flagBool, flagString, parseArgs, parseCommandArgs } from './lib/args';
+import {
+  commandHelp,
+  flagBool,
+  flagString,
+  parseArgs,
+  parseCommandArgs,
+  type ParsedArgs,
+} from './lib/args';
 import { CliError, UsageError, ActionError, describeError } from './lib/errors';
 import { loadEnvFiles } from './lib/env';
 import { nodeVersionError } from './lib/node-version';
@@ -143,16 +150,18 @@ async function runContextCommand(
   }
 
   const parsed = parseCommandArgs(argv, command.flags);
+  const args: ParsedArgs = {
+    flags: parsed.flags,
+    positionals: parsed.positionals.slice(options.offset),
+  };
+  command.validate?.(args);
   await prepareGateway(out);
   const context = await buildContext(
     out,
     loadConfig(),
     flagString(parsed.flags, 'manifest-version'),
   );
-  const code = await command.run(context, {
-    flags: parsed.flags,
-    positionals: parsed.positionals.slice(options.offset),
-  });
+  const code = await command.run(context, args);
   // A command that can finish with a partial result says so in its return: a
   // `drafts pull` that failed some rows still prints the rows, and the exit code
   // is how a script sees the difference.
