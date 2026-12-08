@@ -4,7 +4,7 @@
 //   s2s works list [--json]                    read the record
 //   s2s works [--json]                         the same read, with no action named
 //   s2s works append <note>                    render a note and record it
-//   s2s works remove <genesis> [--publication <address>]
+//   s2s works remove <genesis|note> [--publication <address>]
 //
 // The list is one JSON record on the author Safe's records module under `works`.
 // `append` renders through `authorWrite` with the same options as `preview` and
@@ -12,13 +12,22 @@
 // the title and path are part of the entry, not options. It does not offer,
 // publish or append a draft.
 //
+// `remove` takes either the `0x` genesis from `works list --json`, or a note path
+// whose frontmatter carries `genesis` (a folder resolves to its collection
+// manifest, as every note command does). A note without a genesis is refused
+// before anything is read or written on chain.
+//
 // The write is a Safe self-call. A key that solely owns the Safe sends it; on a
 // multisig the call is returned in `safeTxs` and nothing is sent (`pending-safe`).
 // Every sent write is proved by reading the record back, never by its hash.
 // ============================================================================
 
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { basename, join } from 'node:path';
+
 import { getAddress, isAddress, type Address, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
+import { COLLECTION_MANIFEST_FILENAME, parseMarkdownNote } from '@s2s/soul2soul-shared';
 
 import { flagBool, flagString } from '../lib/args';
 import type { ParsedArgs } from '../lib/args';
@@ -329,20 +338,44 @@ export async function runWorksAppend(
   );
 }
 
-/** `s2s works remove <genesis>` — drop one work, or one publication pair. */
+/**
+ * The note file a remove argument names, or `undefined` when it names none.
+ * A directory resolves to its collection manifest, like `requireNotePath`.
+ */
+function noteFileFor(arg: string): string | undefined {
+  if (!existsSync(arg)) return undefined;
+  if (!statSync(arg).isDirectory()) return arg;
+  const manifest = join(arg, COLLECTION_MANIFEST_FILENAME);
+  return existsSync(manifest) ? manifest : undefined;
+}
+
+/** The genesis a remove argument names: a note path, or the `0x` id itself. */
+async function removeGenesis(arg: string): Promise<string> {
+  const notePath = noteFileFor(arg);
+  if (notePath === undefined) return normaliseGenesis(arg);
+  const parsed = await parseMarkdownNote(readFileSync(notePath, 'utf8'), basename(notePath));
+  if (parsed.genesis === null) {
+    throw new UsageError(
+      `the note ${notePath} carries no genesis in its frontmatter — nothing to remove`,
+    );
+  }
+  return normaliseGenesis(parsed.genesis);
+}
+
+/** `s2s works remove <genesis|note>` — drop one work, or one publication pair. */
 export async function runWorksRemove(
   out: CliOut,
   args: ParsedArgs,
   deps: WorksDeps = worksDeps(),
 ): Promise<void> {
   if (args.positionals.length !== 1) {
-    throw new UsageError('`works remove` takes one <genesis>');
+    throw new UsageError('`works remove` takes one <genesis|note>');
   }
   const genesisArg = args.positionals[0];
   if (genesisArg === undefined) {
-    throw new UsageError('`works remove` takes one <genesis>');
+    throw new UsageError('`works remove` takes one <genesis|note>');
   }
-  const genesis = normaliseGenesis(genesisArg);
+  const genesis = await removeGenesis(genesisArg);
   const publicationFlag = flagString(args.flags, 'publication');
   if (publicationFlag !== undefined && !isAddress(publicationFlag)) {
     throw new UsageError(`--publication is not an address: ${publicationFlag}`);
@@ -435,8 +468,10 @@ export const worksAppend: CommandSpec = {
 
 export const worksRemove: StoreCommandSpec = {
   name: 'remove',
-  summary: 'Drop a work, or one publication pair, from the works list.',
-  params: '<genesis>',
+  summary: 'Drop a work by genesis or note path, or one publication pair, from the works list.',
+  params: '<genesis|note>',
+  detail:
+    "Takes either the 0x genesis from `s2s works list --json`, or a note path whose frontmatter carries `genesis`; a directory resolves to its collection manifest. Removes every entry for that genesis, or only the entry for --publication. A note with no genesis is refused before anything is read from or written to the chain.",
   flags: {
     publication: {
       type: 'string',
