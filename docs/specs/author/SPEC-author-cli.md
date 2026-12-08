@@ -119,6 +119,8 @@ s2s signer queue     [--json]                                                   
 s2s signer confirm   <safeTxHash> [--no-execute] [--self-paid] [--json]                          # sign a queued proposal, then execute it at the threshold
 s2s publication list [--name <ens>] [--json]                                                     # recorded publications and where they live
 s2s publication new  <name> [--repo <owner/repo>] [--branch <b>] [--author <addr>...] [--owner <addr>...] [--supported] [--json]
+s2s publication manifest get [--name <ens>] [--json]                                              # the pin this publication renders, and whether the manifest module carries it
+s2s publication manifest set <version> [--force] [--name <ens>] [--json]                          # move the pin (one userOp from the publication Safe)
 s2s setup            [--accept-defaults] [--json]                                               # guided first-run config: keep the defaults or paste your own
 s2s config set       <key> <value> [--local] [--json]                                             # write a config value
 s2s config get       <key> [--json]                                                               # effective value for a key
@@ -636,6 +638,53 @@ seeds the render-branch default; the stored repo never carries the suffix, so th
 once. The render branch is asked next (`render branch [<default>]:`), with that seed as the shown
 default, else `main` — the starter shows `demo`; enter keeps it. Off a TTY the same default is used,
 so a script and a human render the same branch. A given `--branch` skips its question.
+
+### The publication's manifest pin (`s2s publication manifest`)
+
+A release reaches a publication only when that publication's own `manifest_version` record moves.
+Every render reads the record from the publication's records module, and a publication that pins
+nothing runs the protocol's live document; so 0.1.4, or a dev build like `d.0.24`, is invisible to a
+publication until its pin names it. The records module is `onlySafe`, so the sender must be the
+publication Safe: the author Safe cannot move the pin of a Safe it does not own, and no other CLI
+path writes this key. The Safe app pins it once at creation (`buildManifestVersionBatch`), and
+`s2s release` only prints the calldata for a publication's owners to execute.
+
+`get` resolves the publication on chain (`resolvePublicationSafe` on L1 with `ensRegistry`, then
+`resolvePublicationModules` on L2), reads `getRecord('manifest_version')`, and asks the manifest
+module whether it carries that version. Its own code runs no runner and writes nothing, but `get` is
+a context command: the process builds the context and an EOA runner, so it needs `S2S_PRIVATE_KEY`
+and both RPCs like any other. `document` is what the publication runs, not what this run was forced
+to: with `--manifest-version` and no pin, it is the live version read from the manifest module with
+no version argument, because the forced snapshot is not the live document. The pin is not read
+from or written to the publications store — the chain is the truth, and a local copy would go stale
+the moment another owner moved it. `set` opens one base runner for the publication Safe and sends
+`setRecord('manifest_version', <version>)`; it reads the record back and fails with
+`manifest_version_not_written` when the value is not the requested one, rather than reporting a
+write that did not land. The human block prints `manifest    : <version> (was <version|none>)` and
+the tx hash when `genericTx` answered one, and `manifest    : <version> (unchanged)` when it sent
+nothing.
+
+Each ERC-4337 role resolves on its own: it is the explicit `bundler.url` / `paymaster.url` when
+one is set, otherwise the configured gateway's Pimlico route `<gateway origin>/pimlico/rpc/8453`.
+Nothing routes when no gateway is configured, so a role with no explicit URL and no gateway stays
+missing and a missing bundler is `bundler_missing`. When either resolved role is the gateway route
+— by URL, not by which flags were set — `set` mints its own session for the publication Safe on
+Base and passes it to the runner. The stored author session is bound to the author Safe, so a
+userOp from the publication Safe through it is refused as a sender mismatch. The session is
+transient, like `new --supported`'s: passed to the runner, used, and discarded, never written to
+`gateway.*`. A refused signup is fatal with `gateway_signup_failed`, naming the Safe and the chain,
+before any userOp is built.
+
+Name resolution is `--name <ens>` first; otherwise the store's single row is used. Zero or several
+recorded rows is a usage error naming them and asking for `--name`, because a command that moves a
+pin must not guess which publication it moved.
+
+`set` validates the version with `getManifest` before sending. A version the manifest module does not
+carry is refused with `manifest_version_unknown`, naming the version, the read's failure reason, and
+`--force`. Pinning it anyway is allowed: a publication whose pin names an unreadable version warns
+and falls back to the live document at use time, so the write is not fatal — it is just a release
+that every run will say it cannot read. `--force` skips only that check; the write, the read-back and
+the result shape are unchanged.
 
 ### Joining a Safe from a machine with no owner key
 
@@ -1669,12 +1718,30 @@ envelope carries the status and not the action's words.
 { action: 'new'; name: string; safeAddress: string;
   configCid: string | null; owners: string[]; authors: string[];
   devRepository: string; branch: string; feed: string; supported: boolean }
+
+// s2s publication manifest get [--name <ens>] [--json]   — read only; still needs a key and both RPCs
+{ action: 'publication.manifest'; name: string; safe: string; recordsModule: string;
+  version: string | null; document: string; readable: boolean }
+
+// s2s publication manifest set <version> [--force] [--name <ens>] [--json]
+// version is the requested pin after the write; document is the version the pin now names.
+{ action: 'publication.manifest'; name: string; safe: string; recordsModule: string;
+  version: string; document: string; readable: boolean;
+  changed: boolean; txHash?: string }
 ```
 
 `feed` is the zero address when Lens feed wiring is not present (current stub). `new` writes the row
 to the publications store and prints its path as `store        : <path>`. `supported` is true only
 when `--supported` minted the per-chain sessions; the human block then carries one
 `  support      : session for <safe> on chains 1, 8453` line.
+
+`manifest get` reports `version: null` and `document` as the protocol's live version when the
+publication pins nothing (`readable: true`: there is nothing to carry); under `--manifest-version`
+that read takes no version argument, so `document` stays the live document rather than the forced
+snapshot. A pin the manifest module does
+not carry is `readable: false` with `document` set to the pin. `manifest set` reports `changed: false`
+and omits `txHash` when the pin already named the version; `readable: false` there means `--force`
+pinned a version the manifest module does not carry.
 
 ### `config` group — result types (no private key / RPC required)
 
