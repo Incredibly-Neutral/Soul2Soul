@@ -20,6 +20,7 @@ import { preview } from './preview';
 import { publish } from './publish';
 import { revoke } from './revoke';
 import { newPublication } from './new';
+import { publicationManifest } from './publication-manifest';
 // The publication-store table lives in its own module so `cli.ts` (and tests)
 // can reach it without the content-command graph.
 import { publicationStoreCommands } from './publication-store';
@@ -77,11 +78,12 @@ export const TOP_LEVEL_CONTENT_VERBS: readonly string[] = [
 ];
 
 /** `s2s publication` — publication lifecycle actions that need a context. */
-export const publicationCommands: CommandSpec[] = [newPublication];
+export const publicationCommands: CommandSpec[] = [newPublication, publicationManifest];
 
 /**
  * Help order for `s2s publication --help`: the read of what was recorded first,
- * then the create. `list` is a store command, dispatched before `buildContext`.
+ * then the create, then the manifest pin. `list` is a store command, dispatched
+ * before `buildContext`.
  */
 export const publicationHelpEntries: readonly { name: string; summary: string; params?: string }[] =
   [...publicationStoreCommands, ...publicationCommands];
