@@ -134,8 +134,12 @@ function base(session: GatewaySession): string {
   return session.url.replace(/\/+$/, '');
 }
 
+export function gatewayPimlicoUrlFrom(origin: string, chainId: number): string {
+  return `${origin.replace(/\/+$/, '')}/pimlico/rpc/${String(chainId)}`;
+}
+
 export function gatewayPimlicoUrl(session: GatewaySession, chainId: number): string {
-  return `${base(session)}/pimlico/rpc/${String(chainId)}`;
+  return gatewayPimlicoUrlFrom(base(session), chainId);
 }
 
 export function gatewayFilecoinUrl(session: GatewaySession, chainId: number): string {
@@ -206,14 +210,58 @@ function sameOrigin(url: string, origin: string): boolean {
 }
 
 /**
+ * `POST <gateway>/auth/signup`: the one gateway request authenticated by its
+ * signed body, not by a bearer. Stamping the stored session on it would let a
+ * gateway that binds the bearer to a Safe mint the new session for the wrong
+ * one; a 401 translation would also hide the signup's own error words.
+ */
+function isSignupRequest(url: string): boolean {
+  try {
+    return new URL(url).pathname.replace(/\/+$/, '').endsWith('/auth/signup');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `<gateway>/pimlico/rpc/<chainId>`: the one gateway route whose caller may
+ * carry an authorization of its own — a per-run session for another Safe or
+ * another chain. On every other gateway route an explicit header is a provider
+ * credential the session replaces, as it always did.
+ */
+function isPimlicoRequest(url: string): boolean {
+  try {
+    return /^\/pimlico\/rpc\/[^/]+\/?$/.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Install (once) a fetch wrapper that adds the session bearer to every request
- * whose origin is the gateway, replacing any provider credential the caller
- * would otherwise have set, and turns a 401 into the session error above.
+ * whose origin is the gateway **and that carries no authorization of its own**,
+ * and turns a 401 into the session error above. Two requests keep the header
+ * they were sent with:
+ *
+ *   - a gateway `/auth/signup` POST: its authentication is the signed body, and
+ *     a `prepareGateway` run (`publication new`) reaches signup after the
+ *     wrapper exists, so stamping the stored author token there could mint the
+ *     new session for the author Safe;
+ *   - a `<gateway>/pimlico/rpc/<chainId>` request with an explicit authorization:
+ *     a run that mints a session for another Safe (a new publication) sets the
+ *     header on its own transport, and the stored author session must not
+ *     overwrite it. A 401 on that request is the gateway's answer about *that*
+ *     session, so it is returned as sent rather than translated into advice to
+ *     re-run `s2s support request`, which cannot fix another Safe's session.
+ *
+ * On every other gateway route an explicit authorization is a provider
+ * credential (safe-tx), and the session bearer replaces it; a 401 there still
+ * names the command that replaces the session.
  *
  * This is how viem clients built with `http(<routed-url>)` get their auth: the
  * routed URL alone names the gateway, and this wrapper is the one place the
  * token is attached. Adapters that set the header themselves (`safe-tx`, the
- * Kubo/Pinata paths) are unaffected because the value is the same.
+ * Kubo/Pinata paths) carry the same value on those routes and are unaffected.
  */
 export function configureGatewayFetch(session: GatewaySession | undefined): void {
   routingSession = session;
@@ -228,7 +276,11 @@ export function configureGatewayFetch(session: GatewaySession | undefined): void
           ? input.href
           : input.url;
     const session = routingSession;
-    if (session === undefined || !sameOrigin(requestUrl, session.url)) {
+    if (
+      session === undefined ||
+      !sameOrigin(requestUrl, session.url) ||
+      isSignupRequest(requestUrl)
+    ) {
       return underlying(input, init);
     }
 
@@ -236,9 +288,18 @@ export function configureGatewayFetch(session: GatewaySession | undefined): void
       init?.headers ??
         (typeof input === 'string' || input instanceof URL ? undefined : input.headers),
     );
-    headers.set('authorization', `Bearer ${session.token}`);
+    // Only a Pimlico route may keep the authorization it was sent with; on
+    // every other gateway route that header is a provider credential and the
+    // session bearer replaces it, as before.
+    const keepsOwnAuthorization = headers.has('authorization') && isPimlicoRequest(requestUrl);
+    if (!keepsOwnAuthorization) {
+      headers.set('authorization', `Bearer ${session.token}`);
+    }
     const response = await underlying(input, { ...init, headers });
-    if (response.status === 401) throw gatewayUnauthorized();
+    // A 401 on a request that carried its own session is the gateway's answer
+    // about that session; translating it would name `s2s support request`,
+    // which replaces the author session and cannot fix another Safe's.
+    if (!keepsOwnAuthorization && response.status === 401) throw gatewayUnauthorized();
     return response;
   };
   (wrapped as unknown as Record<symbol, unknown>)[WRAPPED] = true;

@@ -1,7 +1,12 @@
-import { encodeFunctionData } from 'viem';
+import { createServer } from 'node:http';
+import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
+
+import { encodeAbiParameters, encodeFunctionData, type Address, type Hex } from 'viem';
+import { base } from 'viem/chains';
+import { entryPoint07Address } from 'viem/account-abstraction';
 import { describe, expect, it } from 'vitest';
 
-import { parseAbi, saltNonceFor } from '../src/adapters/tx-runner';
+import { createSafeRunner, parseAbi, saltNonceFor } from '../src/adapters/tx-runner';
 
 describe('saltNonceFor', () => {
   it('is deterministic for the same salt', () => {
@@ -47,5 +52,242 @@ describe('parseAbi', () => {
 
   it('refuses a malformed ABI instead of re-parsing it as the other shape', () => {
     expect(() => parseAbi('function threshold(')).toThrow();
+  });
+});
+
+// ============================================================================
+// The per-transport bearer the real runner sets on its bundler and paymaster.
+//
+// `publication-new-support.test.ts` mocks `createSafeRunner`, so deleting the
+// authHeaders plumbing from `tx-runner.ts` left it green. This test builds the
+// real runner against three stub servers — an RPC node, a bundler and a
+// paymaster — and reads the `authorization` header each one received. No token
+// is passed to `createSafeRunner`; the only source of the header is
+// `setAuthorization('pub-token')`.
+// ============================================================================
+
+/** The EOA that owns the predicted Safe. */
+const KEY: Hex = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
+const TOKEN = 'pub-token';
+/** Placeholder paymaster the stub advertises. The runner never inspects it. */
+const PAYMASTER = '0x00000000000000000000000000000000000000bb';
+const USER_OP_HASH: Hex = `0x${'11'.repeat(32)}`;
+const TX_HASH: Hex = `0x${'22'.repeat(32)}`;
+
+/** A valid ABI-encoded `bytes` return, the shape `proxyCreationCode()` decodes. */
+const PROXY_CREATION_CODE = encodeAbiParameters([{ type: 'bytes' }], ['0x6080604052']);
+/** EntryPoint `getNonce` returns a uint256. */
+const NONCE = `0x${'00'.repeat(31)}01`;
+
+type JsonRpcHandler = (method: string, params: unknown) => unknown;
+
+interface SeenRequest {
+  method: string;
+  authorization: string | undefined;
+  path: string | undefined;
+  headers: IncomingHttpHeaders;
+}
+
+interface StubServer {
+  url: string;
+  requests: SeenRequest[];
+  close: () => Promise<void>;
+}
+
+/** One JSON-RPC server answering from `handler`; unknown methods become errors. */
+async function jsonRpcStub(handler: JsonRpcHandler): Promise<StubServer> {
+  const requests: SeenRequest[] = [];
+  const server = createServer((req, res: ServerResponse) => {
+    let raw = '';
+    req.on('data', (chunk: Buffer) => {
+      raw += chunk.toString();
+    });
+    req.on('end', () => {
+      const parsed = JSON.parse(raw) as
+        | { id?: unknown; method: string; params?: unknown }
+        | { id?: unknown; method: string; params?: unknown }[];
+      const single = Array.isArray(parsed) ? parsed[0] : parsed;
+      if (single === undefined) throw new Error('empty JSON-RPC request');
+      requests.push({
+        method: single.method,
+        authorization: req.headers.authorization,
+        path: req.url,
+        headers: req.headers,
+      });
+      let payload: Record<string, unknown>;
+      try {
+        payload = {
+          jsonrpc: '2.0',
+          id: single.id ?? 1,
+          result: handler(single.method, single.params),
+        };
+      } catch (err) {
+        payload = {
+          jsonrpc: '2.0',
+          id: single.id ?? 1,
+          error: {
+            code: -32601,
+            message: err instanceof Error ? err.message : String(err),
+          },
+        };
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(payload));
+    });
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('stub did not bind');
+  return {
+    url: `http://127.0.0.1:${String((address as { port: number }).port)}`,
+    requests,
+    close: async () => {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+      });
+    },
+  };
+}
+
+/** A receipt as viem's `waitForUserOperationReceipt` returns it. */
+function userOpReceipt(): Record<string, unknown> {
+  return {
+    userOpHash: USER_OP_HASH,
+    entryPoint: entryPoint07Address,
+    sender: '0x00000000000000000000000000000000000000cc',
+    nonce: '0x1',
+    paymaster: PAYMASTER,
+    actualGasCost: '0x1',
+    actualGasUsed: '0x1',
+    success: true,
+    logs: [],
+    receipt: {
+      transactionHash: TX_HASH,
+      transactionIndex: '0x0',
+      blockHash: `0x${'33'.repeat(32)}`,
+      blockNumber: '0x1',
+      from: '0x0000000000000000000000000000000000000000',
+      to: entryPoint07Address,
+      cumulativeGasUsed: '0x1',
+      gasUsed: '0x1',
+      contractAddress: null,
+      logs: [],
+      logsBloom: `0x${'00'.repeat(256)}`,
+      status: '0x1',
+      type: '0x2',
+      effectiveGasPrice: '0x1',
+    },
+  };
+}
+
+describe('the real SafeRunner carries the per-transport token', () => {
+  it('sends `authorization: Bearer pub-token` to the paymaster price read and the bundler send', async () => {
+    const rpc = await jsonRpcStub((method, params) => {
+      switch (method) {
+        case 'eth_call': {
+          const call = (params as readonly { to?: string }[])[0];
+          if (call?.to === undefined) throw new Error('eth_call without a target');
+          // EntryPoint `getNonce` is a uint256; the Safe factory's
+          // `proxyCreationCode()` is dynamic `bytes`.
+          return call.to.toLowerCase() === entryPoint07Address.toLowerCase()
+            ? NONCE
+            : PROXY_CREATION_CODE;
+        }
+        case 'eth_getCode':
+          return '0x';
+        case 'eth_chainId':
+          return `0x${base.id.toString(16)}`;
+        default:
+          throw new Error(`rpc stub: unexpected ${method}`);
+      }
+    });
+    const bundler = await jsonRpcStub((method) => {
+      switch (method) {
+        case 'eth_chainId':
+          return `0x${base.id.toString(16)}`;
+        case 'eth_estimateUserOperationGas':
+          return {
+            preVerificationGas: '0x10000',
+            verificationGasLimit: '0x100000',
+            callGasLimit: '0x100000',
+            paymasterVerificationGasLimit: '0x1000',
+            paymasterPostOpGasLimit: '0x1000',
+          };
+        case 'eth_sendUserOperation':
+          return USER_OP_HASH;
+        case 'eth_getUserOperationReceipt':
+          return userOpReceipt();
+        case 'eth_gasPrice':
+        case 'eth_maxPriorityFeePerGas':
+          return '0x1';
+        default:
+          throw new Error(`bundler stub: unexpected ${method}`);
+      }
+    });
+    const paymaster = await jsonRpcStub((method) => {
+      switch (method) {
+        case 'pimlico_getUserOperationGasPrice':
+          return {
+            slow: { maxFeePerGas: '0x1', maxPriorityFeePerGas: '0x1' },
+            standard: { maxFeePerGas: '0x1', maxPriorityFeePerGas: '0x1' },
+            fast: { maxFeePerGas: '0x1', maxPriorityFeePerGas: '0x1' },
+          };
+        case 'pm_getPaymasterStubData':
+          return {
+            paymaster: PAYMASTER,
+            paymasterData: '0x',
+            paymasterVerificationGasLimit: '0x1000',
+            paymasterPostOpGasLimit: '0x1000',
+            isFinal: false,
+          };
+        case 'pm_getPaymasterData':
+          return {
+            paymaster: PAYMASTER,
+            paymasterData: '0x',
+            paymasterVerificationGasLimit: '0x1000',
+            paymasterPostOpGasLimit: '0x1000',
+          };
+        default:
+          throw new Error(`paymaster stub: unexpected ${method}`);
+      }
+    });
+
+    try {
+      // No `authToken`: nothing but `setAuthorization` below can put a header
+      // on either transport.
+      const runner = await createSafeRunner({
+        chain: base,
+        rpcUrl: rpc.url,
+        privateKey: KEY,
+        bundlerUrl: bundler.url,
+        paymasterUrl: paymaster.url,
+        entryPointVersion: '0.7',
+        safeVersion: '1.4.1',
+      });
+
+      runner.setAuthorization(TOKEN);
+      await runner.updateSigner(KEY);
+      const safe = await runner.connectToFreshSafe('publication_safe_blog');
+      await runner.sendCall(safe as Address, '0x');
+
+      const gasPrice = paymaster.requests.find(
+        (request) => request.method === 'pimlico_getUserOperationGasPrice',
+      );
+      expect(gasPrice, 'the paymaster was never asked for a gas price').toBeDefined();
+      expect(gasPrice?.authorization).toBe(`Bearer ${TOKEN}`);
+
+      const send = bundler.requests.find(
+        (request) => request.method === 'eth_sendUserOperation',
+      );
+      expect(send, 'the bundler never received a userOp').toBeDefined();
+      expect(send?.authorization).toBe(`Bearer ${TOKEN}`);
+    } finally {
+      await Promise.all([rpc.close(), bundler.close(), paymaster.close()]);
+    }
   });
 });

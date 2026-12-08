@@ -219,6 +219,13 @@ export interface SafeRunnerOptions<
    */
   safeSingletonAddress?: Address;
   safeProxyFactoryAddress?: Address;
+  /**
+   * Bearer for the bundler and paymaster transports, when both are the assisted
+   * gateway. The token is per-transport, not process-wide: a session is bound
+   * to one Safe, and a run may carry one token per chain (or none). Nothing is
+   * stored; the caller mints it and discards it.
+   */
+  authToken?: string;
 }
 
 /**
@@ -249,6 +256,12 @@ export interface SafeRunnerHandle extends TxRunner {
    * userOp receipt and returns `receipt.transactionHash`, never the userOp hash.
    */
   deploy(): Promise<string>;
+  /**
+   * Replace the bearer sent to the bundler and paymaster. Only the transports
+   * change: the account keeps its address, target and saltNonce, so a token can
+   * be attached after the Safe was predicted (the signup needs that address).
+   */
+  setAuthorization(token: string): void;
   /**
    * Send one raw call as a userOp and resolve with the **on-chain transaction
    * hash** once the userOp's receipt is in (permissionless' `sendTransaction`
@@ -350,10 +363,25 @@ export async function createSafeRunner<
   let smartAccount: SafeAccount;
   let client: SmartAccountClient | undefined;
   let paymaster: PimlicoClient<TEntry> | undefined;
+  // The target a rebuild last carried, so `setAuthorization` can rebuild the
+  // client without the account and leave the salt/target in place.
+  let targetAddress: Address | undefined;
+  let saltNonce: bigint | undefined;
+
+  // One object shared by both transports. viem reads its leaves when the
+  // request is built, so `setAuthorization` mutating it in place is enough for
+  // the next userOp — no client rebuild is needed for the token itself.
+  const authHeaders: Record<string, string> = {};
+  const applyAuthorization = (token: string | undefined): void => {
+    if (token === undefined || token === '') delete authHeaders['authorization'];
+    else authHeaders['authorization'] = `Bearer ${token}`;
+  };
+  applyAuthorization(opts.authToken);
+  const fetchOptions = { headers: authHeaders };
 
   if (opts.paymasterUrl) {
     paymaster = createPimlicoClient({
-      transport: http(opts.paymasterUrl),
+      transport: http(opts.paymasterUrl, { fetchOptions }),
       entryPoint: {
         address: entryPoint.address,
         version: entryPoint.version,
@@ -361,7 +389,18 @@ export async function createSafeRunner<
     });
   }
 
-  const rebuild = async (targetAddress?: Address, saltNonce?: bigint): Promise<string> => {
+  /** The smart-account client for the current account and token. */
+  const buildClient = (): SmartAccountClient =>
+    createSmartAccountClient({
+      account: smartAccount,
+      chain: opts.chain,
+      bundlerTransport: http(opts.bundlerUrl, { fetchOptions }),
+      ...(paymaster ? { paymaster } : {}),
+    });
+
+  const rebuild = async (nextTarget?: Address, nextSaltNonce?: bigint): Promise<string> => {
+    targetAddress = nextTarget;
+    saltNonce = nextSaltNonce;
     smartAccount = await SafeSmartAccount.toSafeSmartAccount({
       client: publicClient,
       owners: [owner],
@@ -374,12 +413,7 @@ export async function createSafeRunner<
       ...(targetAddress ? { address: targetAddress } : {}),
       ...(saltNonce !== undefined ? { saltNonce } : {}),
     });
-    client = createSmartAccountClient({
-      account: smartAccount,
-      chain: opts.chain,
-      bundlerTransport: http(opts.bundlerUrl),
-      ...(paymaster ? { paymaster } : {}),
-    });
+    client = buildClient();
     return smartAccount.address;
   };
 
@@ -407,6 +441,13 @@ export async function createSafeRunner<
 
   return {
     address: (): Address => smartAccount.address,
+    setAuthorization: (token: string): void => {
+      applyAuthorization(token);
+      // The account is already the right one, with its target and salt; only
+      // the client's transports need re-reading, so rebuild those and nothing
+      // else. Rebuilding the account here would drop the fresh-safe target.
+      if (client !== undefined) client = buildClient();
+    },
     isDeployed: async (): Promise<boolean> => {
       const code = await publicClient.getBytecode({ address: smartAccount.address });
       return code !== undefined && code !== '0x' && code.length > 2;

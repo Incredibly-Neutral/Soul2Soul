@@ -278,6 +278,102 @@ describe('bundler routing', () => {
     });
   });
 
+  it('keeps an explicit authorization header set by the transport', async () => {
+    // `publication new --supported` mints a session for the publication Safe
+    // and sets it on its own transports. The process-wide author session must
+    // not overwrite that bearer, or the gateway answers `sender mismatch`.
+    const resolved = config();
+    configureGatewayFetch(gatewaySession(resolved));
+    await fetch(required(bundlerEndpoints(resolved, 8453)?.bundlerUrl, 'bundler url'), {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer publication-session',
+      },
+      body: '{}',
+    });
+    expect(lastReceived().headers.authorization).toBe('Bearer publication-session');
+  });
+
+  it('replaces an explicit authorization on a non-pimlico gateway route', async () => {
+    // safeTx shares the gateway origin in an assisted install and carries its
+    // own service key. That key is a provider credential: the session bearer
+    // replaces it, exactly as before the per-transport token existed.
+    const resolved = config();
+    configureGatewayFetch(gatewaySession(resolved));
+    stub.reply(200, { count: 0, results: [], next: null });
+    await fetch(`${stub.url}/direct/api/v1/safes/${SAFE}/multisig-transactions/`, {
+      method: 'GET',
+      headers: { authorization: `Bearer ${SAFE_KEY}` },
+    });
+    expect(lastReceived().headers.authorization).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it('gives a pimlico request with no explicit header the session bearer and translates 401', async () => {
+    const resolved = config();
+    configureGatewayFetch(gatewaySession(resolved));
+    stub.reply(401, { error: 'expired' });
+    await expect(
+      fetch(required(bundlerEndpoints(resolved, 8453)?.bundlerUrl, 'bundler endpoint'), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      }),
+    ).rejects.toThrow(/s2s support request/);
+    expect(lastReceived().headers.authorization).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it('lets the gateway answer a pimlico 401 when the request carried its own authorization', async () => {
+    // `publication new --supported` sets a session for the publication Safe on
+    // its own transports. A 401 there is about that session; `s2s support
+    // request` renews the stored author session and cannot fix it, so the
+    // wrapper returns the response and viem surfaces the gateway's words.
+    const resolved = config();
+    configureGatewayFetch(gatewaySession(resolved));
+    const words = { error: 'session belongs to another Safe' };
+    stub.reply(401, words);
+    const response = await fetch(
+      required(bundlerEndpoints(resolved, 8453)?.bundlerUrl, 'bundler endpoint'),
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer publication-session',
+        },
+        body: '{}',
+      },
+    );
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual(words);
+  });
+
+  it('leaves a gateway signup request unauthenticated', async () => {
+    // `publication new` reaches signup after prepareGateway installed the
+    // wrapper. The signup is authenticated by its signed body; stamping the
+    // stored author bearer could make the gateway mint the new session for the
+    // author Safe instead of the publication Safe.
+    const resolved = config();
+    configureGatewayFetch(gatewaySession(resolved));
+
+    stub.reply(200, { token: 'new-token', expiresAt: EXPIRES_AT });
+    await fetch(`${stub.url}/auth/signup`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    const signup = lastReceived();
+    expect(signup.path).toBe('/auth/signup');
+    expect(signup.headers.authorization).toBeUndefined();
+
+    // A normal routed request still carries the session bearer.
+    await fetch(required(bundlerEndpoints(resolved, 8453)?.bundlerUrl, 'bundler url'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(lastReceived().headers.authorization).toBe(`Bearer ${TOKEN}`);
+  });
+
   it('turns a gateway 401 into a message that names `s2s support request`', async () => {
     const resolved = config();
     configureGatewayFetch(gatewaySession(resolved));
