@@ -20,6 +20,9 @@ import { preview } from './preview';
 import { publish } from './publish';
 import { revoke } from './revoke';
 import { newPublication } from './new';
+// The publication-store table lives in its own module so `cli.ts` (and tests)
+// can reach it without the content-command graph.
+import { publicationStoreCommands } from './publication-store';
 import { draftsList } from './drafts-list';
 import { draftsAppend } from './drafts-append';
 import { draftsLabel } from './drafts-label';
@@ -73,8 +76,15 @@ export const TOP_LEVEL_CONTENT_VERBS: readonly string[] = [
   'revoke',
 ];
 
-/** `s2s publication` — publication lifecycle actions. */
+/** `s2s publication` — publication lifecycle actions that need a context. */
 export const publicationCommands: CommandSpec[] = [newPublication];
+
+/**
+ * Help order for `s2s publication --help`: the read of what was recorded first,
+ * then the create. `list` is a store command, dispatched before `buildContext`.
+ */
+export const publicationHelpEntries: readonly { name: string; summary: string; params?: string }[] =
+  [...publicationStoreCommands, ...publicationCommands];
 
 /**
  * `s2s drafts` — the drafts log on the author Safe: what it holds, the append,
@@ -174,3 +184,7 @@ export function findAuthorCommand(name: string): CommandSpec | undefined {
 export function findPublicationCommand(name: string): CommandSpec | undefined {
   return publicationCommands.find((command) => command.name === name);
 }
+
+// `list` is dispatched before `buildContext`, so its table is exported beside
+// the content lookup and not folded into it.
+export { publicationStoreCommands, findPublicationStoreCommand } from './publication-store';
