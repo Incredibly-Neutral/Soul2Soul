@@ -56,6 +56,7 @@ import { authorSafeState } from './author-safe';
 import { loadCollectionDocument } from './collection';
 import { requireSetting } from './config';
 import { buildEncryptFn, fetchStoredItem, storedBodyIsDecryptable } from './encrypt';
+import { gatewaySessionForConfig } from './gateway';
 import {
   appendDraft,
   draftsFactory,
@@ -1132,6 +1133,13 @@ export async function renderContent(
   const choice = previewMode(encryption, opts.publish, protocolInfo);
   if (choice.notice) ctx.out.warn(choice.notice);
 
+  // The actions upload through the same gateway the CLI writes to: the session
+  // bearer authenticates the call and the gateway injects the Kubo credential.
+  // Without it the action falls back to the public data gateway and writes
+  // anonymously, which the host that gates writes answers with 401. The pair
+  // is `<gateway>/kubo` + `Bearer <token>`, the same one `GatewayIpfs` sends.
+  const gateway = gatewaySessionForConfig(ctx.config);
+
   const res = await renderwithLitActions(
     choice.mode,
     ctx.lit,
@@ -1144,10 +1152,10 @@ export async function renderContent(
     [objectId],
     undefined,
     ctx.rpcs,
-    undefined,
+    gateway === undefined ? undefined : `${gateway.url}/kubo`,
     opts.remove !== undefined && opts.remove.length > 0 ? opts.remove : undefined,
     undefined,
-    undefined,
+    gateway === undefined ? undefined : `Bearer ${gateway.token}`,
     opts.revoke,
   );
 

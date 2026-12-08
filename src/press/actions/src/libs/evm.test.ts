@@ -812,6 +812,145 @@ describe('evmWrite nonce and gas in one request', () => {
   });
 });
 
+// ============================================================================
+// evmWrite — L1 fee construction. The cap tracks the live gas price (doubled)
+// while the tip is a flat 1 gwei, so a quiet mainnet produced a 0.348 gwei cap
+// under a 1 gwei tip. Every node rejects that as "max priority fee per gas
+// higher than max fee per gas", before it looks at the balance — it killed the
+// contenthash_wrapped write on chain 1. The tip is now clamped to the cap.
+// ============================================================================
+
+describe('evmWrite L1 fee construction', () => {
+  const GWEI = 1_000_000_000;
+
+  class FakeBigNumber {
+    constructor(readonly bn: number) {}
+    mul(x: any) {
+      return new FakeBigNumber(this.bn * Number(x));
+    }
+    div(x: any) {
+      return new FakeBigNumber(Math.floor(this.bn / Number(x)));
+    }
+    gt(x: any) {
+      return this.bn > Number(x?.bn ?? x);
+    }
+    toString() {
+      return String(this.bn);
+    }
+    toNumber() {
+      return this.bn;
+    }
+  }
+
+  const withL1Ethers = (gasPrice: number) => {
+    let signedTx: any;
+    const gasPriceReads = { count: 0 };
+    class FakeProvider {
+      connection: any;
+      constructor(connection: any) {
+        this.connection = connection;
+      }
+      async getGasPrice() {
+        gasPriceReads.count++;
+        return new FakeBigNumber(gasPrice);
+      }
+      async sendTransaction() {
+        return { hash: '0x' + 'ab'.repeat(32) };
+      }
+      async getTransactionCount() {
+        return 1;
+      }
+      async estimateGas() {
+        return new FakeBigNumber(60000);
+      }
+    }
+    class FakeContract {
+      interface = { encodeFunctionData: () => '0xdeadbeef' };
+      constructor(_a: any, _b: any, _p: any) {}
+    }
+    class FakeWallet {
+      async signTransaction(tx: any) {
+        signedTx = tx;
+        return '0x' + 'cd'.repeat(32);
+      }
+    }
+    (globalThis as any).ethers = {
+      providers: { StaticJsonRpcProvider: FakeProvider },
+      Contract: FakeContract,
+      Wallet: FakeWallet,
+      utils: {
+        parseUnits: (value: string) => new FakeBigNumber(Math.round(Number(value) * GWEI)),
+      },
+      BigNumber: { from: (n: any) => new FakeBigNumber(Number(n)) },
+    };
+    (globalThis as any).Lit = {
+      Actions: { getPrivateKey: async () => '0x' + '11'.repeat(32) },
+    };
+    return { signedTx: () => signedTx, gasPriceReads };
+  };
+
+  const stubWriteBatch = () => {
+    (globalThis as any).fetch = async (_url: string, init: any) => {
+      const body = JSON.parse(init.body);
+      return {
+        json: async () =>
+          body.map((call: any) => ({
+            jsonrpc: '2.0',
+            id: call.id,
+            result: call.method === 'eth_getTransactionCount' ? '0x1' : '0x5208',
+          })),
+      };
+    };
+  };
+
+  beforeEach(() => {
+    delete (globalThis as any).ethers;
+    delete (globalThis as any).Lit;
+  });
+
+  afterEach(() => {
+    (globalThis as any).fetch = realFetch;
+  });
+
+  const writeOnL1 = () =>
+    evmWrite(
+      'L1',
+      '0x' + '11'.repeat(20),
+      '0x' + '22'.repeat(20),
+      ABI,
+      'setText',
+      ['contenthash_wrapped', '0xabc'],
+      false,
+      'https://rpc.example',
+    );
+
+  it('clamps the 1 gwei tip to a doubled gas price that is below it', async () => {
+    // 0.174 gwei, the L1 gas price when the production write was rejected.
+    const { signedTx, gasPriceReads } = withL1Ethers(174_000_000);
+    stubWriteBatch();
+
+    const result = await writeOnL1();
+
+    expect(result.success).toBe(true);
+    expect(gasPriceReads.count).toBe(1);
+    const tx = signedTx();
+    expect(tx.maxFeePerGas.toString()).toBe('348000000');
+    expect(tx.maxPriorityFeePerGas.toString()).toBe('348000000');
+    expect(tx.maxPriorityFeePerGas.gt(tx.maxFeePerGas)).toBe(false);
+  });
+
+  it('keeps the 1 gwei tip when the cap is already above it', async () => {
+    const { signedTx } = withL1Ethers(5 * GWEI);
+    stubWriteBatch();
+
+    await writeOnL1();
+
+    const tx = signedTx();
+    expect(tx.maxFeePerGas.toString()).toBe(String(10 * GWEI));
+    expect(tx.maxPriorityFeePerGas.toString()).toBe(String(GWEI));
+  });
+});
+
 describe('evmGetCode fail-fast (single pass, no in-session retry)', () => {
   beforeEach(() => {
     delete (globalThis as any).ethers;

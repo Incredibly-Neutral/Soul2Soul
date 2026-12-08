@@ -1,0 +1,51 @@
+{
+  "version": "d.0.24",
+  "groups": [
+    {
+      "name": "s2s@d.0.24",
+      "id": 29,
+      "actions": [
+        {
+          "name": "prep",
+          "cid": "QmfP5ijn4aQygXZmAjNjKaW7kLC2YhUA913NkAiv66FbpE",
+          "hashedCid": "0x268b144f1a31a8fe79f93affaec399d4798f6bda0da1dcbee9061505e0cc5c6e"
+        },
+        {
+          "name": "render",
+          "cid": "QmWwv4g2kf6tcVND9oQ6DhKHax7N4UmSZJv3deyXiqQorE",
+          "hashedCid": "0xb0e797ababacc2c2b7bc9e2a057e9861b8fe17c70e13c2e8ec26c5a987d29328"
+        },
+        {
+          "name": "update",
+          "cid": "QmNubabjrcHN7aasMvpGiidXaH4UZULxke9mQLuTfhBRqE",
+          "hashedCid": "0xa03c6fac1afa3134137a1739d14dd3215c645967b87c2fefbf30ce26b1a3621b"
+        },
+        {
+          "name": "maintain-cache",
+          "cid": "QmP9t5D54vL25RktZp1pKzTo1PtkibSWZUpzM2XRHEjrSa",
+          "hashedCid": "0x1f70dd1bfe3b6c3c195bf4353669e35525851cd6e1d798f0e055d4629b10cc8d"
+        },
+        {
+          "name": "repoint-archive",
+          "cid": "QmeUXnoPC2bhzmJbGFPz2QzjzPrtz4cajVVn2QwqvQYqtw",
+          "hashedCid": "0xc8c8fde6cb857a3c23d59cf292720e96520626dd71cb6573fd8bf9041863bbcf"
+        },
+        {
+          "name": "encrypt",
+          "cid": "QmT84SLuQWzbNrm5j1oRLj889mpSjP4jkmVFMeRUknWCcK",
+          "hashedCid": "0x26917e1fed44a3135ac090013889b15f7ba69fc0d3af87e95a1c7563e04dec52"
+        },
+        {
+          "name": "decrypt",
+          "cid": "QmUxVq9ARLfpirE6Cate5cxNkEjsyoMjq1gCEtLhCNmd6u",
+          "hashedCid": "0x85382ee9e6beca308db871509cd8c24c1dc78d0b5b036b40af08540ffe9bfb11"
+        }
+      ],
+      "pkps": [
+        "0x0522b95938c3a18988bf71da2f964f8a52ae4004"
+      ],
+      "usage_key": "lk_6720065969543d100b2f6d367b24e327bbd7ca8ac44d91fe8bb6d2cb53ce3699"
+    }
+  ],
+  "safeTxHash": "0x75a8fa6b7534d816c70bd1940bb8995c3b251fcb6c87839ccfe0682ad244812e"
+}

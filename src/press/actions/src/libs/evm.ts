@@ -326,7 +326,13 @@ export const evmWrite = async (
     if (network.chainId === 1) {
         const gasPrice = await provider.getGasPrice();
         maxFeePerGas = gasPrice.mul(2);
-        maxPriorityFeePerGas = ethers.utils.parseUnits("1", "gwei");
+        // A tip above the cap is an invalid transaction whatever the balance
+        // (geth: "max priority fee per gas higher than max fee per gas"). The
+        // cap tracks the live base fee and drops below the flat 1 gwei tip on a
+        // quiet mainnet, so take the tip down to the cap instead of raising the
+        // cap and paying the difference.
+        const tip = ethers.utils.parseUnits("1", "gwei");
+        maxPriorityFeePerGas = tip.gt(maxFeePerGas) ? maxFeePerGas : tip;
         console.log("L1 gas price:", gasPrice.toString());
     } else {
         maxFeePerGas = ethers.utils.parseUnits("0.15", "gwei");

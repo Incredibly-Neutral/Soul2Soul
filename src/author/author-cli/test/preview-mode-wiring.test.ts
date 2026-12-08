@@ -280,6 +280,46 @@ describe('renderContent', () => {
     expect(ctx.l2.readContract).not.toHaveBeenCalled();
   });
 
+  it('sends the gateway session to the actions that upload', async () => {
+    const ctx = fakeCtx();
+    (ctx.config as unknown as { gateway: Record<string, string> }).gateway = {
+      url: 'https://gateway.example',
+      token: 'tok',
+    };
+
+    await renderContent(
+      ctx,
+      service,
+      PUBLICATION,
+      GENESIS,
+      SAFE,
+      { render: true, publish: true, offer: false },
+      { noteEncrypted: true },
+    );
+
+    const args = renderwithLitActions.mock.calls[0] ?? [];
+    expect(args[11]).toBe('https://gateway.example/kubo');
+    expect(args[14]).toBe('Bearer tok');
+  });
+
+  it('sends no gateway endpoint when the session is absent', async () => {
+    const ctx = fakeCtx();
+
+    await renderContent(
+      ctx,
+      service,
+      PUBLICATION,
+      GENESIS,
+      SAFE,
+      { render: true, publish: true, offer: false },
+      { noteEncrypted: true },
+    );
+
+    const args = renderwithLitActions.mock.calls[0] ?? [];
+    expect(args[11]).toBeUndefined();
+    expect(args[14]).toBeUndefined();
+  });
+
   it('builds the preview URL on the preview gateway', async () => {
     const CID = 'bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy';
     const ctx = fakeCtx();
