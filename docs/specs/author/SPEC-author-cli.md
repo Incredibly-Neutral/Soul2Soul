@@ -1035,8 +1035,8 @@ names the entry that was read back, and the count is the read-back list's length
 **`s2s works remove <genesis|note>`** drops every entry for that genesis. `--publication <address>`
 narrows it to one pair. Removing a pair that is not listed reports `removed: 0` and writes nothing.
 
-A note is a path to a markdown file, or a directory holding the collection manifest, resolved the
-way `works append` resolves it. The command reads that file's frontmatter `genesis` and removes the
+A note is a path to a markdown file, or a directory holding `_collection.md`, resolved the way
+`works append` resolves it. The command reads that file's frontmatter `genesis` and removes the
 entry for it; it does not render or re-hash the note. A note with no frontmatter `genesis` is a
 usage error, and nothing is read from chain or written.
 
@@ -1415,7 +1415,7 @@ is one constant (`IPFS_GATEWAY_BASE`) — serving them from the configured `ipfs
 
 // s2s works remove <genesis|note> [--publication <address>] [--json]
 { action: 'works.remove';
-  genesis: string;
+  genesis: string;                // 0x and 64 hex digits; the note's frontmatter genesis for a note
   publication?: string;            // present only when --publication narrowed it
   removed: number;
   count: number;                   // entries left; absent when removed is 0
@@ -1967,11 +1967,11 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
 ### A folder is one collection
 
 A directory that holds `_collection.md` is one manuscript, not one per file. `upload`, `offer`,
-`preview`, `publish` and `revoke` accept the directory and resolve it to that manifest: the manifest
-is the bundle's own page and supplies `title`, `slug` and `custom`, while every other markdown file
-in the folder is a member in folder order. The bundle is signed once with `public.mediaType`
-`application/vnd.s2s.collection+json`; one encrypt, one CID, one deal, one access set and one
-revocation cover the whole folder. Its body adds the members:
+`preview`, `publish`, `revoke`, `works append` and `works remove` accept the directory and resolve
+it to that manifest: the manifest is the bundle's own page and supplies `title`, `slug` and
+`custom`, while every other markdown file in the folder is a member in folder order. The bundle is
+signed once with `public.mediaType` `application/vnd.s2s.collection+json`; one encrypt, one CID,
+one deal, one access set and one revocation cover the whole folder. Its body adds the members:
 
 ```json
 {
