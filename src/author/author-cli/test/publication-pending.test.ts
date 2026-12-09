@@ -66,6 +66,7 @@ interface Sink {
   out: CliOut;
   data: Record<string, unknown>;
   human: string;
+  warnings: string[];
 }
 
 function capture(): Sink {
@@ -73,11 +74,12 @@ function capture(): Sink {
     out: undefined as unknown as CliOut,
     data: {},
     human: '',
+    warnings: [],
   };
   sink.out = {
     json: true,
     log: () => undefined,
-    warn: () => undefined,
+    warn: (message: string) => sink.warnings.push(message),
     result: (data: unknown, human?: string) => {
       sink.data = data as Record<string, unknown>;
       sink.human = human ?? '';
@@ -139,19 +141,40 @@ interface Harness {
   seams: PublicationPendingSeams;
   resolveSafe: ReturnType<typeof vi.fn>;
   resolveModules: ReturnType<typeof vi.fn>;
+  draftsFor: ReturnType<typeof vi.fn>;
+  authors: ReturnType<typeof vi.fn>;
 }
 
-function harness(options: { publicationModule?: string | undefined } = {}): Harness {
+function harness(
+  options: {
+    publicationModule?: string | undefined;
+    drafts?: (safe: string) => Promise<Map<string, string>>;
+    authors?: Map<string, string>;
+  } = {},
+): Harness {
   const publicationModule =
     'publicationModule' in options ? options.publicationModule : PUBLICATION_MODULE;
   const resolveSafe = vi.fn(() => Promise.resolve({ address: SAFE }));
   const resolveModules = vi.fn(() =>
     Promise.resolve({ configModule: RECORDS, publicationModule }),
   );
+  const draftsFor = vi.fn((_ctx: CliContext, safe: string) =>
+    options.drafts ? options.drafts(safe) : Promise.resolve(new Map<string, string>()),
+  );
+  const authors = vi.fn(() => options.authors ?? new Map<string, string>());
   return {
-    seams: { resolveSafe, resolveModules } as unknown as PublicationPendingSeams,
+    seams: {
+      resolveSafe,
+      resolveModules,
+      readContract: (ctx: CliContext, call: Parameters<CliContext['l2']['readContract']>[0]) =>
+        ctx.l2.readContract(call),
+      draftsFor,
+      authors,
+    } as unknown as PublicationPendingSeams,
     resolveSafe,
     resolveModules,
+    draftsFor,
+    authors,
   };
 }
 
@@ -177,15 +200,15 @@ describe('publication pending', () => {
       count: 2,
       offers: [
         {
+          number: 1,
           genesis: state.offers[0]?.genesis,
           author: AUTHOR,
-          cid: state.offers[0]?.cid,
           timestamp: 1700000000,
         },
         {
+          number: 2,
           genesis: state.offers[1]?.genesis,
           author: AUTHOR,
-          cid: state.offers[1]?.cid,
           timestamp: 1700000060,
         },
       ],
@@ -195,8 +218,8 @@ describe('publication pending', () => {
       `  safe        : ${SAFE}`,
       `  module      : ${PUBLICATION_MODULE}`,
       '  pending offers : 2',
-      `  ${state.offers[0]?.genesis} ${AUTHOR} ${state.offers[0]?.cid} 2023-11-14T22:13:20.000Z`,
-      `  ${state.offers[1]?.genesis} ${AUTHOR} ${state.offers[1]?.cid} 2023-11-14T22:14:20.000Z`,
+      `  1  ${state.offers[0]?.genesis}  ${AUTHOR}  2023-11-14T22:13:20.000Z`,
+      `  2  ${state.offers[1]?.genesis}  ${AUTHOR}  2023-11-14T22:14:20.000Z`,
     ]);
   });
 
@@ -299,6 +322,84 @@ describe('publication pending', () => {
     expect(rows).toHaveLength(149);
     expect(rows.filter((row) => row.genesis === genesis)).toHaveLength(1);
     expect(sink.human.split('\n').filter((line) => line.includes(genesis ?? ''))).toHaveLength(1);
+  });
+
+  it('prints the drafts label in place of the genesis and the pet name in place of the address', async () => {
+    upsertPublication(record());
+    const state: ChainState = { offers: [offer(1700000000, 0)] };
+    const sink = capture();
+    const genesis = state.offers[0]?.genesis ?? '';
+    const h = harness({
+      drafts: () => Promise.resolve(new Map([[genesis.toLowerCase(), 'My Story']])),
+      authors: new Map([[AUTHOR.toLowerCase(), 'zomi']]),
+    });
+
+    await run([], context(sink, readClient(state)), h.seams);
+
+    expect(sink.data.offers).toEqual([
+      {
+        number: 1,
+        genesis,
+        author: AUTHOR,
+        timestamp: 1700000000,
+        label: 'My Story',
+        authorName: 'zomi',
+      },
+    ]);
+    expect(sink.human.split('\n').at(-1)).toBe(
+      '  1  My Story  zomi  2023-11-14T22:13:20.000Z',
+    );
+    expect(h.draftsFor).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the address when no pet name is filed for that Safe', async () => {
+    upsertPublication(record());
+    const state: ChainState = { offers: [offer(1700000000, 0)] };
+    const sink = capture();
+    const h = harness({
+      authors: new Map([['0x00000000000000000000000000000000000000ff', 'someone-else']]),
+    });
+
+    await run([], context(sink, readClient(state)), h.seams);
+
+    expect((sink.data.offers as { authorName?: string }[])[0]?.authorName).toBeUndefined();
+    expect(sink.human).toContain(`  ${AUTHOR}  `);
+  });
+
+  it('degrades an unreadable drafts log to no labels with a warning naming the Safe', async () => {
+    upsertPublication(record());
+    const state: ChainState = { offers: [offer(1700000000, 0)] };
+    const sink = capture();
+    const h = harness({
+      drafts: () => Promise.reject(new Error('rpc refused the page')),
+    });
+
+    await run([], context(sink, readClient(state)), h.seams);
+
+    const genesis = state.offers[0]?.genesis ?? '';
+    expect(sink.data.offers).toEqual([
+      { number: 1, genesis, author: AUTHOR, timestamp: 1700000000 },
+    ]);
+    expect(sink.warnings).toHaveLength(1);
+    expect(sink.warnings[0]).toContain(AUTHOR);
+    expect(sink.warnings[0]).toContain('rpc refused the page');
+  });
+
+  it('numbers two rows in the order the module returns them', async () => {
+    upsertPublication(record());
+    const state: ChainState = { offers: [offer(1700000000, 0), offer(1700000060, 1)] };
+    const sink = capture();
+    const h = harness();
+
+    await run([], context(sink, readClient(state)), h.seams);
+
+    const rows = sink.data.offers as { number: number; genesis: string }[];
+    expect(rows.map((row) => row.number)).toEqual([1, 2]);
+    expect(rows.map((row) => row.genesis)).toEqual(state.offers.map((row) => row.genesis));
+    expect(sink.human.split('\n').slice(4)).toEqual([
+      `  1  ${state.offers[0]?.genesis}  ${AUTHOR}  2023-11-14T22:13:20.000Z`,
+      `  2  ${state.offers[1]?.genesis}  ${AUTHOR}  2023-11-14T22:14:20.000Z`,
+    ]);
   });
 
   it('fails with publication_module_missing when the publication module is absent', async () => {

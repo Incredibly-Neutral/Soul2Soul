@@ -25,6 +25,7 @@ import { publicationManifest } from './publication-manifest';
 // can reach it without the content-command graph.
 import { publicationStoreCommands } from './publication-store';
 import { publicationPending } from './publication-pending';
+import { publicationAccept } from './publication-accept';
 import { draftsList } from './drafts-list';
 import { draftsAppend } from './drafts-append';
 import { draftsLabel } from './drafts-label';
@@ -83,12 +84,13 @@ export const publicationCommands: CommandSpec[] = [
   newPublication,
   publicationManifest,
   publicationPending,
+  publicationAccept,
 ];
 
 /**
  * Help order for `s2s publication --help`: the read of what was recorded first,
- * then the create, then the manifest pin and the pending offers. `list` is a
- * store command, dispatched before `buildContext`.
+ * then the create, then the manifest pin, the pending offers and the accept.
+ * `list` is a store command, dispatched before `buildContext`.
  */
 export const publicationHelpEntries: readonly { name: string; summary: string; params?: string }[] =
   [...publicationStoreCommands, ...publicationCommands];
