@@ -112,6 +112,7 @@ describe('signingContractOwner', () => {
         signer: EOA,
         owners: [EOA, AUTHOR_SAFE],
         hasCode: () => Promise.resolve(true),
+        owns: () => Promise.resolve(true),
       }),
     ).toBeUndefined();
   });
@@ -123,16 +124,30 @@ describe('signingContractOwner', () => {
         signer: EOA,
         owners: [AUTHOR_SAFE],
         hasCode: () => Promise.resolve(true),
+        owns: () => Promise.resolve(true),
       }),
     ).toBe(AUTHOR_SAFE);
   });
 
-  it('refuses two contract owners with owner_ambiguous naming both', async () => {
+  it('picks the contract owner that lists the EOA when several contracts own the Safe', async () => {
+    expect(
+      await signingContractOwner({
+        safe: AUTHOR_SAFE,
+        signer: EOA,
+        owners: [OTHER_SAFE, AUTHOR_SAFE],
+        hasCode: () => Promise.resolve(true),
+        owns: (contract) => Promise.resolve(contract === AUTHOR_SAFE),
+      }),
+    ).toBe(AUTHOR_SAFE);
+  });
+
+  it('refuses two contract owners that both list the EOA with owner_ambiguous', async () => {
     const failure = await signingContractOwner({
       safe: AUTHOR_SAFE,
       signer: EOA,
       owners: [OTHER_SAFE, AUTHOR_SAFE],
       hasCode: () => Promise.resolve(true),
+      owns: () => Promise.resolve(true),
     })
       .then(() => undefined)
       .catch((error: unknown) => error);
@@ -146,11 +161,12 @@ describe('signingContractOwner', () => {
 
   it('keeps the EOA path when no owner has code', async () => {
     const hasCode = (): Promise<boolean> => Promise.resolve(false);
+    const owns = (): Promise<boolean> => Promise.resolve(false);
     expect(
-      await signingContractOwner({ safe: AUTHOR_SAFE, signer: EOA, owners: [], hasCode }),
+      await signingContractOwner({ safe: AUTHOR_SAFE, signer: EOA, owners: [], hasCode, owns }),
     ).toBeUndefined();
     expect(
-      await signingContractOwner({ safe: AUTHOR_SAFE, signer: EOA, owners: [EOA], hasCode }),
+      await signingContractOwner({ safe: AUTHOR_SAFE, signer: EOA, owners: [EOA], hasCode, owns }),
     ).toBeUndefined();
   });
 });
