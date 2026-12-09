@@ -122,6 +122,7 @@ s2s publication new  <name> [--repo <owner/repo>] [--branch <b>] [--author <addr
 s2s publication manifest get [--name <ens>] [--json]                                              # the pin this publication renders, and whether the manifest module carries it
 s2s publication manifest set <version> [--force] [--name <ens>] [--json]                          # move the pin (one userOp from the publication Safe)
 s2s publication pending [--name <ens>] [--json]                                                   # the publication module's pending offers, first 1000
+s2s publication accept  <offer> [--name <ens>] [--json]                                            # admit the Nth pending offer, or the named genesis (one userOp from the publication Safe)
 s2s setup            [--accept-defaults] [--json]                                               # guided first-run config: keep the defaults or paste your own
 s2s config set       <key> <value> [--local] [--json]                                             # write a config value
 s2s config get       <key> [--json]                                                               # effective value for a key
@@ -731,6 +732,39 @@ The chain walk and both lookups live in `core/publication-offers.ts`, with seams
 read, the Safe and module resolvers, the per-Safe label read and the author-name map. `publication
 accept` reads the same list through the same function, so a number printed here is the row accept
 sends.
+
+### Admitting an offer (`s2s publication accept`)
+
+`accept` matches one pending offer. Its argument is one of two forms: a positive integer, meaning
+the Nth row of the list `publication pending` prints, or a 0x 32-byte genesis. The number is a
+position, not an identifier: the list is read at call time through `core/publication-offers.ts`,
+the same function and order `pending` uses, so a number the user saw is the row this run reads
+now, not a row remembered from an earlier run. The publication is resolved like `pending` and
+`manifest`: `--name <ens>` first, otherwise the store's single row.
+
+The refusals happen before anything is sent. A number below 1 or above the count is
+`offer_not_found`, naming the count the module answered. A number inside the count but past the
+rows this run read (the 1000-row cap, or a walk that came up short) is the same code, naming the
+count and the rows read, because that row was not printed. Zero is that case, not a usage error.
+When the walk comes up short and a number resolves against it, one warning says the list changed
+while reading and the row is a position in the module's current order. A genesis that the module
+does not hold is `no_such_offer`, decided by reading `hasOffer` first. An argument that is neither
+form is a usage error.
+
+The write is `admit(genesis)` as one userOp from the publication Safe on Base, encoded from the
+module ABI. It uses the runner `manifest set` uses (`core/publication-runner.ts`): each ERC-4337
+role resolves to its explicit URL, else the gateway's Pimlico route; when a resolved role is that
+route, a transient session is minted for the **publication** Safe, never the author Safe, and never
+stored. The shared runner raises the same `bundler_missing`, `rpc_missing`, `private_key_missing`
+and `gateway_signup_failed` refusals `manifest set` raises.
+
+After the send, the module is read back: `hasOffer(genesis)` must be false and
+`hasAgreement(genesis)` true. Any other pair is `offer_not_admitted`, naming what the chain says.
+The transaction hash is reported only when `genericTx` answered one. The human block is the
+manifest shape: `publication`, `safe`, `offer` (`#N <label-or-genesis>`), `author` (pet name or
+address), and `tx` when present. The JSON is `action: 'publication.accept'`, `name`, `safe`,
+`publicationModule`, `genesis`, `author`, `number` only when the argument was a number, and
+`txHash` only when one was answered.
 
 ### Joining a Safe from a machine with no owner key
 
@@ -1777,8 +1811,13 @@ envelope carries the status and not the action's words.
 
 // s2s publication pending [--name <ens>] [--json]   — read only; still needs a key and both RPCs
 { action: 'publication.pending'; name: string; safe: string; publicationModule: string;
-  count: number; offers: { genesis: string; author: string; cid: string; timestamp: number }[];
+  count: number; offers: { number: number; genesis: string; author: string; timestamp: number;
+    label?: string; authorName?: string }[];
   shown?: number }
+
+// s2s publication accept <offer> [--name <ens>] [--json]   — one admit userOp from the publication Safe
+{ action: 'publication.accept'; name: string; safe: string; publicationModule: string;
+  genesis: string; author: string; number?: number; txHash?: string }
 ```
 
 `feed` is the zero address when Lens feed wiring is not present (current stub). `new` writes the row

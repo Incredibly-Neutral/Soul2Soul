@@ -29,8 +29,7 @@
 // silently pinning a version nothing will ever read.
 // ============================================================================
 
-import { base } from 'viem/chains';
-import type { Address, Hex } from 'viem';
+import type { Address } from 'viem';
 
 import {
   getManifest,
@@ -41,13 +40,15 @@ import {
 } from '@s2s/soul2soul-shared';
 import { S2SRecordsModuleV0_1 } from '@s2s/publication-contracts';
 
-import { createSafeRunner, type SafeRunnerHandle } from '../adapters/tx-runner';
 import { flagBool, type ParsedArgs } from '../lib/args';
 import type { CommandSpec } from '../lib/command';
 import { CliError, UsageError, errorText } from '../lib/errors';
 import type { CliContext } from '../core/context';
-import { gatewayPimlicoUrlFrom } from '../core/gateway';
-import { normalizeSupportOrigin, requestSupport, type SupportSignupInput } from '../core/support';
+import {
+  defaultPublicationRunnerSeams,
+  openPublicationRunner,
+  type PublicationRunnerSeams,
+} from '../core/publication-runner';
 import { targetName } from './helpers';
 
 /** The label column width in both human blocks. */
@@ -61,7 +62,7 @@ interface ResolvedTarget {
 }
 
 /** The chain work a run needs, exposed so tests never reach a network. */
-export interface PublicationManifestSeams {
+export interface PublicationManifestSeams extends PublicationRunnerSeams {
   resolveSafe: (
     l1: CliContext['l1'],
     ensRegistry: Address,
@@ -73,25 +74,13 @@ export interface PublicationManifestSeams {
   ) => Promise<{ configModule: Address | undefined; publicationModule: Address | undefined }>;
   /** With no version, the manifest module's live document. */
   getManifest: (l1: CliContext['l1'], l2: CliContext['l2'], version?: string) => Promise<unknown>;
-  createRunner: (options: {
-    chain: typeof base;
-    rpcUrl: string;
-    privateKey: Hex;
-    bundlerUrl: string;
-    paymasterUrl: string | undefined;
-    entryPointVersion: '0.6' | '0.7';
-    safeVersion: '1.4.1';
-    authToken?: string;
-  }) => Promise<SafeRunnerHandle>;
-  requestSupport: (input: SupportSignupInput) => Promise<{ token: string }>;
 }
 
 const defaultSeams: PublicationManifestSeams = {
   resolveSafe: resolvePublicationSafe,
   resolveModules: resolvePublicationModules,
   getManifest,
-  createRunner: createSafeRunner,
-  requestSupport,
+  ...defaultPublicationRunnerSeams,
 };
 
 /** One key per line, labels aligned to `LABEL_WIDTH`. */
@@ -275,52 +264,9 @@ async function runSet(
     return;
   }
 
-  // Resolve each role on its own: the explicit URL if given, else the
-  // configured gateway's Pimlico route. One role's setting never moves the
-  // other, and an explicit URL is never overwritten by a fallback. A session
-  // is needed only when a resolved role is that route. The stored author bearer
-  // is bound to the author Safe, so a userOp from the publication Safe through
-  // it is refused as a sender mismatch — the failure `new --supported` avoids.
-  const configuredGateway = ctx.config.gateway.url?.trim() ?? '';
-  const gatewayOrigin =
-    configuredGateway === '' ? undefined : normalizeSupportOrigin(configuredGateway);
-  const routedUrl =
-    gatewayOrigin === undefined ? undefined : gatewayPimlicoUrlFrom(gatewayOrigin, base.id);
-  const bundlerUrl = ctx.config.bundler.url ?? routedUrl;
-  const paymasterUrl = ctx.config.paymaster.url ?? routedUrl;
-  if (bundlerUrl === undefined) {
-    throw new CliError(
-      '`manifest set` needs an ERC-4337 bundler — set bundler.url (S2S_BUNDLER_URL) or run `s2s support request`',
-      1,
-      'bundler_missing',
-    );
-  }
-  const routed =
-    routedUrl !== undefined && (bundlerUrl === routedUrl || paymasterUrl === routedUrl);
-  const rpcUrl = ctx.rpcs.L2[0];
-  if (!rpcUrl) throw new CliError('missing L2 RPC endpoint', 1, 'rpc_missing');
-  if (!ctx.config.privateKey) {
-    throw new CliError('missing required setting S2S_PRIVATE_KEY', 1, 'private_key_missing');
-  }
-
-  // The publication Safe, not the author Safe: minted here and set on this
-  // runner only. Nothing is stored, so a later run mints its own.
-  const authToken =
-    routed && gatewayOrigin !== undefined
-      ? await signupForPublication(ctx, target.safe, gatewayOrigin, seams)
-      : undefined;
-
-  const runner = await seams.createRunner({
-    chain: base,
-    rpcUrl,
-    privateKey: ctx.config.privateKey as Hex,
-    bundlerUrl,
-    paymasterUrl,
-    entryPointVersion: ctx.config.entryPoint,
-    safeVersion: '1.4.1',
-    ...(authToken === undefined ? {} : { authToken }),
-  });
-  await runner.connectToExistingSafe(target.safe);
+  // One userOp from the publication Safe. The endpoints, the transient session
+  // for the publication Safe and the runner are shared with `accept`.
+  const runner = await openPublicationRunner(ctx, target.safe, seams, 'manifest set');
 
   // genericTx resolves with the on-chain transaction hash for the Safe runner,
   // but a runner is allowed to answer nothing; the hash is reported, never
@@ -348,34 +294,6 @@ async function runSet(
   ];
   if (typeof hash === 'string' && hash.trim() !== '') lines.push(['tx', hash]);
   out(ctx, { ...payload, changed: true, ...(hash ? { txHash: hash } : {}) }, lines);
-}
-
-/**
- * A paymaster session for the publication Safe on Base, or a fatal error naming
- * the Safe and the chain. Nothing has been sent when this throws.
- */
-async function signupForPublication(
-  ctx: CliContext,
-  safe: Address,
-  origin: string,
-  seams: PublicationManifestSeams,
-): Promise<string> {
-  try {
-    const session = await seams.requestSupport({
-      privateKey: ctx.config.privateKey as Hex,
-      safe,
-      origin,
-      chainId: base.id,
-    });
-    return session.token;
-  } catch (err) {
-    const reason = err instanceof CliError ? err.message : errorText(err);
-    throw new CliError(
-      `paymaster signup for the publication Safe ${safe} on chain ${String(base.id)} failed: ${reason}`,
-      1,
-      'gateway_signup_failed',
-    );
-  }
 }
 
 /** Emit the result, human block prepended by one indented header line. */
