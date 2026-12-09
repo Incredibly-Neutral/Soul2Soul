@@ -55,6 +55,22 @@ async function readNestedOwnerOnChain(input: {
   rpcUrl: string;
 }): Promise<Address | undefined> {
   const client = createPublicClient({ chain: base, transport: http(input.rpcUrl) });
+  const ownerReadFailed = (err: unknown): CliError =>
+    new CliError(
+      `could not read the owners of the publication Safe ${input.safe} from RPC ${input.rpcUrl}: ${errorText(err)}`,
+      1,
+      'owner_read_failed',
+    );
+
+  let code: Hex | undefined;
+  try {
+    code = await client.getBytecode({ address: input.safe });
+  } catch (err) {
+    throw ownerReadFailed(err);
+  }
+  // A counterfactual Safe has no code and no owner list yet; it is EOA-owned.
+  if (code === undefined || code === '0x') return undefined;
+
   try {
     const owners = (await client.readContract({
       address: input.safe,
@@ -64,13 +80,14 @@ async function readNestedOwnerOnChain(input: {
     return await singleContractOwner({
       owners,
       hasCode: async (owner) => {
-        const code = await client.getBytecode({ address: owner });
-        return code !== undefined && code !== '0x' && code.length > 2;
+        const ownerCode = await client.getBytecode({ address: owner });
+        return ownerCode !== undefined && ownerCode !== '0x' && ownerCode.length > 2;
       },
     });
-  } catch {
-    // A counterfactual Safe has no owner list yet; it is EOA-owned.
-    return undefined;
+  } catch (err) {
+    // A deployed Safe whose owners cannot be read is not EOA-owned: stop
+    // rather than sign up as an EOA and be refused as `invalid signature`.
+    throw ownerReadFailed(err);
   }
 }
 
@@ -150,7 +167,17 @@ async function signupForPublication(
   try {
     const rpcUrl = ctx.rpcs.L2[0];
     if (!rpcUrl) throw new CliError('missing L2 RPC endpoint', 1, 'rpc_missing');
-    const signerSafe = await seams.readNestedOwner({ safe, rpcUrl });
+    let signerSafe: Address | undefined;
+    try {
+      signerSafe = await seams.readNestedOwner({ safe, rpcUrl });
+    } catch (err) {
+      if (err instanceof CliError && err.code === 'owner_read_failed') throw err;
+      throw new CliError(
+        `could not read the owners of the publication Safe ${safe} from RPC ${rpcUrl}: ${errorText(err)}`,
+        1,
+        'owner_read_failed',
+      );
+    }
     const session = await seams.requestSupport({
       privateKey: ctx.config.privateKey as Hex,
       safe,
@@ -160,6 +187,7 @@ async function signupForPublication(
     });
     return session.token;
   } catch (err) {
+    if (err instanceof CliError && err.code === 'owner_read_failed') throw err;
     const reason = err instanceof CliError ? err.message : errorText(err);
     throw new CliError(
       `paymaster signup for the publication Safe ${safe} on chain ${String(base.id)} failed: ${reason}`,

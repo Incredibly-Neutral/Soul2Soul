@@ -7,6 +7,8 @@
 import { createServer } from 'node:http';
 
 import {
+  encodeAbiParameters,
+  encodeFunctionData,
   hashTypedData,
   recoverAddress,
   recoverTypedDataAddress,
@@ -16,9 +18,16 @@ import {
 import { privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it, vi } from 'vitest';
 
+import { safeAbi } from '@s2s/soul2soul-shared';
+
 import type { SafeRunnerHandle } from '../src/adapters/tx-runner';
 import type { CliContext } from '../src/core/context';
-import { openPublicationRunner, type PublicationRunnerSeams } from '../src/core/publication-runner';
+import {
+  defaultPublicationRunnerSeams,
+  openPublicationRunner,
+  type PublicationRunnerSeams,
+} from '../src/core/publication-runner';
+import { CliError } from '../src/lib/errors';
 import {
   requestSupport,
   SIGNUP_DOMAIN,
@@ -80,7 +89,62 @@ async function stubGateway(): Promise<{
   };
 }
 
-function context(origin: string): CliContext {
+interface StubServer {
+  url: string;
+  close: () => Promise<void>;
+}
+
+/** One JSON-RPC server; a thrown handler becomes a JSON-RPC error. */
+async function jsonRpcStub(
+  handler: (method: string, params: unknown) => unknown,
+): Promise<StubServer> {
+  const server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (chunk: Buffer) => {
+      raw += chunk.toString();
+    });
+    req.on('end', () => {
+      const parsed = JSON.parse(raw) as { id?: unknown; method: string; params?: unknown };
+      let payload: Record<string, unknown>;
+      try {
+        payload = {
+          jsonrpc: '2.0',
+          id: parsed.id ?? 1,
+          result: handler(parsed.method, parsed.params),
+        };
+      } catch (err) {
+        payload = {
+          jsonrpc: '2.0',
+          id: parsed.id ?? 1,
+          error: {
+            code: -32601,
+            message: err instanceof Error ? err.message : String(err),
+          },
+        };
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(payload));
+    });
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('stub did not bind');
+  return {
+    url: `http://127.0.0.1:${String(address.port)}`,
+    close: async () => {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+      });
+    },
+  };
+}
+
+function context(origin: string, rpcUrl = RPC): CliContext {
   return {
     config: {
       privateKey: KEY,
@@ -91,7 +155,7 @@ function context(origin: string): CliContext {
       paymaster: {},
       gateway: { url: origin },
     },
-    rpcs: { L1: [RPC], L2: [RPC] },
+    rpcs: { L1: [rpcUrl], L2: [rpcUrl] },
     out: { json: true, log: () => undefined, warn: () => undefined, result: () => undefined },
     l1: {},
     l2: {},
@@ -191,6 +255,119 @@ describe('openPublicationRunner signup for a nested publication Safe', () => {
       ).toBe(EOA);
     } finally {
       await gateway.close();
+    }
+  });
+
+  it('stops with owner_read_failed when a deployed Safe’s owners cannot be read', async () => {
+    const gateway = await stubGateway();
+    const rpc = await jsonRpcStub((method) => {
+      switch (method) {
+        case 'eth_getCode':
+          return '0x6080604052';
+        case 'eth_chainId':
+          return `0x${CHAIN_ID.toString(16)}`;
+        case 'eth_call':
+          throw new Error('rpc unavailable');
+        default:
+          throw new Error(`rpc stub: unexpected ${method}`);
+      }
+    });
+    const requestSupportSpy = vi.fn(async () => ({ token: TOKEN }));
+    const seams: PublicationRunnerSeams = {
+      createRunner: async () => runnerHandle(),
+      requestSupport: requestSupportSpy,
+      readNestedOwner: defaultPublicationRunnerSeams.readNestedOwner,
+    };
+
+    try {
+      let caught: unknown;
+      try {
+        await openPublicationRunner(
+          context(gateway.url, rpc.url),
+          PUBLICATION_SAFE,
+          seams,
+          'manifest set',
+        );
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(CliError);
+      expect((caught as CliError).code).toBe('owner_read_failed');
+      expect((caught as CliError).message).toContain(PUBLICATION_SAFE);
+      expect((caught as CliError).message).toContain(rpc.url);
+      expect(requestSupportSpy).not.toHaveBeenCalled();
+      expect(gateway.received, 'a signup was sent for an unreadable Safe').toHaveLength(0);
+    } finally {
+      await Promise.all([gateway.close(), rpc.close()]);
+    }
+  });
+
+  it('takes the EOA signup path when the publication Safe has no code yet', async () => {
+    const gateway = await stubGateway();
+    const rpc = await jsonRpcStub((method) => {
+      switch (method) {
+        case 'eth_getCode':
+          return '0x';
+        case 'eth_chainId':
+          return `0x${CHAIN_ID.toString(16)}`;
+        case 'eth_call':
+          throw new Error('a counterfactual Safe has no owner list to read');
+        default:
+          throw new Error(`rpc stub: unexpected ${method}`);
+      }
+    });
+    const seams: PublicationRunnerSeams = {
+      createRunner: async () => runnerHandle(),
+      requestSupport,
+      readNestedOwner: defaultPublicationRunnerSeams.readNestedOwner,
+    };
+
+    try {
+      await openPublicationRunner(context(gateway.url, rpc.url), PUBLICATION_SAFE, seams, 'accept');
+      const body = gateway.received[0]?.body;
+      expect(body?.signer).toBe(EOA);
+    } finally {
+      await Promise.all([gateway.close(), rpc.close()]);
+    }
+  });
+
+  it('names the one contract owner that has code as signerSafe', async () => {
+    const gateway = await stubGateway();
+    const getOwnersData = encodeFunctionData({ abi: safeAbi, functionName: 'getOwners' });
+    const ownersResult = encodeAbiParameters([{ type: 'address[]' }], [[AUTHOR_SAFE]]);
+    const rpc = await jsonRpcStub((method, params) => {
+      switch (method) {
+        case 'eth_getCode':
+          return '0x6080604052';
+        case 'eth_call': {
+          const call = (params as readonly { data?: string }[])[0];
+          if (call?.data?.startsWith(getOwnersData)) return ownersResult;
+          throw new Error('rpc stub: unexpected eth_call');
+        }
+        case 'eth_chainId':
+          return `0x${CHAIN_ID.toString(16)}`;
+        default:
+          throw new Error(`rpc stub: unexpected ${method}`);
+      }
+    });
+    const seams: PublicationRunnerSeams = {
+      createRunner: async () => runnerHandle(),
+      requestSupport,
+      readNestedOwner: defaultPublicationRunnerSeams.readNestedOwner,
+    };
+
+    try {
+      await openPublicationRunner(
+        context(gateway.url, rpc.url),
+        PUBLICATION_SAFE,
+        seams,
+        'manifest set',
+      );
+      const body = gateway.received[0]?.body;
+      expect(String(body?.signer).toLowerCase()).toBe(AUTHOR_SAFE.toLowerCase());
+    } finally {
+      await Promise.all([gateway.close(), rpc.close()]);
     }
   });
 });
