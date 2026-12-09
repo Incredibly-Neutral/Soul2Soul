@@ -324,18 +324,18 @@ export async function openLiveContext(): Promise<LiveContext> {
     const flags = await Promise.all(
       authors.map(async (author) => ({
         author,
-        authorWhitelisted: (await l2.readContract({
+        authorWhitelisted: await l2.readContract({
           address: publicationModule,
           abi: contracts.S2SPublicationModuleV0_1,
           functionName: 'isWhitelistedAuthor',
           args: [author.safe],
-        })) as boolean,
-        devWhitelisted: (await l2.readContract({
+        }),
+        devWhitelisted: await l2.readContract({
           address: publicationModule,
           abi: contracts.S2SPublicationModuleV0_1,
           functionName: 'isWhitelistedDev',
           args: [author.safe],
-        })) as boolean,
+        }),
       })),
     );
     const listed = flags.filter((entry) => entry.authorWhitelisted).map((entry) => entry.author);
@@ -578,8 +578,8 @@ function readAuthors(configDir: string, env: NodeJS.ProcessEnv): LiveAuthor[] {
 function readStoredAuthors(configDir: string): LiveAuthor[] {
   const store = readJson(join(configDir, 'authors.json')) as AuthorsFile;
   return Object.entries(store.authors ?? {}).flatMap(([name, row]) => {
-    const safe = row?.safe;
-    const key = row?.privateKey;
+    const safe = row.safe;
+    const key = row.privateKey;
     if (typeof safe !== 'string' || !isAddress(safe)) return [];
     if (typeof key !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(key)) return [];
     return [{ name, safe: getAddress(safe), eoa: privateKeyToAccount(key as Hex).address }];
