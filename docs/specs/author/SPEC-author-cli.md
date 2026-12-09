@@ -709,7 +709,9 @@ several contract owners, the contracts that list the signing EOA as an owner are
 exactly one candidate is the Safe, because the outer contract signature is valid only under a
 contract that lists the signer. Two or more candidates, or none, are `owner_ambiguous`, naming the
 publication Safe and the candidate Safes, because one EOA signature cannot name which contract
-approves.
+approves. The EOA signs the author Safe's `SafeMessage` over the EIP-712 pre-image of the SafeOp,
+not its hash: Safe accepts a contract signature only when the bytes handed to `isValidSignature`
+hash to the outer hash (`GS027`).
 
 Name resolution is `--name <ens>` first; otherwise the store's single row is used. Zero or several
 recorded rows is a usage error naming them and asking for `--name`, because a command that moves a

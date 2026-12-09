@@ -2,13 +2,14 @@
 // The nested userOp signer: a publication Safe whose owners include one
 // contract, the author Safe, and whose signing EOA is not itself an owner.
 //
-// A Safe4337Module validates a SafeOp by calling the Safe's `checkSignatures`,
-// and the Safe treats a contract owner differently from an EOA: it calls
-// `isValidSignature(safeOpHash, signature)` on that owner and accepts the
-// Safe's magic value. The author Safe's handler wraps the hash into its own
-// SafeMessage, so the EOA that owns the author Safe signs
-// `SafeMessage(bytes message)` with `message = safeOpHash`, and that 65-byte
-// ECDSA signature is the payload of the outer contract signature.
+// A Safe4337Module validates a SafeOp by calling the Safe's `checkSignatures`
+// with the hash and its pre-image, because Safe rejects a contract signature
+// unless `keccak256(data) == dataHash` (GS027). It calls
+// `isValidSignature(data, signature)` on the contract owner. The author Safe's
+// handler wraps those bytes into its own SafeMessage, so the EOA that owns the
+// author Safe signs `SafeMessage(bytes message)` with `message` = the EIP-712
+// pre-image of the SafeOp hash, and that 65-byte ECDSA signature is the payload
+// of the outer contract signature.
 //
 // The outer encoding is Safe v1.4.1's dynamic signature, the same shape
 // permissionless' `concatSignatures` writes for a WebAuthn owner:
@@ -26,11 +27,15 @@
 
 import {
   concatHex,
+  getTypesForEIP712Domain,
+  hashDomain,
+  hashStruct,
   hashTypedData,
   pad,
   size,
   type Address,
   type Hex,
+  type TypedDataDefinition,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
@@ -92,17 +97,39 @@ export function packContractSignature(verifier: Address, signature: Hex): Hex {
 }
 
 /**
+ * The EIP-712 pre-image of a SafeOp. The module hands these bytes to Safe's
+ * `checkSignatures`, which requires `keccak256(pre-image) == safeOpHash`
+ * (GS027), and the author Safe's handler wraps them into `SafeMessage`.
+ */
+export function safeOpMessageData(definition: TypedDataDefinition): Hex {
+  const domain = definition.domain ?? {};
+  return concatHex([
+    '0x1901',
+    hashDomain({
+      domain,
+      types: { ...definition.types, EIP712Domain: getTypesForEIP712Domain({ domain }) },
+    }),
+    hashStruct({
+      data: definition.message ?? {},
+      primaryType: definition.primaryType ?? 'SafeOp',
+      types: definition.types,
+    }),
+  ]);
+}
+
+/**
  * The complete SafeOp signature for a Safe owned by one contract: the EOA's
- * SafeMessage signature, packed as that contract's dynamic signature.
+ * SafeMessage signature over the pre-image, packed as that contract's dynamic
+ * signature.
  */
 export async function nestedUserOpSignature(input: {
   chainId: number;
   authorSafe: Address;
-  safeOpHash: Hex;
+  safeOp: TypedDataDefinition;
   privateKey: Hex;
 }): Promise<Hex> {
   const inner = await signSafeMessage(
-    { chainId: input.chainId, safe: input.authorSafe, message: input.safeOpHash },
+    { chainId: input.chainId, safe: input.authorSafe, message: safeOpMessageData(input.safeOp) },
     input.privateKey,
   );
   return packContractSignature(input.authorSafe, inner);

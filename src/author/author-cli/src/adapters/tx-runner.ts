@@ -23,7 +23,6 @@ import {
   createPublicClient,
   createWalletClient,
   encodeFunctionData,
-  hashTypedData,
   http,
   keccak256,
   parseAbi as parseHumanReadableAbi,
@@ -511,7 +510,7 @@ export async function createSafeRunner<
       const packed = await nestedUserOpSignature({
         chainId: opts.chain.id,
         authorSafe,
-        safeOpHash: hashTypedData(captured),
+        safeOp: captured,
         privateKey: signerKey,
       });
       return concatHex([wrapper, packed]);
