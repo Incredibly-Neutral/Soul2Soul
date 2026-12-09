@@ -19,8 +19,7 @@ export default defineConfig({
     assetsDir: 'assets',
     rollupOptions: {
       input: {
-        main: resolve(__dirname, 'index.html'),
-        sign: resolve(__dirname, 'sign.html')
+        main: resolve(__dirname, 'index.html')
       },
       output: {
           entryFileNames: '[name].[hash].js',
