@@ -211,14 +211,27 @@ interface AuthorsFile {
 // Secrets
 // ---------------------------------------------------------------------------
 
+const secretValues = new Set<string>();
+
+/** Record an exact configured value so redact() can mask it wherever it appears. */
+export function registerSecret(value: string | undefined): void {
+  const trimmed = value?.trim();
+  if (trimmed !== undefined && trimmed.length >= 8) secretValues.add(trimmed);
+}
+
 /**
- * Redact what must never reach a log. The contract is narrow: a 64-byte hex
- * value is a private key or a signature, and a bearer/query token is a token.
- * The suite's own output is not scrubbed beyond this; addresses and CIDs stay
- * readable because they are public.
+ * Redact what must never reach a log. Registered configured values are masked
+ * first, longest first, so a URL carrying another secret is handled. Then a
+ * 64-byte hex value is a private key or a signature, and a bearer/query token
+ * is a token. Addresses and CIDs stay readable because they are public.
  */
 export function redact(input: string): string {
-  return input
+  let output = input;
+  const secrets = [...secretValues].sort((a, b) => b.length - a.length);
+  for (const secret of secrets) {
+    output = output.replaceAll(secret, '<redacted>');
+  }
+  return output
     .replace(/0x[0-9a-fA-F]{64}/g, '0x<redacted>')
     .replace(/([?&](?:api[-_]?key|key|token|auth)=)[^&\s"']+/gi, '$1<redacted>')
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1<redacted>');
@@ -235,6 +248,15 @@ export function redact(input: string): string {
  */
 export async function openLiveContext(): Promise<LiveContext> {
   const env = loadLiveEnv();
+  registerSecret(env.S2S_PRIVATE_KEY);
+  registerSecret(env.LIT_USAGE_KEY);
+  registerSecret(env.S2S_RPC_L1);
+  registerSecret(env.S2S_RPC_L2);
+  registerSecret(env.MAINNET_RPC_URL);
+  registerSecret(env.BASE_RPC_URL);
+  registerSecret(env.S2S_BUNDLER_URL);
+  registerSecret(env.S2S_KUBO_GATEWAY);
+  registerSecret(env.S2S_GATEWAY_URL);
   const publication = env.S2S_LIVE_PUBLICATION?.trim() ?? DEFAULT_PUBLICATION;
   if (!publication.includes('.')) {
     throw new Error(
@@ -257,6 +279,8 @@ export async function openLiveContext(): Promise<LiveContext> {
     const { binary, version: cliVersion } = resolveBinary(env);
     const authors = readAuthors(configDir, env);
     const config = readCliConfig(binary, childEnv);
+    for (const url of config.rpc.l1) registerSecret(url);
+    for (const url of config.rpc.l2) registerSecret(url);
     preflightEnvSurface(config);
     preflightKeyShadowing(env, configDir);
 

@@ -21,6 +21,7 @@ import {
   expectOk,
   formatRun,
   openLiveContext,
+  redact,
   runCli,
   switchAuthor,
   writeLiveNote,
@@ -91,7 +92,7 @@ describe.skipIf(!LIVE)('live: publish, offer, accept, and revoke against a publi
         );
       }
       expect(
-        foreignJson.error,
+        redact(foreignJson.error),
         `the foreign revoke failed for a reason other than the on-chain author rule; ` +
           `this is not evidence the rule held\n${formatRun(foreignRun)}`,
       ).toMatch(/NotAuthorized|not authorized|genesis author/i);
