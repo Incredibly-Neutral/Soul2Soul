@@ -121,6 +121,7 @@ s2s publication list [--name <ens>] [--json]                                    
 s2s publication new  <name> [--repo <owner/repo>] [--branch <b>] [--author <addr>...] [--owner <addr>...] [--supported] [--json]
 s2s publication manifest get [--name <ens>] [--json]                                              # the pin this publication renders, and whether the manifest module carries it
 s2s publication manifest set <version> [--force] [--name <ens>] [--json]                          # move the pin (one userOp from the publication Safe)
+s2s publication pending [--name <ens>] [--json]                                                   # the publication module's pending offers, first 1000
 s2s setup            [--accept-defaults] [--json]                                               # guided first-run config: keep the defaults or paste your own
 s2s config set       <key> <value> [--local] [--json]                                             # write a config value
 s2s config get       <key> [--json]                                                               # effective value for a key
@@ -685,6 +686,34 @@ carry is refused with `manifest_version_unknown`, naming the version, the read's
 and falls back to the live document at use time, so the write is not fatal — it is just a release
 that every run will say it cannot read. `--force` skips only that check; the write, the read-back and
 the result shape are unchanged.
+
+### The publication's pending offers (`s2s publication pending`)
+
+`s2s publication pending` is a read of the offers the publication module holds. It resolves the name
+like `publication manifest`: `--name <ens>` first, otherwise the store's single row. Zero recorded
+rows names the command that creates one; several name them and ask for `--name`, because a
+read of one publication must not guess which.
+
+The command resolves the publication Safe on L1 and its modules on L2, and reads the publication
+module, not the records module. A Safe with no publication module is `publication_module_missing`,
+naming the Safe and the publication: the publication is not created or its modules are not enabled.
+The command is read-only and writes nothing, but it is a context command like `manifest get`: the
+process builds the context and an EOA runner, so it needs `S2S_PRIVATE_KEY` and both RPCs.
+
+It reads `getOfferCount()`, then `getOffers(offset, limit)` in pages of 100 until the count is
+reached. Each page is clamped to the remaining allowance, so a module that returns more than asked
+cannot exceed the cap, and a genesis already seen is kept once. The walk advances by the rows each
+page returns and stops on an empty page; it stops at 1000 offers. A publication with more prints the
+first 1000 and one line saying how many are not shown, computed from the rows printed; the JSON
+carries the on-chain `count` and adds `shown` only when the cap cut the walk. The walk is a live read
+of a mutable list, so a removal during it can still hide a row, and the header count is the count at
+the first read. If the walk ends short, one `read again` line replaces the remainder and the JSON has
+no `shown`. A failed read is `offers_read_failed` with the RPC's own text.
+
+The human form is the manifest block (`publication`, `safe`, `module`, then `pending offers : <count>`,
+or `none`) followed by one line per offer: `genesis author cid <ISO UTC>`. The timestamp is unix
+seconds on chain and prints as ISO UTC, including milliseconds. The JSON offer keeps the timestamp as
+unix seconds.
 
 ### Joining a Safe from a machine with no owner key
 
@@ -1728,6 +1757,11 @@ envelope carries the status and not the action's words.
 { action: 'publication.manifest'; name: string; safe: string; recordsModule: string;
   version: string; document: string; readable: boolean;
   changed: boolean; txHash?: string }
+
+// s2s publication pending [--name <ens>] [--json]   — read only; still needs a key and both RPCs
+{ action: 'publication.pending'; name: string; safe: string; publicationModule: string;
+  count: number; offers: { genesis: string; author: string; cid: string; timestamp: number }[];
+  shown?: number }
 ```
 
 `feed` is the zero address when Lens feed wiring is not present (current stub). `new` writes the row

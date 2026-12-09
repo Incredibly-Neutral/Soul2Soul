@@ -11,6 +11,31 @@ import { flagString, type ParsedArgs } from '../lib/args';
 import { UsageError } from '../lib/errors';
 import type { RenderOutcome } from '../core/author';
 import type { CliContext } from '../core/context';
+import { readPublications } from '../core/publications';
+
+/**
+ * The publication name: the `--name` flag, or the publications store's single
+ * row. Zero rows points at `publication new`; several rows names them, because
+ * a command that acts on one publication must not guess which.
+ */
+export function targetName(args: ParsedArgs): string {
+  const given = flagString(args.flags, 'name')?.trim();
+  if (given) return given;
+
+  const rows = Object.values(readPublications().publications);
+  if (rows.length === 1) {
+    const only = rows[0];
+    if (only) return only.name;
+  }
+  if (rows.length === 0) {
+    throw new UsageError(
+      'no publications recorded — pass --name <ens> (or create one with `s2s publication new`)',
+    );
+  }
+  throw new UsageError(
+    `several publications recorded (${rows.map((row) => row.name).join(', ')}) — pass --name <ens>`,
+  );
+}
 
 /**
  * Require a single `<note>` positional that points at an existing file.

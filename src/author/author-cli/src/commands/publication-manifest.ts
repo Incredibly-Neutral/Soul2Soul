@@ -42,13 +42,13 @@ import {
 import { S2SRecordsModuleV0_1 } from '@s2s/publication-contracts';
 
 import { createSafeRunner, type SafeRunnerHandle } from '../adapters/tx-runner';
-import { flagBool, flagString, type ParsedArgs } from '../lib/args';
+import { flagBool, type ParsedArgs } from '../lib/args';
 import type { CommandSpec } from '../lib/command';
 import { CliError, UsageError, errorText } from '../lib/errors';
 import type { CliContext } from '../core/context';
 import { gatewayPimlicoUrlFrom } from '../core/gateway';
 import { normalizeSupportOrigin, requestSupport, type SupportSignupInput } from '../core/support';
-import { readPublications } from '../core/publications';
+import { targetName } from './helpers';
 
 /** The label column width in both human blocks. */
 const LABEL_WIDTH = 11;
@@ -97,26 +97,6 @@ const defaultSeams: PublicationManifestSeams = {
 /** One key per line, labels aligned to `LABEL_WIDTH`. */
 function block(lines: [string, string][]): string {
   return lines.map(([label, value]) => `  ${label.padEnd(LABEL_WIDTH)} : ${value}`).join('\n');
-}
-
-/** The publication name: the flag, or the store's single row. */
-function targetName(args: ParsedArgs): string {
-  const given = flagString(args.flags, 'name')?.trim();
-  if (given) return given;
-
-  const rows = Object.values(readPublications().publications);
-  if (rows.length === 1) {
-    const only = rows[0];
-    if (only) return only.name;
-  }
-  if (rows.length === 0) {
-    throw new UsageError(
-      'no publications recorded — pass --name <ens> (or create one with `s2s publication new`)',
-    );
-  }
-  throw new UsageError(
-    `several publications recorded (${rows.map((row) => row.name).join(', ')}) — pass --name <ens>`,
-  );
 }
 
 /** Resolve the name to the Safe and the records module the pin lives on. */
