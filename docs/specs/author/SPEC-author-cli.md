@@ -74,7 +74,8 @@ progress goes to stderr.
 ## Command surface
 
 Top-level bin `s2s`; four groups: `author` (content actions on an existing
-publication), `publication` (publication lifecycle), `config` (CLI settings), and `setup` (the
+publication), `publication` (publication lifecycle; `pub` is an exact alias for this group on every
+path), `config` (CLI settings), and `setup` (the
 guided first-run pass over those settings — see [Config file](#config-file-bring-your-own-infra)).
 The `signer` group is the fifth: a key that joins a Safe it did not create —
 [SPEC-author-signers](SPEC-author-signers.md). The `drafts` group is the sixth: the active author
