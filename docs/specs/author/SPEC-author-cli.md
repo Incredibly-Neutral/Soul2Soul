@@ -479,6 +479,9 @@ public Kubo gateway (`<ipfs.kubo.url>/api/v0`), not the assisted-access gateway:
 that URL server-side without the session bearer. When no Kubo URL is configured, `sourceIpfs` is
 omitted.
 
+The Kubo host itself does not move. `ipfs.kubo.url` stays the read host, and it is what a
+publication records as `dataGateway`; the session host is only the write route.
+
 A 401 from the gateway is `gateway_unauthorized`, naming `s2s support request`: the session expired
 or was revoked, and retrying cannot fix it. The exception is a Pimlico route request that carried
 its own explicit authorization: that 401 is the gateway's answer about that session, so its words

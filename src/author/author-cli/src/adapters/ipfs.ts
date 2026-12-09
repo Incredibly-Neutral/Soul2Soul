@@ -70,9 +70,10 @@ class GatewayIpfs extends S2SIPFSMethods {
     kuboUrl: string | undefined,
     filebaseToken: string | undefined,
   ) {
-    // The real Kubo host never enters the constructor: every fetch below is
-    // built from the session, and the gateway is what terminates it.
-    super(session.url, '', '', filebaseToken, undefined);
+    // The write legs below are built from the session, but the base host stays
+    // the configured Kubo URL: `gateway` is the read host a publication writes
+    // into `dataGateway`, and readers must never be pointed at the proxy.
+    super(kuboUrl ?? '', '', '', filebaseToken, undefined);
     this.session = session;
     this.kuboApiUrl = publicKuboApiUrl(kuboUrl);
   }

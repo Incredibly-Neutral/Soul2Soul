@@ -404,6 +404,14 @@ describe('ipfs routing', () => {
     expect(seen.headers.authorization).toBe(`Bearer ${TOKEN}`);
   });
 
+  it('keeps the configured Kubo read host as the gateway, not the session origin', () => {
+    // ConfigBuilder writes `ipfs.gateway` into the publication config's
+    // `dataGateway`; readers fetch `/ipfs/<cid>` from it, so it must never be
+    // the assisted-access proxy.
+    expect(createIpfs(config(ipfsEnv)).gateway).toBe('kubo.example');
+    expect(createIpfs(noSession(ipfsEnv)).gateway).toBe('kubo.example');
+  });
+
   it('sends Pinata pins to the gateway with the session bearer', async () => {
     stub.reply(200, { IpfsHash: 'bafypin' });
     const cid = await createIpfs(config(ipfsEnv)).uploadToPinata('hello', 'note.txt', 'pinata');
