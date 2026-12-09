@@ -48,7 +48,7 @@ import {
 
 import { safeAbi, type TxCall, type TxRunner } from '@s2s/soul2soul-shared';
 
-import { nestedUserOpSignature, singleContractOwner } from './safe-nested';
+import { nestedUserOpSignature, signingContractOwner } from './safe-nested';
 import type { EntryPointVersion } from '../core/config';
 import { CliError, errorText } from '../lib/errors';
 
@@ -429,7 +429,9 @@ export async function createSafeRunner<
       return;
     }
 
-    const authorSafe = await singleContractOwner({
+    const authorSafe = await signingContractOwner({
+      safe: account.address,
+      signer: owner.address,
       owners,
       hasCode: async (address) => {
         const code = await publicClient.getBytecode({ address });
