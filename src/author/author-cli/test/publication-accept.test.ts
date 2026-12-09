@@ -220,6 +220,7 @@ function harness(
       authors,
       createRunner,
       requestSupport,
+      readNestedOwner: () => Promise.resolve(undefined),
     } as unknown as PublicationAcceptSeams,
     resolveSafe,
     readContract,

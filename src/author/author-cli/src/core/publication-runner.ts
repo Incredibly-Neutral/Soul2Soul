@@ -16,9 +16,13 @@
 // used, and discarded, never written to `gateway.*`.
 // ============================================================================
 
+import { createPublicClient, http } from 'viem';
 import { base } from 'viem/chains';
 import type { Address, Hex } from 'viem';
 
+import { safeAbi } from '@s2s/soul2soul-shared';
+
+import { singleContractOwner } from '../adapters/safe-nested';
 import { createSafeRunner, type SafeRunnerHandle } from '../adapters/tx-runner';
 import { CliError, errorText } from '../lib/errors';
 import type { CliContext } from './context';
@@ -38,11 +42,59 @@ export interface PublicationRunnerSeams {
     authToken?: string;
   }) => Promise<SafeRunnerHandle>;
   requestSupport: (input: SupportSignupInput) => Promise<{ token: string }>;
+  /** The one contract owner of `safe`, or undefined when the EOA signs. */
+  readNestedOwner: (input: {
+    safe: Address;
+    rpcUrl: string;
+  }) => Promise<Address | undefined>;
+}
+
+/** The author Safe when the publication Safe's only owner is a contract. */
+async function readNestedOwnerOnChain(input: {
+  safe: Address;
+  rpcUrl: string;
+}): Promise<Address | undefined> {
+  const client = createPublicClient({ chain: base, transport: http(input.rpcUrl) });
+  const ownerReadFailed = (err: unknown): CliError =>
+    new CliError(
+      `could not read the owners of the publication Safe ${input.safe} from RPC ${input.rpcUrl}: ${errorText(err)}`,
+      1,
+      'owner_read_failed',
+    );
+
+  let code: Hex | undefined;
+  try {
+    code = await client.getBytecode({ address: input.safe });
+  } catch (err) {
+    throw ownerReadFailed(err);
+  }
+  // A counterfactual Safe has no code and no owner list yet; it is EOA-owned.
+  if (code === undefined || code === '0x') return undefined;
+
+  try {
+    const owners = (await client.readContract({
+      address: input.safe,
+      abi: safeAbi,
+      functionName: 'getOwners',
+    })) as readonly Address[];
+    return await singleContractOwner({
+      owners,
+      hasCode: async (owner) => {
+        const ownerCode = await client.getBytecode({ address: owner });
+        return ownerCode !== undefined && ownerCode !== '0x' && ownerCode.length > 2;
+      },
+    });
+  } catch (err) {
+    // A deployed Safe whose owners cannot be read is not EOA-owned: stop
+    // rather than sign up as an EOA and be refused as `invalid signature`.
+    throw ownerReadFailed(err);
+  }
 }
 
 export const defaultPublicationRunnerSeams: PublicationRunnerSeams = {
   createRunner: createSafeRunner,
   requestSupport,
+  readNestedOwner: readNestedOwnerOnChain,
 };
 
 /**
@@ -113,14 +165,29 @@ async function signupForPublication(
   seams: PublicationRunnerSeams,
 ): Promise<string> {
   try {
+    const rpcUrl = ctx.rpcs.L2[0];
+    if (!rpcUrl) throw new CliError('missing L2 RPC endpoint', 1, 'rpc_missing');
+    let signerSafe: Address | undefined;
+    try {
+      signerSafe = await seams.readNestedOwner({ safe, rpcUrl });
+    } catch (err) {
+      if (err instanceof CliError && err.code === 'owner_read_failed') throw err;
+      throw new CliError(
+        `could not read the owners of the publication Safe ${safe} from RPC ${rpcUrl}: ${errorText(err)}`,
+        1,
+        'owner_read_failed',
+      );
+    }
     const session = await seams.requestSupport({
       privateKey: ctx.config.privateKey as Hex,
       safe,
       origin,
       chainId: base.id,
+      ...(signerSafe === undefined ? {} : { signerSafe }),
     });
     return session.token;
   } catch (err) {
+    if (err instanceof CliError && err.code === 'owner_read_failed') throw err;
     const reason = err instanceof CliError ? err.message : errorText(err);
     throw new CliError(
       `paymaster signup for the publication Safe ${safe} on chain ${String(base.id)} failed: ${reason}`,

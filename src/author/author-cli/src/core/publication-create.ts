@@ -3,12 +3,12 @@
 //
 // One flow, host-agnostic: register the ENS subdomain on L1, create the
 // records and publication modules on L2 through the one V0_1 factory, enable
-// them on the Safe, build the content, write the records, and add the extra
-// owners. The factory records a module per (safe, kind); `moduleOf` is the
-// authority, `moduleAddress` is only a prediction to check it against.
+// them on the Safe, build the content, write the records, and hand the Safe to
+// the author Safe. The factory records a module per (safe, kind); `moduleOf` is
+// the authority, `moduleAddress` is only a prediction to check it against.
 // ============================================================================
 
-import { encodeAbiParameters } from 'viem';
+import { encodeAbiParameters, getAddress, type Address } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import {
@@ -26,6 +26,9 @@ import {
   S2SPublicationModulesFactoryV0_1,
   S2SRecordsModuleV0_1,
 } from '@s2s/publication-contracts';
+
+import { predecessorOf } from '../adapters/safe-tx';
+import { CliError } from '../lib/errors';
 
 export const PUBLICATION_MODULE_KIND: `0x${string}` = S2S_MODULE_KIND_PUBLICATION;
 export const RECORDS_MODULE_KIND: `0x${string}` = S2S_MODULE_KIND_RECORDS;
@@ -46,7 +49,10 @@ export interface CreatePublicationInput {
   /** GitHub repository, `owner/repo`. */
   repo: string;
   branch?: string;
-  /** Extra L2 owners (the author Safe). The signing EOA stays an owner. */
+  /**
+   * The author Safe that becomes the only L2 owner. Creation still deploys and
+   * signs as the EOA; the handover is the last write.
+   */
   owners: string[];
 }
 
@@ -253,22 +259,71 @@ export async function createPublication(
   );
   log(`records written for ${input.name}`);
 
+  // Handover is the last write. Once the EOA is off the owner list it can no
+  // longer sign for this Safe, so the records, config and module writes above
+  // are all done by now.
   const extraOwners = dedupeOwners(input.owners, eoa);
-  for (const owner of extraOwners) {
+  if (extraOwners.length > 1) {
+    throw new CliError(
+      `a publication Safe is owned by one author Safe; got ${String(extraOwners.length)} extra owners (${extraOwners.join(', ')})`,
+      1,
+      'publication_owners',
+    );
+  }
+  const authorSafe = extraOwners[0];
+
+  if (authorSafe !== undefined) {
     await deps.runners.l2.genericTx(
       safeL2,
       SAFE_ABI,
       'addOwnerWithThreshold',
-      [owner, 1],
+      [authorSafe, 1],
       false,
     );
-  }
-  for (const owner of extraOwners) {
-    await waitForOwner(deps.runners.l2, safeL2, owner, sleep);
+    await waitForOwner(deps.runners.l2, safeL2, authorSafe, sleep);
+
+    const afterAdd = await readOwners(deps.runners.l2, safeL2);
+    if (
+      afterAdd.length !== 2 ||
+      !afterAdd.some((owner) => sameAddress(owner, authorSafe)) ||
+      !afterAdd.some((owner) => sameAddress(owner, eoa))
+    ) {
+      throw new CliError(
+        `after adding ${authorSafe}, publication Safe ${safeL2} has owners [${afterAdd.join(', ')}]; expected ${authorSafe} and ${eoa}`,
+        1,
+        'publication_owners',
+      );
+    }
+
+    const predecessor = predecessorOf(afterAdd as Address[], eoa);
+    await deps.runners.l2.genericTx(
+      safeL2,
+      SAFE_ABI,
+      'removeOwner',
+      [predecessor, eoa, 1],
+      false,
+    );
+    await waitForOwnerRemoved(deps.runners.l2, safeL2, eoa, sleep);
   }
 
-  const l1Owners = await readOwners(deps.runners.l1, safeL1);
-  const l2Owners = await readOwners(deps.runners.l2, safeL2);
+  const l1Owners = (await readOwners(deps.runners.l1, safeL1)).map((owner) => getAddress(owner));
+  const l2Owners = (await readOwners(deps.runners.l2, safeL2)).map((owner) => getAddress(owner));
+
+  if (l1Owners.length !== 1 || !sameAddress(l1Owners[0] ?? '', eoa)) {
+    throw new CliError(
+      `the L1 Safe ${safeL1} has owners [${l1Owners.join(', ')}]; expected the creating EOA ${eoa}`,
+      1,
+      'publication_owners',
+    );
+  }
+  const expectedL2 = authorSafe === undefined ? eoa : getAddress(authorSafe);
+  if (l2Owners.length !== 1 || !sameAddress(l2Owners[0] ?? '', expectedL2)) {
+    throw new CliError(
+      `publication Safe ${safeL2} has owners [${l2Owners.join(', ')}]; expected ${expectedL2}`,
+      1,
+      'publication_owners',
+    );
+  }
 
   return {
     name: input.name,
@@ -505,6 +560,31 @@ async function waitForOwner(
     if (isOwner === true) return;
     if (attempt === 9) {
       throw new Error(`owner ${owner} was not added to ${safe} after 10 attempts`);
+    }
+    await sleep(1000);
+  }
+}
+
+async function waitForOwnerRemoved(
+  runner: TxRunner,
+  safe: string,
+  owner: string,
+  sleep: (ms: number) => Promise<void>,
+): Promise<void> {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const isOwner = await runner.genericRead(
+      safe as `0x${string}`,
+      SAFE_ABI,
+      'isOwner',
+      [owner],
+    );
+    if (isOwner !== true) return;
+    if (attempt === 9) {
+      throw new CliError(
+        `owner ${owner} is still on ${safe} after 10 attempts`,
+        1,
+        'publication_owners',
+      );
     }
     await sleep(1000);
   }

@@ -9,7 +9,7 @@
 // Two halves, deliberately separate:
 //
 //   the hashing (computeSafeTxHash, packVerifiedSignatures,
-//   addOwnerWithThresholdData, swapOwnerData, predecessorOf,
+//   addOwnerWithThresholdData, removeOwnerData, swapOwnerData, predecessorOf,
 //   execTransactionArgs) is pure and offline. A wrong
 //   hash or a wrong signature encoding fails on chain with no explanation, so it
 //   is pinned by tests rather than discovered in production.
@@ -237,6 +237,24 @@ export function swapOwnerData(prevOwner: Address, oldOwner: Address, newOwner: A
     abi: safeAbi,
     functionName: 'swapOwner',
     args: [prevOwner, oldOwner, newOwner],
+  });
+}
+
+/**
+ * `removeOwner(prevOwner, owner, newThreshold)` — the calldata that takes an
+ * owner off the Safe.
+ *
+ * `prevOwner` is the entry before `owner` in `getOwners()` order, exactly as
+ * `predecessorOf` reads it; `removeOwner` itself only knows the forward link, so
+ * the predecessor is the caller's argument and a wrong one reverts `GS005`.
+ * `newThreshold` may not exceed the owner count left behind, and the Safe
+ * refuses a zero threshold.
+ */
+export function removeOwnerData(prevOwner: Address, owner: Address, threshold: number): Hex {
+  return encodeFunctionData({
+    abi: safeAbi,
+    functionName: 'removeOwner',
+    args: [prevOwner, owner, BigInt(threshold)],
   });
 }
 

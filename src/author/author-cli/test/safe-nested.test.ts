@@ -1,0 +1,139 @@
+// ============================================================================
+// The nested userOp signature, pinned.
+//
+// These vectors are literals, not recomputed from the implementation: a key,
+// a SafeOp hash and the author Safe produce one known 162-byte blob, and the
+// EOA-owned case must stay on the plain 65-byte path.
+// ============================================================================
+
+import {
+  concatHex,
+  hashTypedData,
+  pad,
+  recoverAddress,
+  size,
+  type Address,
+  type Hex,
+} from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import { describe, expect, it } from 'vitest';
+
+import {
+  nestedUserOpSignature,
+  packContractSignature,
+  safeMessageHash,
+  signSafeMessage,
+  singleContractOwner,
+} from '../src/adapters/safe-nested';
+
+const KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d' as const;
+const account = privateKeyToAccount(KEY);
+const AUTHOR_SAFE = '0x3333333333333333333333333333333333333333' as const;
+const EOA = '0x1111111111111111111111111111111111111111' as const;
+const CHAIN_ID = 8453;
+const SAFE_OP_HASH = '0x1111111111111111111111111111111111111111111111111111111111111111' as const;
+
+/** Pinned with the key above; recomputing it would only agree with itself. */
+const INNER_SIGNATURE =
+  '0x8e8079afe8bea087ad433f018bf206e8b7c138f288dfe50a76f13fd91ef0ed0f294874e6a55ac9a3e8771e1b7bcd89b43a2104d4b101fd718f9bd90c6b8710011c' as const;
+
+const PACKED =
+  '0x000000000000000000000000333333333333333333333333333333333333333300000000000000000000000000000000000000000000000000000000000000410000000000000000000000000000000000000000000000000000000000000000418e8079afe8bea087ad433f018bf206e8b7c138f288dfe50a76f13fd91ef0ed0f294874e6a55ac9a3e8771e1b7bcd89b43a2104d4b101fd718f9bd90c6b8710011c' as const;
+
+describe('safeMessageHash', () => {
+  it('is the SafeMessage the author Safe handler validates', () => {
+    expect(safeMessageHash({ chainId: CHAIN_ID, safe: AUTHOR_SAFE, message: SAFE_OP_HASH })).toBe(
+      '0xb7eea333095df723ef78b44c00c7022e39ad0eb80ed7b1ba4d1b63d3fffff108',
+    );
+  });
+});
+
+describe('signSafeMessage', () => {
+  it('recovers to the EOA that owns the author Safe', async () => {
+    const signature = await signSafeMessage(
+      { chainId: CHAIN_ID, safe: AUTHOR_SAFE, message: SAFE_OP_HASH },
+      KEY,
+    );
+    expect(signature).toBe(INNER_SIGNATURE);
+    expect(
+      await recoverAddress({
+        hash: safeMessageHash({ chainId: CHAIN_ID, safe: AUTHOR_SAFE, message: SAFE_OP_HASH }),
+        signature,
+      }),
+    ).toBe(account.address);
+  });
+});
+
+describe('packContractSignature', () => {
+  it('writes the fixed 162-byte layout for one contract signature', () => {
+    expect(packContractSignature(AUTHOR_SAFE, INNER_SIGNATURE)).toBe(PACKED);
+    expect(size(PACKED)).toBe(162);
+  });
+
+  it('starts with the padded verifier, the offset 65 and type 0', () => {
+    const verifier = `0x${PACKED.slice(2, 66)}` as Hex;
+    const offset = BigInt(`0x${PACKED.slice(66, 130)}`);
+    const type = Number(BigInt(`0x${PACKED.slice(130, 132)}`));
+    const length = BigInt(`0x${PACKED.slice(132, 196)}`);
+
+    expect(verifier).toBe(pad(AUTHOR_SAFE, { size: 32 }));
+    expect(offset).toBe(65n);
+    expect(type).toBe(0);
+    expect(length).toBe(65n);
+    expect(`0x${PACKED.slice(196)}`).toBe(INNER_SIGNATURE);
+  });
+
+  it('refuses a payload that is not one ECDSA signature', () => {
+    expect(() => packContractSignature(AUTHOR_SAFE, '0x1234')).toThrow(/65-byte/);
+  });
+});
+
+describe('nestedUserOpSignature', () => {
+  it('packs the EOA signature of the author Safe message', async () => {
+    expect(
+      await nestedUserOpSignature({
+        chainId: CHAIN_ID,
+        authorSafe: AUTHOR_SAFE,
+        safeOpHash: SAFE_OP_HASH,
+        privateKey: KEY,
+      }),
+    ).toBe(PACKED);
+  });
+});
+
+describe('singleContractOwner', () => {
+  it('keeps a one-owner EOA Safe on the plain path', async () => {
+    expect(
+      await singleContractOwner({ owners: [EOA], hasCode: () => Promise.resolve(false) }),
+    ).toBeUndefined();
+  });
+
+  it('names the one owner when it has code', async () => {
+    expect(
+      await singleContractOwner({
+        owners: [AUTHOR_SAFE],
+        hasCode: () => Promise.resolve(true),
+      }),
+    ).toBe(AUTHOR_SAFE);
+  });
+
+  it('leaves more than one owner, or none, on the plain path', async () => {
+    const hasCode = (): Promise<boolean> => Promise.resolve(true);
+    expect(await singleContractOwner({ owners: [], hasCode })).toBeUndefined();
+    expect(await singleContractOwner({ owners: [EOA, AUTHOR_SAFE], hasCode })).toBeUndefined();
+  });
+});
+
+// The plain 65-byte signature is what permissionless already produces; this
+// vector just keeps the two shapes distinguishable at the boundary.
+it('a plain EOA signature is 65 bytes, not the nested 162', () => {
+  const plain: Hex = concatHex([INNER_SIGNATURE]);
+  expect(size(plain)).toBe(65);
+  expect(size(PACKED)).toBe(162);
+});
+
+// Keep the imported types exercised so a narrowing change is visible here.
+it('accepts the vector types', () => {
+  const verifier: Address = AUTHOR_SAFE;
+  expect(hashTypedData({ domain: { chainId: CHAIN_ID, verifyingContract: verifier }, types: { SafeMessage: [{ name: 'message', type: 'bytes' }] }, primaryType: 'SafeMessage', message: { message: SAFE_OP_HASH } })).toBe(safeMessageHash({ chainId: CHAIN_ID, safe: verifier, message: SAFE_OP_HASH }));
+});
