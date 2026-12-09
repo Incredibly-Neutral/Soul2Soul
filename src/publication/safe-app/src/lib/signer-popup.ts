@@ -63,7 +63,14 @@ export function signInPopup(message: string): Promise<string> {
       if (data?.type !== 's2s-signer') return;
 
       if (data.ok) {
-        finish(() => resolve(typeof data.signature === 'string' ? data.signature : ''));
+        // A success without a usable signature is a malformed answer, not an
+        // empty signature to hand to ethers.
+        if (typeof data.signature !== 'string' || data.signature.length === 0) {
+          finish(() => reject(new Error('The signing window returned no signature.')));
+          return;
+        }
+        const signature = data.signature;
+        finish(() => resolve(signature));
       } else {
         finish(() =>
           reject(new Error(typeof data.error === 'string' ? data.error : 'Signing failed.')),

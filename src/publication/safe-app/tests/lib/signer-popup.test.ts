@@ -84,6 +84,17 @@ describe('signInPopup', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('rejects an ok:true answer without a usable signature', async () => {
+    const nonString = signInPopup('hello');
+    deliver({ type: 's2s-signer', ok: true, signature: 42 });
+    await expect(nonString).rejects.toThrow(/no signature/);
+
+    const empty = signInPopup('hello');
+    deliver({ type: 's2s-signer', ok: true, signature: '' });
+    await expect(empty).rejects.toThrow(/no signature/);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('rejects with the error carried by an ok:false message', async () => {
     const pending = signInPopup('hello');
     deliver({ type: 's2s-signer', ok: false, error: 'user rejected the request' });

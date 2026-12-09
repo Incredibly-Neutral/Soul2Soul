@@ -952,4 +952,52 @@ describe('evmSetup / evmRead / signWithSigner', () => {
       delete (globalThis as any).document;
     }
   });
+
+  it('primes EIP-6963 discovery at initialize so the popup opens without a waiting timer', async () => {
+    vi.useFakeTimers();
+    try {
+      const target = new EventTarget();
+      const popup = { closed: false, focus: vi.fn() };
+      const open = vi.fn(() => popup);
+      (globalThis as any).location = { origin: 'https://app.example' };
+      (globalThis as any).document = { baseURI: 'https://app.example/' };
+      (globalThis as any).window = {
+        ethers: eth,
+        ethereum: undefined,
+        addEventListener: target.addEventListener.bind(target),
+        removeEventListener: target.removeEventListener.bind(target),
+        dispatchEvent: target.dispatchEvent.bind(target),
+        open,
+      };
+
+      const si = new SafeIntegration();
+      si.setModuleFactory(FACTORY);
+      const initialized = si.initialize();
+      // Priming only discovers: the empty discovery times out and initialize
+      // opens no popup.
+      await vi.advanceTimersByTimeAsync(400);
+      await initialized;
+      expect(open).not.toHaveBeenCalled();
+
+      const pending = si.signWithSigner('hello');
+      // Only microtasks run here, no timer: the primed discovery is already
+      // settled, so window.open happens inside the click's task.
+      await vi.advanceTimersByTimeAsync(0);
+      expect(open).toHaveBeenCalledTimes(1);
+
+      const answer = new MessageEvent('message', {
+        data: { type: 's2s-signer', ok: true, signature: '0xprimed' },
+        origin: 'https://app.example',
+      });
+      Object.defineProperty(answer, 'source', { value: popup, configurable: true });
+      target.dispatchEvent(answer);
+
+      await expect(pending).resolves.toBe('0xprimed');
+      expect(eth.browserProviderCalls).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      delete (globalThis as any).location;
+      delete (globalThis as any).document;
+    }
+  });
 });

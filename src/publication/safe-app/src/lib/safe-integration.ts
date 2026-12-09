@@ -83,6 +83,16 @@ const NO_INJECTED_PROVIDER =
  */
 const signerProviderCache = new WeakMap<object, Promise<unknown>>();
 
+/**
+ * EIP-6963 discovery already started for this page, keyed by `window`.
+ *
+ * The discovery is primed from `initialize()` so that by the time a publish
+ * click reaches the popup rung the discovery promise is already settled: the
+ * `await` is then a microtask inside the click's task, and `window.open` keeps
+ * the transient activation Chrome and Safari need to allow the popup.
+ */
+const eip6963DiscoveryCache = new WeakMap<object, Promise<unknown>>();
+
 function hasInjectedProvider(): boolean {
   // ethers' BrowserProvider rejects anything without `request`; a truthy
   // non-provider here would fail every publish and skip EIP-6963 for the page.
@@ -115,6 +125,29 @@ function discoverEip6963Provider(): Promise<unknown> {
   });
 }
 
+/** The one discovery promise for this page, started lazily or primed by `initialize()`. */
+function eip6963Discovery(): Promise<unknown> {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+
+  const key = window;
+  const cached = eip6963DiscoveryCache.get(key);
+  if (cached) return cached;
+
+  const pending = discoverEip6963Provider();
+  eip6963DiscoveryCache.set(key, pending);
+  return pending;
+}
+
+/**
+ * Start discovery during `initialize()` without waiting for it. Priming only
+ * looks for a wallet; it never opens the signing popup.
+ */
+function primeSignerDiscovery(): void {
+  if (typeof window === 'undefined') return;
+  if (hasInjectedProvider()) return;
+  void eip6963Discovery();
+}
+
 /**
  * How an auth message gets signed. A provider means this page signs through
  * ethers; a signature means a same-origin popup already signed it because no
@@ -133,7 +166,7 @@ type SignerResolution =
 async function findSignerProvider(message: string): Promise<SignerResolution> {
   if (hasInjectedProvider()) return { kind: 'provider', provider: window.ethereum };
 
-  const announced = await discoverEip6963Provider();
+  const announced = await eip6963Discovery();
   if (announced !== null && announced !== undefined) {
     return { kind: 'provider', provider: announced };
   }
@@ -230,6 +263,8 @@ export class SafeIntegration {
    * Guessing here is what the deleted NAME() scan did.
    */
   async initialize(): Promise<SafeInfo> {
+    primeSignerDiscovery();
+
     try {
       if (typeof SafeAppsSDK === 'undefined') {
         throw new Error('SafeAppsSDK not available');

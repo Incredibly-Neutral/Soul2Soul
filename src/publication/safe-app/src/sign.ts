@@ -7,14 +7,30 @@
 import { ethers } from 'ethers';
 
 const EIP6963_DISCOVERY_MS = 1500;
+const MISSING_MESSAGE = 'This page must be opened from the app with a message to sign.';
+const UNTRUSTED_OPENER = 'This page must be opened from the app, not another site.';
 
 const statusEl = document.getElementById('status');
 const signButton = document.getElementById('sign') as HTMLButtonElement | null;
 
-const message = new URLSearchParams(location.search).get('message') || 'lit actions auth';
+const messageParam = new URLSearchParams(location.search).get('message');
 
 function setStatus(text: string) {
   if (statusEl) statusEl.textContent = text;
+}
+
+/**
+ * Only the app may use this page. A cross-origin opener's `location` throws
+ * when read, which is a refusal too, not an error to surface.
+ */
+function hasTrustedOpener(): boolean {
+  const opener = window.opener as Window | null;
+  if (!opener) return false;
+  try {
+    return opener.location.origin === location.origin;
+  } catch {
+    return false;
+  }
 }
 
 function hasInjectedProvider(): boolean {
@@ -48,16 +64,20 @@ function findProvider(): Promise<unknown> {
 }
 
 function postAnswer(answer: { ok: true; signature: string } | { ok: false; error: string }) {
-  if (!window.opener) {
-    setStatus('This page must be opened from the app.');
+  if (!hasTrustedOpener()) {
+    setStatus(UNTRUSTED_OPENER);
     return;
   }
   window.opener.postMessage({ type: 's2s-signer', ...answer }, location.origin);
 }
 
 async function sign() {
-  if (!window.opener) {
-    setStatus('This page must be opened from the app.');
+  if (messageParam === null) {
+    setStatus(MISSING_MESSAGE);
+    return;
+  }
+  if (!hasTrustedOpener()) {
+    setStatus(UNTRUSTED_OPENER);
     return;
   }
 
@@ -66,8 +86,10 @@ async function sign() {
 
   const provider = await findProvider();
   if (provider === null || provider === undefined) {
-    setStatus('No wallet found in this window.');
+    const error = 'No wallet found in this window.';
+    setStatus(error);
     if (signButton) signButton.disabled = false;
+    postAnswer({ ok: false, error });
     return;
   }
 
@@ -75,7 +97,7 @@ async function sign() {
     const signer = await new ethers.BrowserProvider(
       provider as ConstructorParameters<typeof ethers.BrowserProvider>[0],
     ).getSigner();
-    const signature = await signer.signMessage(message);
+    const signature = await signer.signMessage(messageParam);
     setStatus('Signed.');
     postAnswer({ ok: true, signature });
   } catch (error) {
@@ -83,6 +105,14 @@ async function sign() {
     setStatus(text);
     postAnswer({ ok: false, error: text });
   }
+}
+
+if (messageParam === null) {
+  setStatus(MISSING_MESSAGE);
+  if (signButton) signButton.disabled = true;
+} else if (!hasTrustedOpener()) {
+  setStatus(UNTRUSTED_OPENER);
+  if (signButton) signButton.disabled = true;
 }
 
 signButton?.addEventListener('click', () => {
