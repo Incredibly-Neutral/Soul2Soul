@@ -20,6 +20,8 @@
     "pack:cli": "node scripts/pack-release.mjs",
     "dev": "node esbuild.config.mjs",
     "test": "vitest run --reporter=verbose",
+    "pretest:live": "pnpm build",
+    "test:live": "S2S_LIVE=1 vitest run --config vitest.live.config.ts --reporter=verbose",
     "typecheck": "tsc -noEmit",
     "prepublishOnly": "pnpm run build"
   },
