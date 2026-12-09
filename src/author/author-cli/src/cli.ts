@@ -65,7 +65,7 @@ Groups:
   drafts        The drafts log on the author Safe (list what has been appended)
   works         The author's curated list of published works
   signer        Add or rotate a key on a Safe, list the queue, confirm a proposal
-  publication   Create publications
+  publication   Create publications (alias: pub)
   config        Manage CLI settings (bring-your-own RPC, Kubo, keys)
   support       Ask for paymaster support and keep the gateway session (request/status/logout)
 
@@ -176,7 +176,14 @@ async function main(argv: string[]): Promise<number> {
   const out = createOut(jsonMode);
   const wantHelp = (['help', 'h', 'version'] as const).some((k) => flagBool(discovery.flags, k));
 
-  const group = discovery.positionals[0];
+  // `pub` is the one group alias, and only the group token is normalised: argv
+  // is never rewritten, so a publication name or a flag value that happens to
+  // be `pub` reaches its command exactly as typed. `pub`, `pub --help`,
+  // `pub list`, `pub manifest get`, `pub pending` and `pub accept` resolve as
+  // `publication`, with every offset unchanged because the group token still
+  // sits at positionals[0].
+  const discoveredGroup = discovery.positionals[0];
+  const group = discoveredGroup === 'pub' ? 'publication' : discoveredGroup;
   const action = discovery.positionals[1];
 
   // Top level: version or help or bare invocation.
