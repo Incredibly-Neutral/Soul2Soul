@@ -1,6 +1,5 @@
 // ============================================================================
-// s2s publication publish — republish the site from chain, naming one
-// agreement.
+// s2s publication publish — republish one agreement's manuscript from chain.
 //
 // The argument is the 1-based row of the list `publication agreed` prints, read
 // at call time. The number is a position, not an identifier: the agreement set
@@ -14,18 +13,24 @@
 // rows read. The resolved genesis is then checked with `hasAgreement`; false is
 // `agreement_not_in_force`, naming the genesis and the publication.
 //
-// The write is one reset render through the press action: no note, no offer, no
-// removal. The action drives the update on both chains and writes the new root
-// CID to the name. A render failure is `publish_failed`; a root-CID write that
-// the trace does not report, or reports as failed, is a warning rather than a
-// failed command.
+// The write is one incremental render through the press action: no note, no
+// offer, no removal. The genesis is the only content id, so prep resolves the
+// body from chain and IPFS and derives that page and the listing pages its
+// ripples touch; the action renders those and writes the new root CID to the
+// name. Nothing is reset and the rest of the tree is left as it stands. A render
+// failure is `publish_failed`; a root-CID write that the trace does not report,
+// or reports as failed, is a warning rather than a failed command.
 //
-// A reset always rebuilds the tree and writes the root, and the new root can be
-// identical to the old one. The command reports the root it produced and the
-// write that carried it, never a difference.
+// The page is added under the author Safe the agreement names, so the gate is
+// `canPublish(author Safe)` signed by that Safe's own EOA: a publication Safe
+// owned by the author Safe does not need the EOA on its owner list. A page
+// already at its destination is a refresh and asks nothing.
+//
+// The new root can be identical to the old one. The command reports the root it
+// produced and the write that carried it, never a difference.
 // ============================================================================
 
-import type { Address, Hex } from 'viem';
+import { getAddress, type Hex } from 'viem';
 
 import { toBytes32Id } from '@s2s/soul2soul-shared';
 import { S2SPublicationModuleV0_1 } from '@s2s/publication-contracts';
@@ -36,7 +41,7 @@ import { CliError, UsageError } from '../lib/errors';
 import type { CliContext } from '../core/context';
 import {
   defaultRepublishSeams,
-  republishTree,
+  republishManuscript,
   type RepublishOutcome,
   type RepublishSeams,
 } from '../core/author';
@@ -115,7 +120,7 @@ function notInForce(target: ResolvedAgreementTarget, genesis: Hex): CliError {
   );
 }
 
-/** `s2s publication publish <n> [--name <ens>] [--json]` — the reset render. */
+/** `s2s publication publish <n> [--name <ens>] [--json]` — one manuscript render. */
 export async function runPublicationPublish(
   ctx: CliContext,
   args: ParsedArgs,
@@ -158,11 +163,12 @@ export async function runPublicationPublish(
   if (inForce !== true) throw notInForce(target, genesis);
 
   const service = await seams.openService(ctx, target);
-  const outcome: RepublishOutcome = await republishTree(
+  const outcome: RepublishOutcome = await republishManuscript(
     ctx,
     service,
     target.name,
-    target.safe,
+    genesis,
+    getAddress(row.author),
     { render: seams.render },
   );
 
@@ -199,10 +205,10 @@ export async function runPublicationPublish(
 
 export const publicationPublish: CommandSpec = {
   name: 'publish',
-  summary: "Republish the active publication's site from chain, naming an agreement row.",
+  summary: "Republish the active publication's manuscript for an agreement row.",
   params: '<n>',
   detail:
-    'The row number `publication agreed` printed. One reset render through the press action: the page tree is rebuilt from chain state and its root CID written to the name.',
+    'The row number `publication agreed` printed. One incremental render through the press action: that agreement\'s manuscript and the listing pages its ripples touch are rebuilt and the new root CID written to the name.',
   flags: {
     name: {
       type: 'string',
