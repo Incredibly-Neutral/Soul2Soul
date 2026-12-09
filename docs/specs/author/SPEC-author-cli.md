@@ -907,14 +907,18 @@ ids and `reset: true`, the Lit signature and usage key, the protocol manifest, t
 URL and bearer when one is configured, and both RPCs. The reset-only path skips prep and render:
 the update action starts from an empty tree, rebuilds the page tree from chain state, and writes
 the new root CID to the name on both chains. The action requires an `authorSafeAddress`; a reset run
-never asks its per-page `canPublish` gate, which is gated by publication-Safe ownership instead, so
-the publication Safe is passed and the run signs as that Safe.
+never asks its per-page `canPublish` gate (`jobs` is empty), so the publication Safe is passed there
+and is not read for authority.
+
+The reset is authorised by the signing EOA's membership in the publication Safe's owner list, so a
+Safe owned only by the author Safe refuses the reset (`reset requires publication owner`, surfaced
+as `publish_failed`), the same ownership gap the L1 leg has and one not worked around here.
 
 A render that throws or reports failure is `publish_failed` with the action's own words. A root-CID
 write the trace does not report, or reports as failed, is one warning and never fails the command.
 The human block is `publication`, `safe`, `agreement` (`#N <short genesis>`), `manuscript` (short
 cid), `root`, and `tx` when present. The JSON is `action: 'publication.publish'`, `name`, `safe`,
-`genesis`, `agreement: { position, author, cid }`, `rootCid`, `changed: true`, and `txHash` only
+`genesis`, `agreement: { position, author, cid }`, `rootCid`, and `txHash` only
 when the trace carried one.
 
 ### Joining a Safe from a machine with no owner key
@@ -1998,7 +2002,7 @@ envelope carries the status and not the action's words.
 // s2s publication publish <n> [--name <ens>] [--json]   — one reset render through the press action
 // position is the row read in this run; txHash is present only when the trace carried a root write.
 { action: 'publication.publish'; name: string; safe: string; genesis: string;
-  agreement: { position: number; author: string; cid: string }; rootCid: string; changed: true;
+  agreement: { position: number; author: string; cid: string }; rootCid: string;
   txHash?: string }
 ```
 

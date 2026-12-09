@@ -1242,13 +1242,19 @@ export const defaultRepublishSeams: RepublishSeams = { render: renderwithLitActi
  * A reset-only run (`reset: true`, no content ids) skips prep and render: the
  * update action starts from an empty tree, rebuilds every page from chain state,
  * and writes the new root CID to the name. No note is uploaded and no offer is
- * made. The reset is gated by publication-Safe ownership, so the action signs as
- * that Safe and needs no author Safe identity.
+ * made.
  *
- * `authorSafeAddress` is required by the action's input schema but is read only
- * by the per-page `canPublish` gate, which a reset-only run never asks (`jobs`
- * is empty). It is passed as the publication Safe so a future action that reads
- * it does not receive the signing EOA.
+ * The reset is authorised by the signing EOA's membership in the publication
+ * Safe's owner list. `canReset` is `isOwnerAt(multisig, signerAddress)`, where
+ * `signerAddress` is recovered from the lit-actions signature; the action never
+ * signs as the Safe. A publication Safe owned only by another contract (an author
+ * Safe, say) therefore refuses with the action's own words, `reset requires
+ * publication owner`, which arrives here as `publish_failed`.
+ *
+ * `authorSafeAddress` is required by the action's input schema but a reset-only
+ * run never asks the per-page `canPublish` gate (`jobs` is empty). It is passed as
+ * the publication Safe so a future action that reads it does not receive the
+ * signing EOA.
  */
 export async function republishTree(
   ctx: CliContext,

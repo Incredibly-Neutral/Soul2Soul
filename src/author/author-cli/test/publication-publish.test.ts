@@ -246,7 +246,6 @@ describe('publication publish', () => {
       genesis: row.genesis,
       agreement: { position: 2, author: AUTHOR, cid: row.cid },
       rootCid: ROOT,
-      changed: true,
       txHash: '0xrootwrite',
     });
     expect(sink.human.split('\n')).toEqual([
@@ -268,7 +267,7 @@ describe('publication publish', () => {
 
     await run(['1'], context(sink, { readContract: h.readContract }), h.seams);
 
-    expect(sink.data).toMatchObject({ rootCid: ROOT, changed: true });
+    expect(sink.data).toMatchObject({ rootCid: ROOT });
     expect(sink.data).not.toHaveProperty('txHash');
     expect(sink.warnings).toHaveLength(1);
     expect(sink.warnings[0]).toContain('trace carries no root-CID write result');

@@ -19,6 +19,10 @@
 // CID to the name. A render failure is `publish_failed`; a root-CID write that
 // the trace does not report, or reports as failed, is a warning rather than a
 // failed command.
+//
+// A reset always rebuilds the tree and writes the root, and the new root can be
+// identical to the old one. The command reports the root it produced and the
+// write that carried it, never a difference.
 // ============================================================================
 
 import type { Address, Hex } from 'viem';
@@ -187,7 +191,6 @@ export async function runPublicationPublish(
         cid: row.cid,
       },
       rootCid: outcome.cid,
-      changed: true,
       ...(txHash === undefined ? {} : { txHash }),
     },
     block(lines),
