@@ -2501,7 +2501,13 @@ it with `pnpm -C src/author/author-cli test:live`; `pretest:live` builds the CLI
 command is spawned from `dist/cli.cjs` with `--json`, so a run spends real gas, Lit renders and
 pinning budget. The suite copies `authors.json`, `publications.json` and `custom.json` into a fresh
 temp `XDG_CONFIG_HOME` and never writes the real store; it switches authors through
-`s2s author switch` and reads `S2S_LIVE_ENV_FILE` when set, else the repo-root `.env`.
+`s2s author switch` and reads `S2S_LIVE_ENV_FILE` when set, else the repo-root `.env`. The
+`listed` flow publishes, checks the page, proves a foreign revoke is refused, then revokes; the
+`unlisted` flow has a direct publish refused with `author_not_listed`, then offers, accepts, runs
+`publication publish`, checks the page and revokes. The suite refuses to start when
+`S2S_PRIVATE_KEY`, a project `.s2sconfig.json` `privateKey`, or a copied `custom.json` `privateKey`
+would outrank the stored active author, because `author switch` would then sign as the wrong
+identity.
 
 `S2S_LIVE_AUTHORS` defaults to `test01,test02` and `S2S_LIVE_PUBLICATION` to
 `test.soul2soul.eth`; `S2S_LIVE_FLOW` selects `listed`, `unlisted` or `both` (default) and

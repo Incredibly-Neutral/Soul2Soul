@@ -8,8 +8,9 @@
 //
 // State is isolated in a fresh temp XDG tree. The real `~/.config/s2s` is only
 // read, once, to copy the three store files; every child process writes to the
-// temp copy. A child never receives S2S_PRIVATE_KEY, so the active author in the
-// copied store is the only signer.
+// temp copy. The suite refuses to start if S2S_PRIVATE_KEY, a project key, or a
+// custom.json key would outrank the store, so the active author in the copied
+// store is the only signer.
 // ============================================================================
 
 import { spawnSync } from 'node:child_process';
