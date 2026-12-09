@@ -242,6 +242,63 @@ describe('publication update resolution', () => {
     );
     expect(sink.data.branch).toBe('main');
   });
+
+  it('lets --repo and --branch override the stored row without changing it', async () => {
+    upsertPublication({
+      ...record(),
+      repo: 'stored-owner/stored-repo',
+      branch: 'stored-branch',
+    });
+    const state: ChainState = { records: { config: 'bafyold' } };
+    const sink = capture();
+    const h = harness(state, { configCid: 'bafyold' });
+
+    await run(
+      ['--name', NAME, '--repo', 'flag-owner/flag-repo', '--branch', 'flag-branch'],
+      context(sink, state),
+      h.seams,
+    );
+
+    expect(h.buildAssets).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        owner: 'flag-owner',
+        repo: 'flag-repo',
+        branch: 'flag-branch',
+      }),
+    );
+    expect(h.buildConfig).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        owner: 'flag-owner',
+        repo: 'flag-repo',
+        branch: 'flag-branch',
+      }),
+    );
+    const stored = readPublications().publications[NAME];
+    expect(stored?.repo).toBe('stored-owner/stored-repo');
+    expect(stored?.branch).toBe('stored-branch');
+  });
+
+  it('falls back to the repo record when the stored row has no repo', async () => {
+    upsertPublication({ ...record(), repo: '' });
+    const state: ChainState = {
+      records: { config: 'bafyold', repo: 'onchain-owner/onchain-repo' },
+    };
+    const sink = capture();
+    const h = harness(state, { configCid: 'bafyold' });
+
+    await run(['--name', NAME], context(sink, state), h.seams);
+
+    expect(h.buildAssets).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ owner: 'onchain-owner', repo: 'onchain-repo' }),
+    );
+    expect(h.buildConfig).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ owner: 'onchain-owner', repo: 'onchain-repo' }),
+    );
+  });
 });
 
 describe('publication update write', () => {
