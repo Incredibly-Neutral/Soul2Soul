@@ -3,7 +3,12 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "lib": ["ES2022"],
+    "baseUrl": ".",
+    "paths": {
+      "@s2s/soul2soul-shared": ["src/shared/src"],
+      "@s2s/publication-contracts": ["src/publication/contracts"]
+    },
+    "lib": ["ES2022", "DOM"],
     "types": ["node"],
     "strict": true,
     "noEmit": true,
@@ -12,7 +17,7 @@
     "resolveJsonModule": true,
     "forceConsistentCasingInFileNames": true,
     "isolatedModules": true,
-    "noUncheckedIndexedAccess": true,
+    "noUncheckedIndexedAccess": false,
     "noFallthroughCasesInSwitch": true
   },
   "include": ["test/live/**/*.ts", "vitest.live.config.ts"]

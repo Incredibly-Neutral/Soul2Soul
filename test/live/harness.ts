@@ -361,7 +361,7 @@ export async function openLiveContext(): Promise<LiveContext> {
       );
     }
 
-    const listedAuthor = listed[0];
+    const listedAuthor = listed.at(0);
     if (!listedAuthor) {
       throw new Error('the whitelist read returned no listed author');
     }
@@ -1090,7 +1090,7 @@ function hrefsContainingSlug(html: string, slug: string): string[] {
   const hrefs: string[] = [];
   const pattern = /href\s*=\s*["']([^"']+)["']/gi;
   for (const match of html.matchAll(pattern)) {
-    const href = match[1];
+    const href = match.at(1);
     if (href?.includes(slug)) hrefs.push(href);
   }
   return hrefs;
