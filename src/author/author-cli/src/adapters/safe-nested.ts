@@ -1,6 +1,6 @@
 // ============================================================================
-// The nested userOp signer: a publication Safe whose on-chain owners are
-// exactly one contract, the author Safe.
+// The nested userOp signer: a publication Safe whose owners include one
+// contract, the author Safe, and whose signing EOA is not itself an owner.
 //
 // A Safe4337Module validates a SafeOp by calling the Safe's `checkSignatures`,
 // and the Safe treats a contract owner differently from an EOA: it calls
@@ -33,6 +33,8 @@ import {
   type Hex,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
+
+import { CliError } from '../lib/errors';
 
 /** Safe v1.4.1's `SafeMessage(bytes message)` type, as the handler hashes it. */
 export const SAFE_MESSAGE_TYPES = {
@@ -107,18 +109,43 @@ export async function nestedUserOpSignature(input: {
 }
 
 /**
- * The one owner when it is a contract, otherwise undefined.
+ * The contract the signer must sign as, or undefined for the plain EOA path.
  *
- * A Safe with no owners, more than one owner, or a single EOA owner keeps the
- * plain EOA path. The caller supplies the reads so this stays testable without
- * a chain, and so the same decision serves the runner and the signup.
+ * The signing EOA is the first question: while it is still on the owner list,
+ * its own signature is valid and the EOA path is kept byte for byte. That is
+ * the window `publication new` signs in between adding the author Safe and
+ * removing the EOA.
+ *
+ * Otherwise the owners with code decide. Exactly one is the Safe whose
+ * `isValidSignature` the module will call. None keeps the EOA path: a
+ * counterfactual Safe, or one owned only by EOAs. Two or more is
+ * `owner_ambiguous`, because one EOA signature cannot name which contract
+ * approves.
+ *
+ * The caller supplies the reads so this stays testable without a chain, and so
+ * the same decision serves the runner and the signup.
  */
-export async function singleContractOwner(input: {
+export async function signingContractOwner(input: {
+  /** The publication Safe, named in the ambiguity refusal. */
+  safe: Address;
+  /** The EOA whose signature the userOp or signup will carry. */
+  signer: Address;
   owners: readonly Address[];
   hasCode: (owner: Address) => Promise<boolean>;
 }): Promise<Address | undefined> {
-  if (input.owners.length !== 1) return undefined;
-  const owner = input.owners[0];
-  if (owner === undefined) return undefined;
-  return (await input.hasCode(owner)) ? owner : undefined;
+  const signer = input.signer.toLowerCase();
+  if (input.owners.some((owner) => owner.toLowerCase() === signer)) return undefined;
+
+  const contracts: Address[] = [];
+  for (const owner of input.owners) {
+    if (await input.hasCode(owner)) contracts.push(owner);
+  }
+  if (contracts.length === 0) return undefined;
+  if (contracts.length === 1) return contracts[0];
+
+  throw new CliError(
+    `publication Safe ${input.safe} has ${String(contracts.length)} contract owners (${contracts.join(', ')}); one EOA signature cannot name which contract approves`,
+    1,
+    'owner_ambiguous',
+  );
 }

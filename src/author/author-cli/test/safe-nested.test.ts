@@ -23,8 +23,9 @@ import {
   packContractSignature,
   safeMessageHash,
   signSafeMessage,
-  singleContractOwner,
+  signingContractOwner,
 } from '../src/adapters/safe-nested';
+import { CliError } from '../src/lib/errors';
 
 const KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d' as const;
 const account = privateKeyToAccount(KEY);
@@ -101,26 +102,56 @@ describe('nestedUserOpSignature', () => {
   });
 });
 
-describe('singleContractOwner', () => {
-  it('keeps a one-owner EOA Safe on the plain path', async () => {
+describe('signingContractOwner', () => {
+  const OTHER_SAFE = '0x4444444444444444444444444444444444444444' as const;
+
+  it('keeps the EOA path when the signing EOA is an owner beside one contract', async () => {
     expect(
-      await singleContractOwner({ owners: [EOA], hasCode: () => Promise.resolve(false) }),
+      await signingContractOwner({
+        safe: AUTHOR_SAFE,
+        signer: EOA,
+        owners: [EOA, AUTHOR_SAFE],
+        hasCode: () => Promise.resolve(true),
+      }),
     ).toBeUndefined();
   });
 
-  it('names the one owner when it has code', async () => {
+  it('signs as the one contract owner when the EOA is absent', async () => {
     expect(
-      await singleContractOwner({
+      await signingContractOwner({
+        safe: AUTHOR_SAFE,
+        signer: EOA,
         owners: [AUTHOR_SAFE],
         hasCode: () => Promise.resolve(true),
       }),
     ).toBe(AUTHOR_SAFE);
   });
 
-  it('leaves more than one owner, or none, on the plain path', async () => {
-    const hasCode = (): Promise<boolean> => Promise.resolve(true);
-    expect(await singleContractOwner({ owners: [], hasCode })).toBeUndefined();
-    expect(await singleContractOwner({ owners: [EOA, AUTHOR_SAFE], hasCode })).toBeUndefined();
+  it('refuses two contract owners with owner_ambiguous naming both', async () => {
+    const failure = await signingContractOwner({
+      safe: AUTHOR_SAFE,
+      signer: EOA,
+      owners: [OTHER_SAFE, AUTHOR_SAFE],
+      hasCode: () => Promise.resolve(true),
+    })
+      .then(() => undefined)
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(CliError);
+    expect((failure as CliError).code).toBe('owner_ambiguous');
+    expect((failure as CliError).message).toContain(AUTHOR_SAFE);
+    expect((failure as CliError).message).toContain(OTHER_SAFE);
+    expect((failure as CliError).message).toContain('publication Safe');
+  });
+
+  it('keeps the EOA path when no owner has code', async () => {
+    const hasCode = (): Promise<boolean> => Promise.resolve(false);
+    expect(
+      await signingContractOwner({ safe: AUTHOR_SAFE, signer: EOA, owners: [], hasCode }),
+    ).toBeUndefined();
+    expect(
+      await signingContractOwner({ safe: AUTHOR_SAFE, signer: EOA, owners: [EOA], hasCode }),
+    ).toBeUndefined();
   });
 });
 

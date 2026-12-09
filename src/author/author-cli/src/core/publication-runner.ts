@@ -19,10 +19,11 @@
 import { createPublicClient, http } from 'viem';
 import { base } from 'viem/chains';
 import type { Address, Hex } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 
 import { safeAbi } from '@s2s/soul2soul-shared';
 
-import { singleContractOwner } from '../adapters/safe-nested';
+import { signingContractOwner } from '../adapters/safe-nested';
 import { createSafeRunner, type SafeRunnerHandle } from '../adapters/tx-runner';
 import { CliError, errorText } from '../lib/errors';
 import type { CliContext } from './context';
@@ -42,17 +43,20 @@ export interface PublicationRunnerSeams {
     authToken?: string;
   }) => Promise<SafeRunnerHandle>;
   requestSupport: (input: SupportSignupInput) => Promise<{ token: string }>;
-  /** The one contract owner of `safe`, or undefined when the EOA signs. */
+  /** The contract the signer must sign as, or undefined when the EOA signs. */
   readNestedOwner: (input: {
     safe: Address;
     rpcUrl: string;
+    /** The EOA whose signature the signup carries. */
+    signer: Address;
   }) => Promise<Address | undefined>;
 }
 
-/** The author Safe when the publication Safe's only owner is a contract. */
+/** The author Safe when the publication Safe must be signed as a contract. */
 async function readNestedOwnerOnChain(input: {
   safe: Address;
   rpcUrl: string;
+  signer: Address;
 }): Promise<Address | undefined> {
   const client = createPublicClient({ chain: base, transport: http(input.rpcUrl) });
   const ownerReadFailed = (err: unknown): CliError =>
@@ -77,7 +81,9 @@ async function readNestedOwnerOnChain(input: {
       abi: safeAbi,
       functionName: 'getOwners',
     })) as readonly Address[];
-    return await singleContractOwner({
+    return await signingContractOwner({
+      safe: input.safe,
+      signer: input.signer,
       owners,
       hasCode: async (owner) => {
         const ownerCode = await client.getBytecode({ address: owner });
@@ -85,6 +91,9 @@ async function readNestedOwnerOnChain(input: {
       },
     });
   } catch (err) {
+    // An ambiguous signer is not a read failure: two contract owners stay
+    // `owner_ambiguous`, naming the candidates, rather than being reframed.
+    if (err instanceof CliError && err.code === 'owner_ambiguous') throw err;
     // A deployed Safe whose owners cannot be read is not EOA-owned: stop
     // rather than sign up as an EOA and be refused as `invalid signature`.
     throw ownerReadFailed(err);
@@ -167,11 +176,17 @@ async function signupForPublication(
   try {
     const rpcUrl = ctx.rpcs.L2[0];
     if (!rpcUrl) throw new CliError('missing L2 RPC endpoint', 1, 'rpc_missing');
+    const signer = privateKeyToAccount(ctx.config.privateKey as Hex).address;
     let signerSafe: Address | undefined;
     try {
-      signerSafe = await seams.readNestedOwner({ safe, rpcUrl });
+      signerSafe = await seams.readNestedOwner({ safe, rpcUrl, signer });
     } catch (err) {
-      if (err instanceof CliError && err.code === 'owner_read_failed') throw err;
+      if (
+        err instanceof CliError &&
+        (err.code === 'owner_read_failed' || err.code === 'owner_ambiguous')
+      ) {
+        throw err;
+      }
       throw new CliError(
         `could not read the owners of the publication Safe ${safe} from RPC ${rpcUrl}: ${errorText(err)}`,
         1,
@@ -187,7 +202,12 @@ async function signupForPublication(
     });
     return session.token;
   } catch (err) {
-    if (err instanceof CliError && err.code === 'owner_read_failed') throw err;
+    if (
+      err instanceof CliError &&
+      (err.code === 'owner_read_failed' || err.code === 'owner_ambiguous')
+    ) {
+      throw err;
+    }
     const reason = err instanceof CliError ? err.message : errorText(err);
     throw new CliError(
       `paymaster signup for the publication Safe ${safe} on chain ${String(base.id)} failed: ${reason}`,

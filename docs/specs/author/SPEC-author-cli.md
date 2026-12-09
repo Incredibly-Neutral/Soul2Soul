@@ -696,6 +696,14 @@ be read is `owner_read_failed`, naming the Safe and the RPC, and is never folded
 and the chain, before any userOp is built, and there is no fallback to the EOA path, which the
 paymaster would refuse.
 
+The signer is chosen from the owner list, not its length, by one rule shared by the runner and the
+signup (`signingContractOwner`). If the signing EOA is itself an owner, the EOA path is kept byte for
+byte: this is the window `publication new` signs in between adding the author Safe and removing the
+EOA. Otherwise the owners that have code decide: exactly one means the userOp and the signup are
+made as that Safe; none keeps the EOA path, for a counterfactual Safe or one owned only by EOAs; two
+or more are `owner_ambiguous`, naming the publication Safe and the candidate Safes, because one EOA
+signature cannot name which contract approves.
+
 Name resolution is `--name <ens>` first; otherwise the store's single row is used. Zero or several
 recorded rows is a usage error naming them and asking for `--name`, because a command that moves a
 pin must not guess which publication it moved.
