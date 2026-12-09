@@ -1000,4 +1000,46 @@ describe('evmSetup / evmRead / signWithSigner', () => {
       delete (globalThis as any).document;
     }
   });
+
+  it('signs with a wallet that announces after the primed discovery settled, without opening the popup', async () => {
+    vi.useFakeTimers();
+    try {
+      const target = new EventTarget();
+      const popup = { closed: false, focus: vi.fn() };
+      const open = vi.fn(() => popup);
+      (globalThis as any).location = { origin: 'https://app.example' };
+      (globalThis as any).document = { baseURI: 'https://app.example/' };
+      (globalThis as any).window = {
+        ethers: eth,
+        ethereum: undefined,
+        addEventListener: target.addEventListener.bind(target),
+        removeEventListener: target.removeEventListener.bind(target),
+        dispatchEvent: target.dispatchEvent.bind(target),
+        open,
+      };
+
+      const si = new SafeIntegration();
+      si.setModuleFactory(FACTORY);
+      const initialized = si.initialize();
+      // Discovery settles null; the persistent listener stays installed.
+      await vi.advanceTimersByTimeAsync(400);
+      await initialized;
+
+      const late = { request: vi.fn() };
+      target.dispatchEvent(
+        new CustomEvent('eip6963:announceProvider', { detail: { provider: late } }),
+      );
+
+      const pending = si.signWithSigner('hello');
+      await vi.advanceTimersByTimeAsync(0);
+
+      await expect(pending).resolves.toBe('signed:hello');
+      expect(eth.browserProviderCalls).toEqual([late]);
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      delete (globalThis as any).location;
+      delete (globalThis as any).document;
+    }
+  });
 });

@@ -93,6 +93,30 @@ const signerProviderCache = new WeakMap<object, Promise<unknown>>();
  */
 const eip6963DiscoveryCache = new WeakMap<object, Promise<unknown>>();
 
+/** Windows that already have the persistent announcement listener below. */
+const eip6963ListenerWindows = new WeakSet<object>();
+
+/**
+ * Keep listening for EIP-6963 announcements for the life of the page. A wallet
+ * that announces after the primed discovery has settled null is still reachable
+ * in this frame, so a later announcement replaces the settled-null promise
+ * (keeping the popup path fast) and primes the provider cache used for signing.
+ * Installed once per window; it never opens a popup or signs anything.
+ */
+function installEip6963AnnounceListener(key: object): void {
+  if (eip6963ListenerWindows.has(key)) return;
+  eip6963ListenerWindows.add(key);
+
+  function onAnnounce(event: Event) {
+    const provider = (event as CustomEvent<Eip6963AnnouncementDetail>).detail?.provider;
+    if (provider === null || provider === undefined) return;
+    eip6963DiscoveryCache.set(key, Promise.resolve(provider));
+    signerProviderCache.set(key, Promise.resolve({ kind: 'provider', provider }));
+  }
+
+  window.addEventListener('eip6963:announceProvider', onAnnounce as EventListener);
+}
+
 function hasInjectedProvider(): boolean {
   // ethers' BrowserProvider rejects anything without `request`; a truthy
   // non-provider here would fail every publish and skip EIP-6963 for the page.
@@ -130,6 +154,8 @@ function eip6963Discovery(): Promise<unknown> {
   if (typeof window === 'undefined') return Promise.resolve(null);
 
   const key = window;
+  installEip6963AnnounceListener(key);
+
   const cached = eip6963DiscoveryCache.get(key);
   if (cached) return cached;
 
@@ -198,9 +224,13 @@ function signerProvider(message: string): Promise<SignerResolution> {
   // never becomes an unhandled rejection of its own.
   pending.then(
     (resolution) => {
-      if (resolution.kind !== 'provider') signerProviderCache.delete(key);
+      if (resolution.kind !== 'provider' && signerProviderCache.get(key) === pending) {
+        signerProviderCache.delete(key);
+      }
     },
-    () => signerProviderCache.delete(key),
+    () => {
+      if (signerProviderCache.get(key) === pending) signerProviderCache.delete(key);
+    },
   );
   return pending;
 }
