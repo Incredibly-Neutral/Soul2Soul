@@ -112,6 +112,13 @@ export interface RenderOutcome {
   trace: unknown[];
 }
 
+/** What a reset-only republish reports: the new root and its on-chain write. */
+export interface RepublishOutcome {
+  cid: string;
+  rootTx: RootTxOutcome | undefined;
+  trace: unknown[];
+}
+
 /**
  * Pull the root-CID write outcome out of the update action's trace.
  *
@@ -1220,6 +1227,94 @@ export async function renderContent(
     rootTx,
     trace,
   };
+}
+
+/** The render call a reset-only republish makes, exposed so tests reach no Lit. */
+export interface RepublishSeams {
+  render: typeof renderwithLitActions;
+}
+
+export const defaultRepublishSeams: RepublishSeams = { render: renderwithLitActions };
+
+/**
+ * Republish a site from chain with one reset render.
+ *
+ * A reset-only run (`reset: true`, no content ids) skips prep and render: the
+ * update action starts from an empty tree, rebuilds every page from chain state,
+ * and writes the new root CID to the name. No note is uploaded and no offer is
+ * made. The reset is gated by publication-Safe ownership, so the action signs as
+ * that Safe and needs no author Safe identity.
+ *
+ * `authorSafeAddress` is required by the action's input schema but is read only
+ * by the per-page `canPublish` gate, which a reset-only run never asks (`jobs`
+ * is empty). It is passed as the publication Safe so a future action that reads
+ * it does not receive the signing EOA.
+ */
+export async function republishTree(
+  ctx: CliContext,
+  service: PublicationService,
+  publication: string,
+  publicationSafe: Address,
+  seams: RepublishSeams = defaultRepublishSeams,
+): Promise<RepublishOutcome> {
+  const signature = await ctx.signer.signMessage('lit actions auth');
+  const litUsageKey = requireSetting(ctx.config.lit.usageKey, 'LIT_USAGE_KEY');
+  const protocolInfo = await manifestFor(ctx, service);
+  const gateway = gatewaySessionForConfig(ctx.config);
+
+  let res: Awaited<ReturnType<typeof renderwithLitActions>>;
+  try {
+    res = await seams.render(
+      'publish',
+      ctx.lit,
+      signature,
+      litUsageKey,
+      protocolInfo,
+      null,
+      publicationSafe,
+      publication,
+      [],
+      undefined,
+      ctx.rpcs,
+      gateway === undefined ? undefined : `${gateway.url}/kubo`,
+      undefined,
+      true,
+      gateway === undefined ? undefined : `Bearer ${gateway.token}`,
+    );
+  } catch (error) {
+    throw new CliError(`render failed: ${describeError(error)}`, 1, 'publish_failed');
+  }
+
+  if (!res.success) {
+    throw new CliError(
+      `render failed: ${String(res.error ?? 'unknown render error')}`,
+      1,
+      'publish_failed',
+    );
+  }
+  const cid = res.cid;
+  if (!cid) {
+    throw new CliError('render reported success but produced no root CID', 1, 'publish_failed');
+  }
+
+  const trace = (res.trace ?? []) as unknown[];
+  const rootTx = rootTxFromTrace(trace);
+  if (!rootTx) {
+    ctx.out.warn(
+      'update action reported success but its trace carries no root-CID write result — the on-chain contenthash may be stale',
+    );
+  } else if (!rootTx.success) {
+    ctx.out.warn(
+      `root-CID write failed (${rootTx.hash ? `tx ${rootTx.hash}` : 'no tx hash'}): ${rootTx.error ?? 'unknown error'}`,
+    );
+  } else {
+    ctx.out.log(
+      `✓ root cid written on-chain${rootTx.hash ? ` (tx ${rootTx.hash})` : ''}` +
+        (rootTx.blockNumber != null ? ` block ${rootTx.blockNumber}` : ''),
+    );
+  }
+
+  return { cid, rootTx, trace };
 }
 
 // ===========================================================================

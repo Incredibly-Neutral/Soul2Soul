@@ -29,6 +29,7 @@ import { publicationAgreed } from './publication-agreed';
 import { publicationStoreCommands } from './publication-store';
 import { publicationPending } from './publication-pending';
 import { publicationAccept } from './publication-accept';
+import { publicationPublish } from './publication-publish';
 import { draftsList } from './drafts-list';
 import { draftsAppend } from './drafts-append';
 import { draftsLabel } from './drafts-label';
@@ -91,12 +92,13 @@ export const publicationCommands: CommandSpec[] = [
   publicationAgreed,
   publicationPending,
   publicationAccept,
+  publicationPublish,
 ];
 
 /**
  * Help order for `s2s publication --help`: the read of what was recorded first,
  * then the create, then the manifest pin, the config update, the owners, the
- * agreements in force, the pending offers and the accept.
+ * agreements in force, the pending offers and the accept, then the republish.
  * `list` is a store command, dispatched before `buildContext`.
  */
 export const publicationHelpEntries: readonly { name: string; summary: string; params?: string }[] =
