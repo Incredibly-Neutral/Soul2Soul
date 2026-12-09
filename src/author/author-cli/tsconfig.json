@@ -16,11 +16,5 @@
     "noUncheckedIndexedAccess": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": [
-    "src/**/*.ts",
-    "test/**/*.ts",
-    "test-live/**/*.ts",
-    "vitest.config.ts",
-    "vitest.live.config.ts"
-  ]
+  "include": ["src/**/*.ts", "test/**/*.ts", "vitest.config.ts"]
 }

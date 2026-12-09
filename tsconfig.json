@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.live.json",
+  "include": ["test/live/**/*.ts", "vitest.live.config.ts", "vitest.config.base.ts"]
+}

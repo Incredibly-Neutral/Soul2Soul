@@ -3,13 +3,13 @@
 //
 // This is not part of `pnpm test`. The double gate is intentional:
 //
-//   * vitest.live.config.ts includes only `test-live/**/*.live.test.ts`, and
-//     `pnpm test` uses the package's normal config with `test/**/*.test.ts`;
+//   * vitest.live.config.ts includes only `test/live/**/*.live.test.ts`, and
+//     `pnpm test` uses each package's normal config with `test/**/*.test.ts`;
 //   * the describe below skips unless S2S_LIVE=1, which only `pnpm test:live`
 //     sets.
 //
-// A run spends real gas and real Lit/pinning budget. `pretest:live` builds the
-// CLI first; every command below spawns that built bundle.
+// A run spends real gas and real Lit/pinning budget. There is no build step:
+// every command below spawns the installed `s2s` (S2S_BIN, else on PATH).
 // ============================================================================
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

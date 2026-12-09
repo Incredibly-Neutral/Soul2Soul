@@ -1,10 +1,11 @@
 // ============================================================================
 // Live publish/revoke harness.
 //
-// This file never runs under `pnpm test`: only `test-live/**/*.live.test.ts` is
-// collected by vitest.live.config.ts, and the suite itself skips unless
-// S2S_LIVE=1. It spawns the built `dist/cli.cjs` rather than importing command
-// code, so the suite exercises the envelope a user actually gets, not a seam.
+// The suite lives at `test/live`. It is not part of `pnpm test`; run it from
+// the repo root with `pnpm test:live`. It runs the installed `s2s` (S2S_BIN,
+// else `s2s` on PATH) rather than a package build, so it exercises the envelope
+// a user actually gets, not a seam. There is no build step, and the suite
+// expects the suite authors already stored.
 //
 // State is isolated in a fresh temp XDG tree. The real `~/.config/s2s` is only
 // read, once, to copy the three store files; every child process writes to the
@@ -33,11 +34,8 @@ import { createPublicClient, getAddress, http, isAddress, type Address, type Hex
 import { privateKeyToAccount } from 'viem/accounts';
 import { base, mainnet } from 'viem/chains';
 
-import type { CliConfig } from '../src/core/config';
-
 const HERE = fileURLToPath(new URL('.', import.meta.url));
-const PACKAGE_ROOT = resolve(HERE, '..');
-const REPO_ROOT = resolve(HERE, '../../../..');
+const REPO_ROOT = resolve(HERE, '../..');
 
 const DEFAULT_AUTHORS = 'test01,test02';
 const DEFAULT_PUBLICATION = 'test.soul2soul.eth';
@@ -65,6 +63,17 @@ export interface CliFailure {
 }
 
 export type CliEnvelope = CliSuccess | CliFailure;
+
+export interface LiveCliConfig {
+  environment: string;
+  rpc: { l1: string[]; l2: string[] };
+  lit: { usageKey?: string };
+  bundler: { url?: string };
+  gateway: { url?: string };
+  ipfs: { primary?: { url?: string } };
+  ens: { registry?: string };
+  eoa?: string;
+}
 
 export interface CliRun {
   status: number | null;
@@ -172,10 +181,10 @@ export interface LiveNote {
 
 export interface LiveContext {
   repoRoot: string;
-  packageRoot: string;
   tempRoot: string;
   xdgRoot: string;
-  cliPath: string;
+  binary: string;
+  cliVersion: string;
   env: NodeJS.ProcessEnv;
   publication: string;
   publicationSafe: Address;
@@ -240,23 +249,24 @@ export async function openLiveContext(): Promise<LiveContext> {
     mkdirSync(configDir, { recursive: true, mode: 0o700 });
     chmodSync(xdgRoot, 0o700);
     chmodSync(configDir, 0o700);
-    copyStoreFiles(configDir);
+    copyStoreFiles(configDir, env);
 
     const childEnv: NodeJS.ProcessEnv = { ...env, XDG_CONFIG_HOME: xdgRoot };
     delete childEnv.S2S_PRIVATE_KEY;
 
+    const { binary, version: cliVersion } = resolveBinary(env);
     const authors = readAuthors(configDir, env);
-    const config = await loadCliConfig(publication, configDir, childEnv);
+    const config = readCliConfig(binary, childEnv);
     preflightEnvSurface(config);
     preflightKeyShadowing(env, configDir);
 
     const l1 = createPublicClient({
       chain: mainnet,
-      transport: http(firstRpc(config.rpc.l1, 'L1')),
+      transport: http(firstRpc(config.rpc.l1, 'L1', env, ['S2S_RPC_L1', 'MAINNET_RPC_URL'])),
     });
     const l2 = createPublicClient({
       chain: base,
-      transport: http(firstRpc(config.rpc.l2, 'L2')),
+      transport: http(firstRpc(config.rpc.l2, 'L2', env, ['S2S_RPC_L2', 'BASE_RPC_URL'])),
     });
 
     const shared = await import('@s2s/soul2soul-shared');
@@ -433,12 +443,6 @@ export async function openLiveContext(): Promise<LiveContext> {
     }
 
     const gatewayBases = parseGateways(env.S2S_LIVE_GATEWAY);
-    const cliPath = join(PACKAGE_ROOT, 'dist', 'cli.cjs');
-    if (!existsSync(cliPath)) {
-      throw new Error(
-        `the built CLI is missing at ${cliPath}; run 'pnpm build' in ${PACKAGE_ROOT} (pretest:live does this)`,
-      );
-    }
 
     const runId = Date.now().toString(36);
     const readHasAgreement = async (genesis: string): Promise<boolean> => {
@@ -464,16 +468,17 @@ export async function openLiveContext(): Promise<LiveContext> {
         `${unlistedAuthor.name}=${unlistedAuthor.safe} (unlisted); accept-as=${acceptAuthor.name}`,
     );
     console.log(`live: run=${runId}; temp XDG=${xdgRoot}`);
+    console.log(`live: cli ${cliVersion} (${binary})`);
     console.log(
       `live: gateway read=${gatewayBases.join(', ')}; CLI IPFS=${config.ipfs.primary?.url ?? '(builtin)'}`,
     );
 
     return {
       repoRoot: REPO_ROOT,
-      packageRoot: PACKAGE_ROOT,
       tempRoot,
       xdgRoot,
-      cliPath,
+      binary,
+      cliVersion,
       env: childEnv,
       publication,
       publicationSafe: resolvedSafe,
@@ -512,6 +517,24 @@ function discardTemp(tempRoot: string): void {
 // Environment, config, stores
 // ---------------------------------------------------------------------------
 
+/**
+ * Resolve the CLI the suite will spawn: S2S_BIN when set, else `s2s` on PATH.
+ * The suite runs the installed binary, never a package build, so a binary that
+ * cannot report its version stops the run before any transaction.
+ */
+function resolveBinary(env: NodeJS.ProcessEnv): { binary: string; version: string } {
+  const configured = env.S2S_BIN?.trim();
+  const binary = configured !== undefined && configured.length > 0 ? configured : 's2s';
+  const result = spawnSync(binary, ['--version'], { encoding: 'utf8' });
+  if (result.error || result.status !== 0) {
+    throw new Error(
+      `the paid suite runs the installed CLI; '${binary}' is not runnable ` +
+        '(set S2S_BIN or put s2s on PATH)',
+    );
+  }
+  return { binary, version: result.stdout.trim() };
+}
+
 function loadLiveEnv(): NodeJS.ProcessEnv {
   const explicit = process.env.S2S_LIVE_ENV_FILE?.trim();
   const file = explicit !== undefined && explicit.length > 0 ? explicit : join(REPO_ROOT, '.env');
@@ -531,8 +554,8 @@ function realConfigDir(env: NodeJS.ProcessEnv): string {
   return join(root, 's2s');
 }
 
-function copyStoreFiles(configDir: string): void {
-  const source = realConfigDir(process.env);
+function copyStoreFiles(configDir: string, env: NodeJS.ProcessEnv): void {
+  const source = realConfigDir(env);
   for (const name of STORE_FILES) {
     const from = join(source, name);
     if (!existsSync(from)) continue;
@@ -542,7 +565,7 @@ function copyStoreFiles(configDir: string): void {
   }
   if (!existsSync(join(configDir, 'authors.json'))) {
     throw new Error(
-      `no authors.json at ${join(source, 'authors.json')}; store the suite authors with 's2s author add' first`,
+      `no authors.json at ${join(source, 'authors.json')}; store the suite authors with 's2s author new' first`,
     );
   }
 }
@@ -563,14 +586,14 @@ function readAuthors(configDir: string, env: NodeJS.ProcessEnv): LiveAuthor[] {
     const safe = store.authors?.[name]?.safe;
     if (typeof safe !== 'string' || !isAddress(safe)) {
       throw new Error(
-        `stored author '${name}' has no valid Safe in the copied authors.json; run 's2s author add ${name}' (or check the store) before the suite`,
+        `stored author '${name}' has no valid Safe in the copied authors.json; store it with 's2s author new' (or check the store) before the suite`,
       );
     }
     const key = store.authors?.[name]?.privateKey;
     if (typeof key !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(key)) {
       throw new Error(
         `stored author '${name}' has no usable private key in the copied authors.json; ` +
-          `re-add it with 's2s author add ${name}' before the paid suite`,
+          `store it with 's2s author new' before the paid suite`,
       );
     }
     return { name, safe: getAddress(safe), eoa: privateKeyToAccount(key as Hex).address };
@@ -588,27 +611,68 @@ function readStoredAuthors(configDir: string): LiveAuthor[] {
   });
 }
 
-async function loadCliConfig(
-  publication: string,
-  configDir: string,
-  env: NodeJS.ProcessEnv,
-): Promise<CliConfig> {
-  const { loadConfig } = await import('../src/core/config');
-  try {
-    return loadConfig(env, {
-      userConfigPath: join(configDir, 'custom.json'),
-      projectConfigPath: join(REPO_ROOT, '.s2sconfig.json'),
-      defaultsPath: join(PACKAGE_ROOT, 'defaults.json'),
-      authorsPath: join(configDir, 'authors.json'),
-    });
-  } catch (error) {
+/**
+ * Read the config the installed CLI resolves for the copied store. Secrets are
+ * already masked by the CLI; the values are mapped but never logged.
+ */
+function readCliConfig(binary: string, env: NodeJS.ProcessEnv): LiveCliConfig {
+  const run = spawnCli(binary, ['config', 'list'], env);
+  if (!run.json.ok) {
     throw new Error(
-      `could not load the copied config for ${publication}: ${redact(errorMessage(error))}`,
+      `config list failed (${run.json.code}): ${redact(run.json.error)}\n${formatRun(run)}`,
     );
   }
+
+  const envelope = asRecord(run.json) ?? {};
+  const config = asRecord(envelope.config) ?? {};
+  const derived = asRecord(envelope.derived) ?? {};
+  const rpc = asRecord(config.rpc);
+  const custom = asRecord(rpc?.custom);
+  const lit = asRecord(config.lit);
+  const bundler = asRecord(config.bundler);
+  const gateway = asRecord(config.gateway);
+  const ens = asRecord(config.ens);
+
+  return {
+    environment: text(config.environment) ?? 'prod',
+    rpc: { l1: stringList(custom?.l1), l2: stringList(custom?.l2) },
+    lit: { usageKey: text(lit?.usageKey) },
+    bundler: { url: text(bundler?.url) },
+    gateway: { url: text(gateway?.url) },
+    ipfs: { primary: { url: firstIpfsUrl(asRecord(config.ipfs)) } },
+    ens: { registry: text(ens?.registry) },
+    eoa: text(derived.eoa),
+  };
 }
 
-function preflightEnvSurface(config: CliConfig): void {
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  return value as Record<string, unknown>;
+}
+
+function text(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function stringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((entry): entry is string => typeof entry === 'string')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+}
+
+function firstIpfsUrl(ipfs: Record<string, unknown> | undefined): string | undefined {
+  for (const entry of Object.values(ipfs ?? {})) {
+    const url = text(asRecord(entry)?.url);
+    if (url) return url;
+  }
+  return undefined;
+}
+
+function preflightEnvSurface(config: LiveCliConfig): void {
   if (!config.rpc.l1[0] || !config.rpc.l2[0]) {
     throw new Error(
       'the live suite needs both RPCs: set S2S_RPC_L1 and S2S_RPC_L2 (or MAINNET_RPC_URL / BASE_RPC_URL), ' +
@@ -632,9 +696,10 @@ function preflightEnvSurface(config: CliConfig): void {
         '(S2S_GATEWAY_URL / gateway.url)',
     );
   }
-  if (!config.privateKey) {
+  if (!config.eoa) {
     throw new Error(
-      'the copied author store has no private key for the active author; author writes cannot be signed',
+      'the installed CLI resolved no EOA for the active author; author writes cannot be signed. ' +
+        `Store a key with 's2s author new' and switch to that author`,
     );
   }
 }
@@ -668,10 +733,19 @@ function hasPrivateKeyField(path: string): boolean {
   }
 }
 
-function firstRpc(urls: string[], layer: string): string {
-  const url = urls.find((candidate) => candidate.trim().length > 0);
-  if (!url) throw new Error(`no ${layer} RPC URL resolved`);
-  return url;
+function firstRpc(
+  urls: string[],
+  layer: string,
+  env: NodeJS.ProcessEnv,
+  keys: readonly string[],
+): string {
+  const fromConfig = urls.find((candidate) => candidate.trim().length > 0);
+  if (fromConfig) return fromConfig;
+  for (const key of keys) {
+    const value = env[key]?.trim();
+    if (value) return value;
+  }
+  throw new Error(`no ${layer} RPC URL resolved`);
 }
 
 function usableAddress(value: string | undefined): Address | undefined {
@@ -704,17 +778,22 @@ function readJson(path: string): unknown {
 // ---------------------------------------------------------------------------
 
 /**
- * Spawn the built CLI with `--json`. Stdout is the envelope; stderr is progress
- * and warnings. A missing or malformed envelope is a harness failure, reported
- * with both streams redacted.
+ * Spawn the installed CLI with `--json`. Stdout is the envelope; stderr is
+ * progress and warnings. A missing or malformed envelope is a harness failure,
+ * reported with both streams redacted.
  */
-export function runCli(ctx: LiveContext, args: readonly string[]): CliRun {
-  const result = spawnSync(process.execPath, [ctx.cliPath, ...args, '--json'], {
-    cwd: ctx.repoRoot,
-    env: ctx.env,
+export function spawnCli(
+  binary: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv,
+  timeoutMs = 30 * 60 * 1_000,
+): CliRun {
+  const result = spawnSync(binary, [...args, '--json'], {
+    cwd: REPO_ROOT,
+    env,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
-    timeout: 30 * 60 * 1_000,
+    timeout: timeoutMs,
   });
 
   const stdout = result.stdout;
@@ -740,6 +819,10 @@ export function runCli(ctx: LiveContext, args: readonly string[]): CliRun {
   }
 
   return { status: result.status, stdout, stderr, json: parsed };
+}
+
+export function runCli(ctx: LiveContext, args: readonly string[]): CliRun {
+  return spawnCli(ctx.binary, args, ctx.env);
 }
 
 export function switchAuthor(ctx: LiveContext, name: string): void {

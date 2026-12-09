@@ -2496,11 +2496,12 @@ The `config` group runs with a completely empty environment (no private key, no 
 with `env -i`. End-to-end authoring against live RPCs requires the full env surface (private key,
 Lit keys, Kubo, bundler) and is the manual-acceptance step.
 
-The paid publish/revoke acceptance suite lives in `test-live/` and is not part of `pnpm test`. Run
-it with `pnpm -C src/author/author-cli test:live`; `pretest:live` builds the CLI first, and every
-command is spawned from `dist/cli.cjs` with `--json`, so a run spends real gas, Lit renders and
-pinning budget. The suite copies `authors.json`, `publications.json` and `custom.json` into a fresh
-temp `XDG_CONFIG_HOME` and never writes the real store; it switches authors through
+The paid publish/revoke acceptance suite lives at `test/live/` and is not part of `pnpm test`. Run
+it with `pnpm test:live` from the repo root; it runs the installed `s2s` (`S2S_BIN`, else `s2s` on
+PATH), expects the suite authors already stored, and has no build step. Every command is spawned
+with `--json`, so a run spends real gas, Lit renders and pinning budget. The suite copies
+`authors.json`, `publications.json` and `custom.json` into a fresh temp `XDG_CONFIG_HOME` and
+never writes the real store; it switches authors through
 `s2s author switch` and reads `S2S_LIVE_ENV_FILE` when set, else the repo-root `.env`. The
 `listed` flow publishes, checks the page, proves a foreign revoke is refused, then revokes; the
 `unlisted` flow has a direct publish refused with `author_not_listed`, then offers, accepts, runs
