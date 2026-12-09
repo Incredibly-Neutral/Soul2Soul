@@ -121,6 +121,7 @@ s2s publication list [--name <ens>] [--json]                                    
 s2s publication new  <name> [--repo <owner/repo>] [--branch <b>] [--author <addr>...] [--owner <addr>...] [--supported] [--json]
 s2s publication manifest get [--name <ens>] [--json]                                              # the pin this publication renders, and whether the manifest module carries it
 s2s publication manifest set <version> [--force] [--name <ens>] [--json]                          # move the pin (one userOp from the publication Safe)
+s2s publication update [--name <ens>] [--repo <owner/repo>] [--branch <b>] [--json]               # rebuild the content config and repin its `config` record (one userOp from the publication Safe)
 s2s publication pending [--name <ens>] [--json]                                                   # the publication module's pending offers, first 1000
 s2s publication accept  <offer> [--name <ens>] [--json]                                            # admit the Nth pending offer, or the named genesis (one userOp from the publication Safe)
 s2s setup            [--accept-defaults] [--json]                                               # guided first-run config: keep the defaults or paste your own
@@ -704,6 +705,37 @@ carry is refused with `manifest_version_unknown`, naming the version, the read's
 and falls back to the live document at use time, so the write is not fatal — it is just a release
 that every run will say it cannot read. `--force` skips only that check; the write, the read-back and
 the result shape are unchanged.
+
+### The publication's content config (`s2s publication update`)
+
+The config record names the publication's templates, assets and mapping. `update` rebuilds it from
+the GitHub repo and writes the new CID into `config` on the records module — a config-only refresh,
+not a manifest pin and not a note publish. Resolution is `manifest`'s: `--name <ens>` first,
+otherwise the store's single row, with zero or several rows a usage error naming them and asking for
+`--name`.
+
+The source is `--repo <owner/repo>` and `--branch <branch>` when given, else the stored row's repo and
+branch, else `getRecord('repo')` and `getRecord('branch')` on the records module. A missing repo is a
+usage error naming what to pass; an empty branch is legal and means the repo default, recorded that
+way at creation, so it resolves exactly as `publication new` does.
+
+The current config is read first with `getRecord('config')`. An unreadable record is
+`config_unreadable`, naming the records module. An empty record is legal: the publication has no
+config yet, a fresh one is built, and the run warns which case it is. `AssetsBuilder.buildAssets`
+receives that existing config CID, then `ConfigBuilder.buildConfig` receives the asset CID and the
+commit SHA. Both builders merge onto the existing config, so a template or mapping edited by hand
+survives the refresh.
+
+When the rebuilt CID equals the record's, the run sends nothing and reports `changed: false` with
+`config    : <cid> (unchanged)`. Otherwise it sends one `setRecord('config', <cid>)` userOp from the
+publication Safe through the runner `manifest set` uses, reads the record back, and fails with
+`config_not_written` rather than reporting a write that did not land. The human block prints
+`config    : <new> (was <old>)`, or `(was none)` when there was no record, plus the tx hash when the
+runner answered one.
+
+After a successful chain write the row's `configCid` moves to the new CID so the store does not
+drift. A store write failure is a warning, not a failed command: the chain is the truth and the row
+is a cache of it.
 
 ### The publication's pending offers (`s2s publication pending`)
 
@@ -1824,6 +1856,12 @@ envelope carries the status and not the action's words.
 // version is the requested pin after the write; document is the version the pin now names.
 { action: 'publication.manifest'; name: string; safe: string; recordsModule: string;
   version: string; document: string; readable: boolean;
+  changed: boolean; txHash?: string }
+
+// s2s publication update [--name <ens>] [--repo <owner/repo>] [--branch <b>] [--json]
+// previousConfigCid is null when the record was empty; txHash is present only after a write.
+{ action: 'publication.update'; name: string; safe: string; recordsModule: string;
+  repo: string; branch: string; configCid: string; previousConfigCid: string | null;
   changed: boolean; txHash?: string }
 
 // s2s publication pending [--name <ens>] [--json]   — read only; still needs a key and both RPCs
