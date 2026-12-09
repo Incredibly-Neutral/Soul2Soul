@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url';
 
 import { parse as parseDotenv } from 'dotenv';
 import { createPublicClient, getAddress, http, isAddress, type Address, type Hex } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 import { base, mainnet } from 'viem/chains';
 
 import type { CliConfig } from '../src/core/config';
@@ -158,6 +159,7 @@ export interface PublicationPublishResult extends CliSuccess {
 export interface LiveAuthor {
   name: string;
   safe: Address;
+  eoa: Address;
 }
 
 export interface LiveNote {
@@ -322,22 +324,28 @@ export async function openLiveContext(): Promise<LiveContext> {
     const flags = await Promise.all(
       authors.map(async (author) => ({
         author,
-        listed: await l2.readContract({
+        authorWhitelisted: (await l2.readContract({
           address: publicationModule,
           abi: contracts.S2SPublicationModuleV0_1,
           functionName: 'isWhitelistedAuthor',
           args: [author.safe],
-        }),
+        })) as boolean,
+        devWhitelisted: (await l2.readContract({
+          address: publicationModule,
+          abi: contracts.S2SPublicationModuleV0_1,
+          functionName: 'isWhitelistedDev',
+          args: [author.safe],
+        })) as boolean,
       })),
     );
-    const listed = flags.filter((entry) => entry.listed).map((entry) => entry.author);
+    const listed = flags.filter((entry) => entry.authorWhitelisted).map((entry) => entry.author);
     const listedPairs = authors.map((author) => `${author.name} ${author.safe}`).join(' and ');
 
     if (listed.length !== 1) {
       throw new Error(
-        `${publication} (${resolvedSafe}) whitelists ${String(listed.length)} of the suite authors: ` +
-          `${listedPairs}. Whitelist exactly one from the publication Safe (safe-app → Whitelists tab), ` +
-          'or remove one from that list, before running the paid suite.',
+        `${publication} (${resolvedSafe}) whitelists ${String(listed.length)} of the suite authors as authors: ` +
+          `${listedPairs}. Whitelist exactly one as an author and the other as a developer from the publication Safe ` +
+          '(safe-app → Whitelists tab) before running the paid suite.',
       );
     }
 
@@ -345,16 +353,64 @@ export async function openLiveContext(): Promise<LiveContext> {
     if (!listedAuthor) {
       throw new Error('the whitelist read returned no listed author');
     }
-    const unlistedAuthor = authors.find((author) => author.name !== listedAuthor.name);
-    if (!unlistedAuthor) {
+    const unlistedEntry = flags.find((entry) => entry.author.name !== listedAuthor.name);
+    if (!unlistedEntry) {
       throw new Error('could not split the two suite authors into listed/unlisted');
+    }
+    const unlistedAuthor = unlistedEntry.author;
+    if (!unlistedEntry.devWhitelisted) {
+      throw new Error(
+        `${unlistedAuthor.name} ${unlistedAuthor.safe} is neither a whitelisted author nor a whitelisted ` +
+          `developer for ${publication} (${resolvedSafe}); the press gate refuses a page for a Safe that is ` +
+          'neither the publication Safe, an author, nor a dev. Add that Safe under Developers on the safe-app ' +
+          'Whitelists tab before running the paid suite.',
+      );
     }
 
     const acceptName = env.S2S_LIVE_ACCEPT_AUTHOR?.trim() ?? listedAuthor.name;
-    const acceptAuthor = authors.find((author) => author.name === acceptName);
+    const storedAuthors = readStoredAuthors(configDir);
+    const acceptAuthor = storedAuthors.find((author) => author.name === acceptName);
     if (!acceptAuthor) {
       throw new Error(
-        `S2S_LIVE_ACCEPT_AUTHOR '${acceptName}' is not one of ${authors.map((a) => a.name).join(', ')}`,
+        `S2S_LIVE_ACCEPT_AUTHOR '${acceptName}' is not a stored author in authors.json; ` +
+          `expected one of ${storedAuthors.map((author) => author.name).join(', ')}`,
+      );
+    }
+
+    const owners = (await l2.readContract({
+      address: resolvedSafe,
+      abi: shared.safeAbi,
+      functionName: 'getOwners',
+    })) as readonly Address[];
+    const ownerSet = new Set(owners.map((owner) => owner.toLowerCase()));
+    let acceptCanSign =
+      ownerSet.has(acceptAuthor.eoa.toLowerCase()) || ownerSet.has(acceptAuthor.safe.toLowerCase());
+    if (!acceptCanSign) {
+      for (const owner of owners) {
+        const code = await l2.getCode({ address: owner });
+        if (!code || code === '0x') continue;
+        try {
+          const answers = await l2.readContract({
+            address: owner,
+            abi: shared.safeAbi,
+            functionName: 'isOwner',
+            args: [acceptAuthor.eoa],
+          });
+          if (answers) {
+            acceptCanSign = true;
+            break;
+          }
+        } catch {
+          // An owner that does not answer isOwner is not a signing surface for this EOA.
+        }
+      }
+    }
+    if (!acceptCanSign) {
+      throw new Error(
+        `publication accept cannot sign for ${publication} (${resolvedSafe}): accept author ` +
+          `'${acceptAuthor.name}' safe ${acceptAuthor.safe} eoa ${acceptAuthor.eoa} is not a direct owner ` +
+          'and no contract owner reports it as an owner. Add that Safe as an owner, pick ' +
+          'S2S_LIVE_ACCEPT_AUTHOR=<owner>, or accept manually.',
       );
     }
 
@@ -515,7 +571,18 @@ function readAuthors(configDir: string, env: NodeJS.ProcessEnv): LiveAuthor[] {
           `re-add it with 's2s author add ${name}' before the paid suite`,
       );
     }
-    return { name, safe: getAddress(safe) };
+    return { name, safe: getAddress(safe), eoa: privateKeyToAccount(key as Hex).address };
+  });
+}
+
+function readStoredAuthors(configDir: string): LiveAuthor[] {
+  const store = readJson(join(configDir, 'authors.json')) as AuthorsFile;
+  return Object.entries(store.authors ?? {}).flatMap(([name, row]) => {
+    const safe = row?.safe;
+    const key = row?.privateKey;
+    if (typeof safe !== 'string' || !isAddress(safe)) return [];
+    if (typeof key !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(key)) return [];
+    return [{ name, safe: getAddress(safe), eoa: privateKeyToAccount(key as Hex).address }];
   });
 }
 
