@@ -437,6 +437,18 @@ export async function createSafeRunner<
         const code = await publicClient.getBytecode({ address });
         return code !== undefined && code !== '0x' && code.length > 2;
       },
+      owns: async (contract) => {
+        try {
+          return (await publicClient.readContract({
+            address: contract,
+            abi: safeAbi,
+            functionName: 'isOwner',
+            args: [owner.address],
+          })) as boolean;
+        } catch {
+          return false;
+        }
+      },
     });
     if (authorSafe === undefined) return;
 

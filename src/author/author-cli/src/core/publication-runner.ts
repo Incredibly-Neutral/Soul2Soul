@@ -89,6 +89,18 @@ async function readNestedOwnerOnChain(input: {
         const ownerCode = await client.getBytecode({ address: owner });
         return ownerCode !== undefined && ownerCode !== '0x' && ownerCode.length > 2;
       },
+      owns: async (contract) => {
+        try {
+          return (await client.readContract({
+            address: contract,
+            abi: safeAbi,
+            functionName: 'isOwner',
+            args: [input.signer],
+          })) as boolean;
+        } catch {
+          return false;
+        }
+      },
     });
   } catch (err) {
     // An ambiguous signer is not a read failure: two contract owners stay

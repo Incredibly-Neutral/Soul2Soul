@@ -118,9 +118,12 @@ export async function nestedUserOpSignature(input: {
  *
  * Otherwise the owners with code decide. Exactly one is the Safe whose
  * `isValidSignature` the module will call. None keeps the EOA path: a
- * counterfactual Safe, or one owned only by EOAs. Two or more is
- * `owner_ambiguous`, because one EOA signature cannot name which contract
- * approves.
+ * counterfactual Safe, or one owned only by EOAs.
+ *
+ * Several contract owners are only ambiguous if the signer cannot pick one:
+ * the outer contract signature is valid only under a contract that lists the
+ * signer as an owner, so a signer that owns exactly one of them names it. Two
+ * or more such contracts, or none, is `owner_ambiguous`.
  *
  * The caller supplies the reads so this stays testable without a chain, and so
  * the same decision serves the runner and the signup.
@@ -132,6 +135,8 @@ export async function signingContractOwner(input: {
   signer: Address;
   owners: readonly Address[];
   hasCode: (owner: Address) => Promise<boolean>;
+  /** Whether the signing EOA is an owner of the given contract. */
+  owns: (contract: Address) => Promise<boolean>;
 }): Promise<Address | undefined> {
   const signer = input.signer.toLowerCase();
   if (input.owners.some((owner) => owner.toLowerCase() === signer)) return undefined;
@@ -142,6 +147,12 @@ export async function signingContractOwner(input: {
   }
   if (contracts.length === 0) return undefined;
   if (contracts.length === 1) return contracts[0];
+
+  const candidates: Address[] = [];
+  for (const contract of contracts) {
+    if (await input.owns(contract)) candidates.push(contract);
+  }
+  if (candidates.length === 1) return candidates[0];
 
   throw new CliError(
     `publication Safe ${input.safe} has ${String(contracts.length)} contract owners (${contracts.join(', ')}); one EOA signature cannot name which contract approves`,
