@@ -126,6 +126,8 @@ s2s publication update [--name <ens>] [--repo <owner/repo>] [--branch <b>] [--js
 s2s publication owners [add <address>] [--threshold <n>] [--name <ens>] [--json]                      # the owner lists on Base and mainnet; add one on Base (one userOp from the publication Safe)
 s2s publication pending [--name <ens>] [--json]                                                   # the publication module's pending offers, first 1000
 s2s publication accept  <offer> [--name <ens>] [--json]                                            # admit the Nth pending offer, or the named genesis (one userOp from the publication Safe)
+s2s publication agreed [--name <ens>] [--json]                                                     # the agreements in force, first 1000
+s2s publication publish <n> [--name <ens>] [--json]                                                # republish the site from chain, naming row n of that list
 s2s setup            [--accept-defaults] [--json]                                               # guided first-run config: keep the defaults or paste your own
 s2s config set       <key> <value> [--local] [--json]                                             # write a config value
 s2s config get       <key> [--json]                                                               # effective value for a key
@@ -824,6 +826,33 @@ read, the Safe and module resolvers, the per-Safe label read and the author-name
 accept` reads the same list through the same function, so a number printed here is the row accept
 sends.
 
+### The publication's agreements in force (`s2s publication agreed`)
+
+`s2s publication agreed` is a read of the agreements the publication module holds. It resolves the
+name like `pending`: `--name <ens>` first, otherwise the store's single row. Zero recorded rows
+names the command that creates one; several name them and ask for `--name`. It reads the
+publication module on L2, so a Safe with no module is `publication_module_missing`. The command is
+read-only and writes nothing on either chain, but it is a context command: the process builds the
+context and an EOA runner, so it needs `S2S_PRIVATE_KEY` and both RPCs.
+
+It reads `getAgreementCount()`, then `getAgreements(offset, limit)` in pages of 100 until the
+count is reached, clamped to the remaining allowance and capped at 1000. The set is unordered and
+removal swap-pops the last entry into the removed slot, so the pages are a live read with no
+ordering guarantee; a genesis already seen is kept once, the walk advances by the rows each page
+returns, and it stops on an empty page. A publication with more than 1000 prints the first 1000;
+the JSON carries the on-chain `count` and adds `shown` only when the cap cut the list. A walk that
+ends short prints one warning saying the list changed while reading and the JSON sets `short: true`
+with no `shown`. A failed count or page read is `agreements_read_failed` with the RPC's own text.
+
+The human form is the manifest block (`publication`, `safe`, `module`, then
+`agreements : <count>`, or `none`) followed by one line per agreement:
+`<N>  <genesis>  <author>  <cid>  <unix seconds>`. `N` is the 1-based position in the printed list;
+the genesis and the addresses are shortened in the human line, and the timestamp is unix seconds
+on chain with no label. The JSON row keeps `position`, the full `genesis`, `author`, `cid`, and
+`since` as unix seconds. The walk lives in `core/publication-agreements.ts`, with seams for the
+contract read and the Safe and module resolvers; `publication publish` reads the same list through
+the same function.
+
 ### Admitting an offer (`s2s publication accept`)
 
 `accept` matches one pending offer. Its argument is one of two forms: a positive integer, meaning
@@ -856,6 +885,41 @@ manifest shape: `publication`, `safe`, `offer` (`#N <label-or-genesis>`), `autho
 address), and `tx` when present. The JSON is `action: 'publication.accept'`, `name`, `safe`,
 `publicationModule`, `genesis`, `author`, `number` only when the argument was a number, and
 `txHash` only when one was answered.
+
+### Republishing from an agreement (`s2s publication publish`)
+
+`s2s publication publish` republishes the site from chain state, naming one agreement. Its argument
+is the 1-based row of the list `publication agreed` prints, read at call time through
+`core/publication-agreements.ts`. The number is a position, not an identifier: the set is unordered
+and removal swap-pops, so a row can change between the read that printed it and this run. The
+publication resolves like `agreed`. A missing argument is a usage error.
+
+The refusals happen before anything is sent. An argument that is not a positive integer, zero, or a
+number above the count is `agreement_not_found`, naming the count the module answered. A number
+inside the count but past the rows this run read (the 1000-row cap, or a walk that came up short)
+is the same code, naming the count and the rows read. A short walk also prints its one `read again`
+warning. The resolved genesis is checked with `hasAgreement`; false is `agreement_not_in_force`,
+naming the genesis and the publication.
+
+The write is one reset render through the press action, not a userOp from the publication Safe. It
+calls `republishTree` in `core/author.ts`: `renderwithLitActions` in `publish` mode with no content
+ids and `reset: true`, the Lit signature and usage key, the protocol manifest, the gateway's kubo
+URL and bearer when one is configured, and both RPCs. The reset-only path skips prep and render:
+the update action starts from an empty tree, rebuilds the page tree from chain state, and writes
+the new root CID to the name on both chains. The action requires an `authorSafeAddress`; a reset run
+never asks its per-page `canPublish` gate (`jobs` is empty), so the publication Safe is passed there
+and is not read for authority.
+
+The reset is authorised by the signing EOA's membership in the publication Safe's owner list, so a
+Safe owned only by the author Safe refuses the reset (`reset requires publication owner`, surfaced
+as `publish_failed`), the same ownership gap the L1 leg has and one not worked around here.
+
+A render that throws or reports failure is `publish_failed` with the action's own words. A root-CID
+write the trace does not report, or reports as failed, is one warning and never fails the command.
+The human block is `publication`, `safe`, `agreement` (`#N <short genesis>`), `manuscript` (short
+cid), `root`, and `tx` when present. The JSON is `action: 'publication.publish'`, `name`, `safe`,
+`genesis`, `agreement: { position, author, cid }`, `rootCid`, and `txHash` only
+when the trace carried one.
 
 ### Joining a Safe from a machine with no owner key
 
@@ -1923,9 +1987,23 @@ envelope carries the status and not the action's words.
     label?: string; authorName?: string }[];
   shown?: number }
 
+// s2s publication agreed [--name <ens>] [--json]   — read only; still needs a key and both RPCs
+// count is the module's count at the first read; shown appears only when the 1000-row cap cut the walk;
+// short is true and shown is absent when the walk ended before the count.
+{ action: 'publication.agreed'; name: string; safe: string; publicationModule: string;
+  count: number; agreements: { position: number; genesis: string; author: string; cid: string;
+    since: number }[];
+  shown?: number; short?: true }
+
 // s2s publication accept <offer> [--name <ens>] [--json]   — one admit userOp from the publication Safe
 { action: 'publication.accept'; name: string; safe: string; publicationModule: string;
   genesis: string; author: string; number?: number; txHash?: string }
+
+// s2s publication publish <n> [--name <ens>] [--json]   — one reset render through the press action
+// position is the row read in this run; txHash is present only when the trace carried a root write.
+{ action: 'publication.publish'; name: string; safe: string; genesis: string;
+  agreement: { position: number; author: string; cid: string }; rootCid: string;
+  txHash?: string }
 ```
 
 `feed` is the zero address when Lens feed wiring is not present (current stub). `new` writes the row
