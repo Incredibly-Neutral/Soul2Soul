@@ -1,5 +1,6 @@
 // ============================================================================
-// s2s publication owners — read the publication Safe's owner lists.
+// s2s publication owners — read the publication Safe's owner lists, and add
+// one owner on Base.
 //
 // A publication Safe lives on Base, but the same address may carry code on
 // mainnet too: the L1 Safe is a separate deployment, and either chain's owner
@@ -12,21 +13,26 @@
 // That cache is compared and reported, never repaired: the chain is the truth,
 // and a stale local copy is what drift means.
 //
-// The read runs through the context, like the other publication reads, and
-// writes nothing.
+// `add` writes on Base only. The same address on mainnet is a separate Safe
+// deployment and is not changed here. The write is one
+// `addOwnerWithThreshold(owner, threshold)` userOp from the publication Safe
+// through the runner `manifest set` uses, followed by a read-back so the
+// command reports what landed rather than what it sent.
 // ============================================================================
 
+import { getAddress, isAddress, zeroAddress } from 'viem';
 import type { Address } from 'viem';
 
 import { resolvePublicationSafe, safeAbi, subdomainOf } from '@s2s/soul2soul-shared';
 
-import type { ParsedArgs } from '../lib/args';
+import { flagString, type ParsedArgs } from '../lib/args';
 import type { CommandSpec } from '../lib/command';
 import { CliError, UsageError, errorText } from '../lib/errors';
 import type { CliContext } from '../core/context';
-import { findPublication, readPublications } from '../core/publications';
+import { findPublication, readPublications, upsertPublication } from '../core/publications';
 import {
   defaultPublicationRunnerSeams,
+  openPublicationRunner,
   type PublicationRunnerSeams,
 } from '../core/publication-runner';
 import { targetName } from './helpers';
@@ -172,6 +178,151 @@ async function runRead(
   );
 }
 
+/** Keep the store's cached L2 owners in step without making a local write fatal. */
+function rememberOwners(ctx: CliContext, name: string, owners: string[]): void {
+  try {
+    const row = findPublication(readPublications(), name);
+    if (!row) return;
+    upsertPublication({ ...row, owners: { ...row.owners, l2: owners } });
+  } catch (error) {
+    ctx.out.warn(
+      `the owner was added on chain, but the publications store was not updated: ${errorText(error)}`,
+    );
+  }
+}
+
+/** The owner argument, or a usage error naming what is wrong. */
+function ownerArgument(args: ParsedArgs): Address {
+  const raw = args.positionals[1];
+  if (raw === undefined || raw.trim() === '') {
+    throw new UsageError('missing required argument: <address> (the owner to add)');
+  }
+  const text = raw.trim();
+  if (!isAddress(text)) {
+    throw new UsageError(`invalid owner '${raw}' — expected a 0x address`);
+  }
+  const owner = getAddress(text);
+  if (owner.toLowerCase() === zeroAddress.toLowerCase()) {
+    throw new UsageError('the zero address cannot own the publication Safe');
+  }
+  return owner;
+}
+
+/** `--threshold`, clamped to the range adding one owner allows. */
+function thresholdArgument(args: ParsedArgs, current: ChainOwners): number {
+  const raw = flagString(args.flags, 'threshold')?.trim();
+  if (raw === undefined || raw === '') return current.threshold;
+
+  const upper = current.owners.length + 1;
+  if (!/^\d+$/.test(raw)) {
+    throw new UsageError(`invalid --threshold '${raw}' — expected a whole number from 1 to ${String(upper)}`);
+  }
+  const threshold = Number(raw);
+  if (!Number.isSafeInteger(threshold) || threshold < 1 || threshold > upper) {
+    throw new UsageError(
+      `--threshold ${raw} is outside 1..${String(upper)} for a Safe with ${String(current.owners.length)} owners`,
+    );
+  }
+  return threshold;
+}
+
+/** `s2s publication owners add <address>` — add one owner on Base. */
+async function runAdd(
+  ctx: CliContext,
+  args: ParsedArgs,
+  seams: PublicationOwnersSeams,
+): Promise<void> {
+  const owner = ownerArgument(args);
+  const target = await resolveTarget(ctx, targetName(args), seams);
+  if (owner.toLowerCase() === target.safe.toLowerCase()) {
+    throw new UsageError(`the publication Safe ${target.safe} cannot own itself`);
+  }
+
+  const current = await readChain(ctx.l2, target.safe, 'Base (L2)');
+  if (!current.deployed) {
+    throw new CliError(
+      `publication Safe ${target.safe} is not deployed on Base — there is no owner list to add to`,
+      1,
+      'safe_undeployed',
+    );
+  }
+
+  const threshold = thresholdArgument(args, current);
+  const existing = current.owners.some((listed) => listed.toLowerCase() === owner.toLowerCase());
+  if (existing) {
+    ctx.out.warn(`${owner} is already an owner of publication Safe ${target.safe}; nothing was sent`);
+    ctx.out.result(
+      {
+        action: 'publication.owners',
+        name: target.name,
+        safe: target.safe,
+        owner,
+        threshold: current.threshold,
+        changed: false,
+        owners: current.owners,
+      },
+      block([
+        ['publication', target.name],
+        ['safe', target.safe],
+        ['owners', `[${current.owners.join(', ')}]`],
+        ['threshold', String(current.threshold)],
+      ]),
+    );
+    return;
+  }
+
+  // One userOp from the publication Safe, through the runner `manifest set`
+  // uses. The hash is reported only when the runner answered one.
+  const runner = await openPublicationRunner(ctx, target.safe, seams, 'publication owners add');
+  const hash = (await runner.genericTx(
+    target.safe,
+    JSON.stringify(safeAbi),
+    'addOwnerWithThreshold',
+    [owner, BigInt(threshold)],
+    false,
+  )) as string | undefined;
+
+  const after = await readChain(ctx.l2, target.safe, 'Base (L2)');
+  if (!after.owners.some((listed) => listed.toLowerCase() === owner.toLowerCase())) {
+    throw new CliError(
+      `owner ${owner} was not added to publication Safe ${target.safe} — the Safe reads back [${after.owners.join(', ')}]`,
+      1,
+      'owner_not_added',
+    );
+  }
+  if (after.threshold !== threshold) {
+    throw new CliError(
+      `the threshold did not land: publication Safe ${target.safe} reads ${String(after.threshold)}, not ${String(threshold)}`,
+      1,
+      'owner_threshold_not_written',
+    );
+  }
+
+  rememberOwners(ctx, target.name, after.owners);
+
+  const lines: [string, string][] = [
+    ['publication', target.name],
+    ['safe', target.safe],
+    ['owners', `[${after.owners.join(', ')}]`],
+    ['threshold', String(after.threshold)],
+  ];
+  if (hash) lines.push(['tx', hash]);
+
+  ctx.out.result(
+    {
+      action: 'publication.owners',
+      name: target.name,
+      safe: target.safe,
+      owner,
+      threshold: after.threshold,
+      changed: true,
+      owners: after.owners,
+      ...(hash === undefined ? {} : { txHash: hash }),
+    },
+    block(lines),
+  );
+}
+
 /** `s2s publication owners` — read the publication Safe's owner lists. */
 export async function runPublicationOwners(
   ctx: CliContext,
@@ -180,22 +331,28 @@ export async function runPublicationOwners(
 ): Promise<void> {
   const subverb = args.positionals[0];
   if (subverb === undefined) return runRead(ctx, args, seams);
+  if (subverb === 'add') return runAdd(ctx, args, seams);
   throw new UsageError(
-    `unknown owners action '${subverb}' — expected no action, to read the owner lists`,
+    `unknown owners action '${subverb}' — expected no action to read the owner lists, or 'add <address>'`,
   );
 }
 
 export const publicationOwners: CommandSpec = {
   name: 'owners',
-  summary: "Read a publication Safe's owners and threshold on Base and mainnet.",
-  params: '',
+  summary: "Read a publication Safe's owners and threshold, or add one on Base.",
+  params: '[add <address>]',
   detail:
-    'Reads getOwners and getThreshold for the same Safe address on both chains. A chain where the Safe has no code is reported as undeployed, and owners recorded in the store are compared and reported as drift, not repaired.',
+    'With no action, reads getOwners and getThreshold for the same Safe address on Base and mainnet. A chain where the Safe has no code is reported as undeployed, and owners recorded in the store are compared and reported as drift, not repaired. add sends addOwnerWithThreshold from the publication Safe on Base and reads the result back.',
   flags: {
     name: {
       type: 'string',
       value: '<ens>',
-      summary: 'Publication to read; defaults to the single recorded one.',
+      summary: 'Publication to read or change; defaults to the single recorded one.',
+    },
+    threshold: {
+      type: 'string',
+      value: '<n>',
+      summary: 'Threshold after the add; defaults to the current one, and must be 1..owners+1.',
     },
   },
   async run(ctx, args) {

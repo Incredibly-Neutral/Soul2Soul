@@ -123,7 +123,7 @@ s2s publication new  <name> [--repo <owner/repo>] [--branch <b>] [--author <addr
 s2s publication manifest get [--name <ens>] [--json]                                              # the pin this publication renders, and whether the manifest module carries it
 s2s publication manifest set <version> [--force] [--name <ens>] [--json]                          # move the pin (one userOp from the publication Safe)
 s2s publication update [--name <ens>] [--repo <owner/repo>] [--branch <b>] [--json]               # rebuild the content config and repin its `config` record (one userOp from the publication Safe)
-s2s publication owners [--name <ens>] [--json]                                                    # the owner lists on Base and mainnet, and where the store has drifted
+s2s publication owners [add <address>] [--threshold <n>] [--name <ens>] [--json]                      # the owner lists on Base and mainnet; add one on Base (one userOp from the publication Safe)
 s2s publication pending [--name <ens>] [--json]                                                   # the publication module's pending offers, first 1000
 s2s publication accept  <offer> [--name <ens>] [--json]                                            # admit the Nth pending offer, or the named genesis (one userOp from the publication Safe)
 s2s setup            [--accept-defaults] [--json]                                               # guided first-run config: keep the defaults or paste your own
@@ -205,6 +205,7 @@ silent no-op:
 | `--url <origin>` | Gateway origin to use for this signup instead of `gateway.url`. An http(s) origin; any path is dropped. | support request |
 | `--accept-defaults` | `setup`: ask nothing, write nothing, keep every provided default (the no-TTY path). | setup |
 | `--owner <addr>,...` | (new) Initial Safe owners; defaults to empty (single initial signer). |
+| `--threshold <n>` | (publication owners add) Threshold after the add. Defaults to the current threshold, and must be within `1..owners+1`; anything else is a usage error naming the range. |
 | `--key <0x…>` | (author new) Private key to store. Without it the key is read from stdin when stdin is not a TTY (`echo 0x… \| s2s author new zomi`); with neither, a fresh phrase is generated (see below). |
 | `--mnemonic <words>` | (author new) BIP39 phrase to restore from — the key is derived at `m/44'/60'/0'/0/0`. A piped line that is not a single `0x…` word is read as a phrase too. |
 | `-s`, `--supported` | (author new) Ask the gateway for paymaster support for the new author's predicted Safe before the contracts install: the signup stores the session and marks the row supported, and the deploy then runs routed through the gateway. A failed request warns, reports `requested: false`, and the install continues without a session: it is skipped unless an explicit `bundler.url` supplies one. |
@@ -762,6 +763,21 @@ chain is the truth, and a stale local copy is what drift means. The human block 
 `publication`, `safe`, an `l2` line and an `l1` line naming threshold and owners (or `undeployed`),
 and a `recorded` line only when drift is true, naming what the store still says. The command is a
 read through the context, dispatched like the other publication reads, and writes nothing.
+
+`add <address>` reads the current Base owners and threshold and writes
+`addOwnerWithThreshold(owner, threshold)` as one userOp from the publication Safe through
+`openPublicationRunner`, the runner `accept` and `manifest set` use. `--threshold` defaults to the
+Safe's current threshold. A value that is not an address, the zero address, or the Safe itself is a
+usage error before any transaction. An address already in the owner list is a no-op: `changed:
+false`, nothing sent, and one warning saying it is already an owner. A `--threshold` outside
+`1..owners+1` is a usage error naming the range. After the send the Safe is read back: an absent
+owner is `owner_not_added`, naming the Safe and the owner, and a threshold that differs from the one
+asked for is `owner_threshold_not_written`. On success the stored row's `owners.l2` is updated with
+the full record; a store failure is a warning, never a failed command. The human block prints
+`publication`, `safe`, `owners` (the new list), `threshold`, and `tx` when present.
+
+Owner verbs write on Base only: the same address on mainnet is a separate Safe deployment and is
+not changed by this command.
 
 ### The publication's pending offers (`s2s publication pending`)
 
@@ -1895,6 +1911,11 @@ envelope carries the status and not the action's words.
   l2: { owners: string[]; threshold: number; deployed: boolean };
   l1: { owners: string[]; threshold: number; deployed: boolean };
   recorded: { l1: string[]; l2: string[] } | null; drift: boolean }
+
+// s2s publication owners add <address> [--threshold <n>] [--name <ens>] [--json]
+// changed is false with no txHash when the owner was already present; txHash only after a write.
+{ action: 'publication.owners'; name: string; safe: string; owner: string;
+  threshold: number; changed: boolean; owners: string[]; txHash?: string }
 
 // s2s publication pending [--name <ens>] [--json]   — read only; still needs a key and both RPCs
 { action: 'publication.pending'; name: string; safe: string; publicationModule: string;

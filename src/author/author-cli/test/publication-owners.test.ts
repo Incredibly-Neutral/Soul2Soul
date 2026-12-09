@@ -18,7 +18,7 @@ import {
   type PublicationOwnersSeams,
 } from '../src/commands/publication-owners';
 import { parseCommandArgs } from '../src/lib/args';
-import { UsageError } from '../src/lib/errors';
+import { CliError, UsageError } from '../src/lib/errors';
 import type { CliContext } from '../src/core/context';
 import type { CliOut } from '../src/lib/out';
 import {
@@ -63,6 +63,12 @@ function record(name = NAME): PublicationRecord {
     feed: null,
     createdAt: '2026-01-02T03:04:05.000Z',
   };
+}
+
+function findRow(): PublicationRecord {
+  const row = readPublications().publications[NAME];
+  if (!row) throw new Error(`missing store row ${NAME}`);
+  return row;
 }
 
 interface Sink {
@@ -276,5 +282,178 @@ describe('publication owners read', () => {
     expect((failure as UsageError).message).toContain(NAME);
     expect((failure as UsageError).message).toContain('other.soul2soul.eth');
     expect((failure as UsageError).message).toContain('--name');
+  });
+});
+
+describe('publication owners add', () => {
+  const OWNER = '0x0000000000000000000000000000000000001234';
+
+  it('sends one addOwnerWithThreshold with the current threshold, then records it', async () => {
+    upsertPublication(record());
+    const sink = capture();
+    const state = {
+      l2: { owners: [SAFE], threshold: 1n } as ChainState,
+      l1: { owners: [SAFE], threshold: 1n } as ChainState,
+    };
+    const h = harness({
+      onTx: (args) => {
+        state.l2.owners = [...(state.l2.owners ?? []), args[0] as string];
+      },
+    });
+
+    await run(['add', OWNER], context(sink, state), h.seams);
+
+    expect(h.createRunner).toHaveBeenCalledTimes(1);
+    expect(h.genericTx).toHaveBeenCalledTimes(1);
+    const call = h.genericTx.mock.calls[0] as unknown[];
+    expect(call[0]).toBe(SAFE);
+    expect(call[2]).toBe('addOwnerWithThreshold');
+    expect(call[3]).toEqual([OWNER, 1n]);
+    expect(call[4]).toBe(false);
+
+    expect(sink.data).toEqual({
+      action: 'publication.owners',
+      name: NAME,
+      safe: SAFE,
+      owner: OWNER,
+      threshold: 1,
+      changed: true,
+      owners: [SAFE, OWNER],
+      txHash: '0xfeed',
+    });
+    expect(sink.human).toContain('owners');
+    expect(sink.human).toContain('tx');
+    expect(findRow().owners.l2).toEqual([SAFE, OWNER]);
+  });
+
+  it('honours --threshold and records the new one', async () => {
+    upsertPublication(record());
+    const sink = capture();
+    const state = {
+      l2: { owners: [SAFE], threshold: 1n } as ChainState,
+      l1: { owners: [SAFE], threshold: 1n } as ChainState,
+    };
+    const h = harness({
+      onTx: (args) => {
+        state.l2.owners = [...(state.l2.owners ?? []), args[0] as string];
+        state.l2.threshold = args[1] as bigint;
+      },
+    });
+
+    await run(['add', OWNER, '--threshold', '2'], context(sink, state), h.seams);
+
+    expect(h.genericTx.mock.calls[0]?.[3]).toEqual([OWNER, 2n]);
+    expect(sink.data).toMatchObject({ threshold: 2, changed: true });
+    expect(findRow().owners.l2).toEqual([SAFE, OWNER]);
+  });
+
+  it('refuses --threshold outside 1..owners+1', async () => {
+    upsertPublication(record());
+    for (const value of ['0', '3', 'two']) {
+      const sink = capture();
+      const state = {
+        l2: { owners: [SAFE], threshold: 1n } as ChainState,
+        l1: {} as ChainState,
+      };
+      const h = harness();
+
+      const failure = await run(['add', OWNER, '--threshold', value], context(sink, state), h.seams)
+        .then(() => undefined)
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(UsageError);
+      expect((failure as UsageError).message).toMatch(/1(\.\.| to )2/);
+      expect(h.createRunner).not.toHaveBeenCalled();
+      expect(h.genericTx).not.toHaveBeenCalled();
+    }
+  });
+
+  it('treats an existing owner as a no-op and sends nothing', async () => {
+    upsertPublication(record());
+    const sink = capture();
+    const state = {
+      l2: { owners: [SAFE, OWNER], threshold: 2n } as ChainState,
+      l1: { owners: [SAFE], threshold: 1n } as ChainState,
+    };
+    const h = harness();
+
+    await run(['add', OWNER], context(sink, state), h.seams);
+
+    expect(sink.data).toMatchObject({
+      owner: OWNER,
+      threshold: 2,
+      changed: false,
+      owners: [SAFE, OWNER],
+    });
+    expect(sink.data.txHash).toBeUndefined();
+    expect(sink.warnings.join('\n')).toContain('already an owner');
+    expect(h.createRunner).not.toHaveBeenCalled();
+    expect(h.genericTx).not.toHaveBeenCalled();
+    expect(findRow().owners.l2).toEqual([SAFE]);
+  });
+
+  it('refuses a non-address, the zero address and the Safe itself before any tx', async () => {
+    upsertPublication(record());
+    for (const value of ['not-an-address', '0x0000000000000000000000000000000000000000', SAFE]) {
+      const sink = capture();
+      const state = {
+        l2: { owners: [SAFE], threshold: 1n } as ChainState,
+        l1: { owners: [SAFE], threshold: 1n } as ChainState,
+      };
+      const h = harness();
+
+      const failure = await run(['add', value], context(sink, state), h.seams)
+        .then(() => undefined)
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(UsageError);
+      expect(h.createRunner).not.toHaveBeenCalled();
+      expect(h.genericTx).not.toHaveBeenCalled();
+    }
+  });
+
+  it('throws owner_not_added naming the Safe and owner when the read-back misses it', async () => {
+    upsertPublication(record());
+    const sink = capture();
+    const state = {
+      l2: { owners: [SAFE], threshold: 1n } as ChainState,
+      l1: { owners: [SAFE], threshold: 1n } as ChainState,
+    };
+    const h = harness();
+
+    const failure = await run(['add', OWNER], context(sink, state), h.seams)
+      .then(() => undefined)
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(CliError);
+    expect((failure as CliError).code).toBe('owner_not_added');
+    expect((failure as CliError).message).toContain(SAFE);
+    expect((failure as CliError).message).toContain(OWNER);
+  });
+
+  it('throws owner_threshold_not_written when the threshold did not land', async () => {
+    upsertPublication(record());
+    const sink = capture();
+    const state = {
+      l2: { owners: [SAFE], threshold: 1n } as ChainState,
+      l1: { owners: [SAFE], threshold: 1n } as ChainState,
+    };
+    const h = harness({
+      onTx: (args) => {
+        state.l2.owners = [...(state.l2.owners ?? []), args[0] as string];
+      },
+    });
+
+    const failure = await run(
+      ['add', OWNER, '--threshold', '2'],
+      context(sink, state),
+      h.seams,
+    )
+      .then(() => undefined)
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(CliError);
+    expect((failure as CliError).code).toBe('owner_threshold_not_written');
+    expect(findRow().owners.l2).toEqual([SAFE]);
   });
 });
