@@ -29,6 +29,7 @@ import {
   makeSafeTxService,
   packVerifiedSignatures,
   predecessorOf,
+  removeOwnerData,
   SAFE_FALLBACK_HANDLER,
   SENTINEL_OWNERS,
   swapOwnerData,
@@ -226,6 +227,26 @@ describe('addOwnerWithThresholdData', () => {
     const decoded = decodeFunctionData({ abi: safeAbi, data });
     expect(decoded.functionName).toBe('addOwnerWithThreshold');
     expect(decoded.args).toEqual([OWNER_B, 2n]);
+  });
+});
+
+describe('removeOwnerData', () => {
+  it('encodes the v1.4.1 selector and the predecessor, owner, threshold in order', () => {
+    const data = removeOwnerData(SENTINEL_OWNERS, OWNER_B, 1);
+    expect(data.startsWith('0xf8dc5dd9')).toBe(true);
+
+    const decoded = decodeFunctionData({ abi: safeAbi, data });
+    expect(decoded.functionName).toBe('removeOwner');
+    expect(decoded.args).toEqual([SENTINEL_OWNERS, OWNER_B, 1n]);
+  });
+
+  it('uses the predecessor the owner list gives, not the owner itself', () => {
+    const decoded = decodeFunctionData({
+      abi: safeAbi,
+      data: removeOwnerData(OWNER_A, OWNER_B, 2),
+    });
+    expect(decoded.args?.[0]).toBe(OWNER_A);
+    expect(decoded.args?.[1]).toBe(OWNER_B);
   });
 });
 

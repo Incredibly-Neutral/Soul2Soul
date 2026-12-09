@@ -605,11 +605,16 @@ both creates are sent, because the first userOp carries the initCode that deploy
 `moduleOf` is the authority afterwards: both kinds are polled until the factory answers, and a
 recorded address that contradicts `moduleAddress` is an error before anything is enabled. Both
 modules are then enabled on the Safe in one batch. The records module takes name, config, repo,
-branch and feed. Extra owners are added on L2 with threshold 1; the signing EOA stays an owner.
+branch and feed. The author Safe is then added on L2 with threshold 1 while the EOA still owns the
+Safe, and the EOA is removed with `removeOwner(predecessorOf(owners, eoa), eoa, 1)`. Handover is the
+last write, because the EOA can no longer sign for the Safe once it is off the owner list; the final
+L2 owner list is exactly `[authorSafe]`, and `owners.l1` stays `[eoa]`.
 
-No `--owner` means the author Safe is the default extra owner, so the default shape is EOA → author
-Safe → publication Safe. The created row is written to the publications store; a row already filed
-under that name in any case is replaced, with a warning on stderr.
+No `--owner` means the author Safe is the default owner, so the default shape is EOA → author Safe →
+publication Safe. `--owner` names that one author Safe; more than one is a usage error, because the
+handover leaves one contract owner and any other would have to be an EOA that could still sign. The
+created row is written to the publications store; a row already filed under that name in any case is
+replaced, with a warning on stderr.
 
 `--supported` changes where the userOps are paid for, not what the flow writes. The session a
 machine holds belongs to its **author** Safe; the create sends from the **publication** Safe, so
