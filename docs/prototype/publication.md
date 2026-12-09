@@ -1,14 +1,16 @@
 ---
+label: publication
 post_type: chapter
 slug: publication
 position: 4
-tags:
-  - about--s2s
-modified_date: 2026-11-05T11:52:30
-genesis: "0xc7bfa0322bf92497b131c1697d9e86b921d02f9e40e13b9ee6fab4b60f660c7f"
-author: "0x7907cB38776936B90002057d7feF3a9662ED9A55"
-cid: QmSGT3G6jdpH1b6iUinxVLmS9oTzqu2i2hKzZf6EcfwHJZ
+publications:
+  - about
+modified_date: 2026-12-08T13:45:51
 creation_date: 2026-10-30T13:34:39
+genesis: "0xe9ed2605919ead947390c0fb392fdfbe0c94dcdd308417f9ee47069e452d686b"
+author: "0x977F806D84667A205250688631f4791b1d2Aa05B"
+cid: QmUbFqYcNxJYUybCAjNFcp1vpXvxVmCE8zBfPtpsLp5qHf
+encrypted: true
 ---
 # The publication
 

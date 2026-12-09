@@ -1,14 +1,16 @@
 ---
+label: gates
 post_type: chapter
 position: 6
 slug: gates
-tags:
-  - about--s2s
-modified_date: 2026-11-05T12:04:06
-genesis: "0x8a3e99ef8fb52ca9582e32012732104cabc8eeaf11c5db8eb13b9c15df9ad52c"
-author: "0x7907cB38776936B90002057d7feF3a9662ED9A55"
-cid: QmSXx4YzG2ZQWKk3WRckVKBAJQ9duRHZsdyNQeBcP1v9U4
+publications:
+  - about
+modified_date: 2026-12-08T13:37:04
 creation_date: 2026-11-02T10:14:38
+genesis: "0xb7e664833b351810bc60ad8a9e00dc4f516285b891c6b362e03a3857b53a27a9"
+author: "0x977F806D84667A205250688631f4791b1d2Aa05B"
+cid: QmSzPFX8NKRx7HyhGUKQJMDRpUcaNfGJgoyAAqNM46T6dW
+encrypted: true
 ---
 # The gates
 

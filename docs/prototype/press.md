@@ -1,14 +1,16 @@
 ---
+label: press
 post_type: chapter
 position: 7
 slug: press
-tags:
-  - about--s2s
-modified_date: 2026-11-05T12:04:49
-genesis: "0x103d2295ba191c0dc9b770e7f933d3afdb3ba5495adcfdd4c9f2dd5af38efb72"
-author: "0x7907cB38776936B90002057d7feF3a9662ED9A55"
-cid: QmbUv6pg8eJCKMGTiP9Jx6swmQPxi2AQUs3HVHC4vc8vHK
+publications:
+  - about
+modified_date: 2026-12-08T13:45:34
 creation_date: 2026-11-02T10:01:22
+genesis: "0x621d7b85424699f51bbbcb2516c2bd9c7ef2a0e5e8dbd0ed2aeba2ff7e0b353c"
+author: "0x977F806D84667A205250688631f4791b1d2Aa05B"
+cid: QmYU8UYwkUC8uFKejRJDuwbjG8PG1MQL5HPb8ADDQ2Sexx
+encrypted: true
 ---
 # The press
 

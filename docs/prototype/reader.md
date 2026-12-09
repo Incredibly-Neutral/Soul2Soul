@@ -1,13 +1,16 @@
 ---
+label: reader
 post_type: chapter
 slug: reader
 position: 9
-tags:
-  - about--s2s
-modified_date: 2026-11-02T19:10:06
-kubo_cid: QmVyqDdcHs4zY59dJWUPx4JAz4FVsSTPsfcWDuMfWF8L2b
-genesis: "0x261445d6a8e7ed0d0c85df20b14afcb97067f7fe568de546114d03fa96bab519"
-author: 0x7907cB38776936B90002057d7feF3a9662ED9A55
+publications:
+  - about
+modified_date: 2026-12-08T13:46:12
+genesis: "0xa7843bf3687eb56e7548c6fa75be10929d5a9f447b7ef76ba25dfeb67b20dafa"
+author: "0x977F806D84667A205250688631f4791b1d2Aa05B"
+creation_date: 2026-11-02T19:10:06
+cid: QmVyqszQ7Am8e2vRwfgwb8y2RBTWxW9gxJyepyLmZDA2s2
+encrypted: true
 ---
 # The reader
 

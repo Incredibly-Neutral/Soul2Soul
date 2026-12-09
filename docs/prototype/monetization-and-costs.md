@@ -1,13 +1,16 @@
 ---
+label: monetization
 post_type: chapter
 position: 8
 slug: monetization-and-costs
-tags:
-  - about--s2s
-modified_date: 2026-11-02T10:25:01
-kubo_cid: QmR77xBQyhYpr7bwcSXNQbTk6wJYg25goLL956gVKP4kDU
-genesis: "0x0742f92a62f624c4466de0eefe621c2ec84fadb1bfef22db63e8a990bbf0bf9d"
-author: 0x7907cB38776936B90002057d7feF3a9662ED9A55
+publications:
+  - about
+modified_date: 2026-12-08T13:38:13
+genesis: "0xc36c84da20f8d925a7fce0cf47614a6b158a50d1554c414e6d645b69883dc132"
+author: "0x977F806D84667A205250688631f4791b1d2Aa05B"
+creation_date: 2026-11-02T10:25:01
+cid: QmR3Vdpc5WwsTYZ9a6Xq1eQ3X597pqapiNgVTyqcuMSUy9
+encrypted: true
 ---
 # Monetization and costs
 

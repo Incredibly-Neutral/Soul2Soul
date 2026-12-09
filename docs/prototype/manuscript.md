@@ -1,14 +1,16 @@
 ---
+label: amnuscript
 post_type: chapter
 position: 3
 slug: manuscript
-tags:
-  - about--s2s
-modified_date: 2026-11-05T11:00:49
-genesis: "0x05fffe8a31ae836e10ae9df4ebfea3d5c8cf73f0697773aff8651954fb5dbe71"
-author: "0x7907cB38776936B90002057d7feF3a9662ED9A55"
-cid: QmX98CxERtSkE7Y5pHWcwoBMA8xLrocomiacmXXccBS8sk
+publications:
+  - about
+modified_date: 2026-12-08T13:37:55
 creation_date: 2026-10-30T13:31:31
+genesis: "0x74ce6b548f5db9d8e49dab7781179145b99a84d218a5af94cfaef132891c2dad"
+author: "0x977F806D84667A205250688631f4791b1d2Aa05B"
+cid: QmZddzH77agikpE3iromBd5R2i5TpaY9Fbij2Y9Cwzfq5u
+encrypted: true
 ---
 # The manuscript
 

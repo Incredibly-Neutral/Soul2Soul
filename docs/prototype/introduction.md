@@ -1,14 +1,16 @@
 ---
+lable: introduction
 post_type: chapter
 position: 1
 slug: introduction
-tags:
-  - about--s2s
-modified_date: 2026-11-05T10:56:20
-genesis: "0xe0f3f9face812e3da45375ee85d4876936bfa3b8c25032847b6e5b0e79de79f9"
-author: "0x7907cB38776936B90002057d7feF3a9662ED9A55"
-cid: Qmaihi48oduZU4z1zx5Hq6HRV5fwbeZX3iBDasPgjGEF84
+publications:
+  - about
+modified_date: 2026-12-08T13:37:35
 creation_date: 2026-11-04T14:28:41
+genesis: "0x207ef0a37a6ef24853f62f69d1f1d3f20c4a2b6c5eaf3a46a88c5c4889dcaeb7"
+author: "0x977F806D84667A205250688631f4791b1d2Aa05B"
+cid: QmY1bUxTqxdG4wmnSHwMRjHCeG9UwSvprP8tYgocT5skAM
+encrypted: true
 ---
 # Introduction
 

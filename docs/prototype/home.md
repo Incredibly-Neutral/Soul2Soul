@@ -1,12 +1,15 @@
 ---
+label: home
 post_type: home
 subtitle: null
-tags:
-  - about--s2s
-modified_date: 2026-11-03T14:21:51
-kubo_cid: QmbfZW144V4YDTXkks7xAYuhgYTwJd5bxDuRa2TqSdaBXW
-genesis: "0x4e116a6ce4ba4676f0c6e09aeb40ccf3111577df2f60c001548c819e9c7c7731"
-author: 0x7907cB38776936B90002057d7feF3a9662ED9A55
+publications:
+  - about
+modified_date: 2026-12-08T13:37:21
+genesis: "0xf11e4d231952a20d885c3d13b1a4284e5e7af45b3e99c7f1dc88eab2dc804c90"
+author: "0x977F806D84667A205250688631f4791b1d2Aa05B"
+creation_date: 2026-11-03T14:21:51
+cid: QmQhN58rWu2xpdsTL1y3mtMd7DVuePHPhLTTwBdJFMrEqx
+encrypted: true
 ---
 # Soul2Soul
 
