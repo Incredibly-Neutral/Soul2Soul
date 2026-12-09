@@ -684,9 +684,12 @@ transient, like `new --supported`'s: passed to the runner, used, and discarded, 
 The signup is normally made by the EOA that owns the publication Safe. Once the handover is done
 that Safe's owner list is exactly the author Safe, so there is no EOA owner left to name: the
 signup is made as the author Safe, `signer` is its address, and the EOA that owns the author Safe
-signs the author Safe's SafeMessage of the Signup hash. A refused signup is fatal with
-`gateway_signup_failed`, naming the Safe and the chain, before any userOp is built; there is no
-fallback to the EOA path, which the paymaster would refuse.
+signs the author Safe's SafeMessage of the Signup hash. A counterfactual publication Safe has no
+code and no owner list yet, so it is signed up as the EOA. A deployed Safe whose owner list cannot
+be read is `owner_read_failed`, naming the Safe and the RPC, and is never folded into
+`gateway_signup_failed`; a refused signup is fatal with `gateway_signup_failed`, naming the Safe
+and the chain, before any userOp is built, and there is no fallback to the EOA path, which the
+paymaster would refuse.
 
 Name resolution is `--name <ens>` first; otherwise the store's single row is used. Zero or several
 recorded rows is a usage error naming them and asking for `--name`, because a command that moves a
