@@ -909,4 +909,47 @@ describe('evmSetup / evmRead / signWithSigner', () => {
     // ethers never saw a null provider.
     expect(eth.browserProviderCalls).toEqual([]);
   });
+
+  it('falls back to the signing popup when no provider is reachable in the frame', async () => {
+    vi.useFakeTimers();
+    try {
+      const target = new EventTarget();
+      const popup = { closed: false, focus: vi.fn() };
+      const open = vi.fn(() => popup);
+      (globalThis as any).location = { origin: 'https://app.example' };
+      (globalThis as any).document = { baseURI: 'https://app.example/' };
+      (globalThis as any).window = {
+        ethers: eth,
+        ethereum: undefined,
+        addEventListener: target.addEventListener.bind(target),
+        removeEventListener: target.removeEventListener.bind(target),
+        dispatchEvent: target.dispatchEvent.bind(target),
+        open,
+      };
+
+      const si = new SafeIntegration();
+      const pending = si.signWithSigner('hello');
+
+      // No announcement answers: EIP-6963 discovery times out, then the popup
+      // opens. The frame still builds no provider of its own.
+      await vi.advanceTimersByTimeAsync(400);
+      expect(open).toHaveBeenCalledTimes(1);
+
+      const message = new MessageEvent('message', {
+        data: { type: 's2s-signer', ok: true, signature: '0xfrompopup' },
+        origin: 'https://app.example',
+      });
+      // Node's MessageEvent only accepts a MessagePort as `source`; define the
+      // property on the instance so it matches the fake popup.
+      Object.defineProperty(message, 'source', { value: popup, configurable: true });
+      target.dispatchEvent(message);
+
+      await expect(pending).resolves.toBe('0xfrompopup');
+      expect(eth.browserProviderCalls).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      delete (globalThis as any).location;
+      delete (globalThis as any).document;
+    }
+  });
 });

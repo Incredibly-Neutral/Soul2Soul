@@ -14,6 +14,7 @@ import type { SafeInfo, EthersContract } from '@/types';
 import SafeAppsSDK from '@safe-global/safe-apps-sdk';
 import { SafeAppProvider } from '@safe-global/safe-apps-provider';
 import { getRpcUrl } from './evm';
+import { signInPopup } from './signer-popup';
 
 /**
  * The address a contract wrapper was constructed with (ethers v6 `target`).
@@ -72,7 +73,8 @@ const EIP6963_DISCOVERY_MS = 400;
 const NO_INJECTED_PROVIDER =
   'No injected EIP-1193 provider found: window.ethereum is undefined and no wallet answered ' +
   'EIP-6963 discovery. Open this app in a wallet that injects a provider or announces one over ' +
-  'EIP-6963 (for example the Freedom browser), then reload.';
+  'EIP-6963 (for example the Freedom browser), then reload' +
+  ', or allow popups for this site so the signing window can open.';
 
 /**
  * Providers already resolved on this page, keyed by `window`. A reload gets a
@@ -113,30 +115,60 @@ function discoverEip6963Provider(): Promise<unknown> {
   });
 }
 
-function findSignerProvider(): Promise<unknown> {
-  if (hasInjectedProvider()) return Promise.resolve(window.ethereum);
+/**
+ * How an auth message gets signed. A provider means this page signs through
+ * ethers; a signature means a same-origin popup already signed it because no
+ * provider is reachable from this frame.
+ */
+type SignerResolution =
+  | { kind: 'provider'; provider: unknown }
+  | { kind: 'signature'; signature: string };
 
-  return discoverEip6963Provider().then((provider) => {
-    if (provider === null || provider === undefined) throw new Error(NO_INJECTED_PROVIDER);
-    return provider;
-  });
+/**
+ * Resolve a signer, in order: the injected provider, the first EIP-6963
+ * announcement, then a same-origin popup. Only a frame with a wallet reachable
+ * here signs in place; the popup exists for wallets that inject the top frame
+ * only, which in the Safe iframe is no frame at all.
+ */
+async function findSignerProvider(message: string): Promise<SignerResolution> {
+  if (hasInjectedProvider()) return { kind: 'provider', provider: window.ethereum };
+
+  const announced = await discoverEip6963Provider();
+  if (announced !== null && announced !== undefined) {
+    return { kind: 'provider', provider: announced };
+  }
+
+  if (typeof window.open === 'function') {
+    return { kind: 'signature', signature: await signInPopup(message) };
+  }
+
+  throw new Error(NO_INJECTED_PROVIDER);
 }
 
 /**
- * The EIP-1193 provider that signs Lit Actions auth messages: the injected one
- * when present, otherwise the first EIP-6963 announcement.
+ * The signer for a Lit Actions auth message: the injected provider when
+ * present, otherwise the first EIP-6963 announcement, otherwise a popup on the
+ * app's own origin. Provider resolutions are cached; a popup signature is not,
+ * because the next message needs a new signature.
  */
-function signerProvider(): Promise<unknown> {
+function signerProvider(message: string): Promise<SignerResolution> {
   if (typeof window === 'undefined') return Promise.reject(new Error(NO_INJECTED_PROVIDER));
 
   const key = window;
   const cached = signerProviderCache.get(key);
-  if (cached) return cached;
+  if (cached) return cached as Promise<SignerResolution>;
 
-  const pending = findSignerProvider();
+  const pending = findSignerProvider(message);
   signerProviderCache.set(key, pending);
-  // A failed discovery is not cached: the next publish may retry.
-  pending.catch(() => signerProviderCache.delete(key));
+  // A popup signature is per-message, and a failed discovery is not cached: the
+  // next publish may retry. The rejection is handled here so this bookkeeping
+  // never becomes an unhandled rejection of its own.
+  pending.then(
+    (resolution) => {
+      if (resolution.kind !== 'provider') signerProviderCache.delete(key);
+    },
+    () => signerProviderCache.delete(key),
+  );
   return pending;
 }
 
@@ -852,7 +884,10 @@ export class SafeIntegration {
   }
 
   async signWithSigner(message: string): Promise<string> {
-    const provider = new window.ethers.BrowserProvider(await signerProvider());
+    const resolution = await signerProvider(message);
+    if (resolution.kind === 'signature') return resolution.signature;
+
+    const provider = new window.ethers.BrowserProvider(resolution.provider);
     const signer = await provider.getSigner();
     console.log('signer address', await signer.getAddress());
     return await signer.signMessage(message);
