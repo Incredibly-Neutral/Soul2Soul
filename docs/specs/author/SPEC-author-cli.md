@@ -123,6 +123,7 @@ s2s publication new  <name> [--repo <owner/repo>] [--branch <b>] [--author <addr
 s2s publication manifest get [--name <ens>] [--json]                                              # the pin this publication renders, and whether the manifest module carries it
 s2s publication manifest set <version> [--force] [--name <ens>] [--json]                          # move the pin (one userOp from the publication Safe)
 s2s publication update [--name <ens>] [--repo <owner/repo>] [--branch <b>] [--json]               # rebuild the content config and repin its `config` record (one userOp from the publication Safe)
+s2s publication owners [--name <ens>] [--json]                                                    # the owner lists on Base and mainnet, and where the store has drifted
 s2s publication pending [--name <ens>] [--json]                                                   # the publication module's pending offers, first 1000
 s2s publication accept  <offer> [--name <ens>] [--json]                                            # admit the Nth pending offer, or the named genesis (one userOp from the publication Safe)
 s2s setup            [--accept-defaults] [--json]                                               # guided first-run config: keep the defaults or paste your own
@@ -745,6 +746,22 @@ runner answered one.
 After a successful chain write the row's `configCid` moves to the new CID so the store does not
 drift. A store write failure is a warning, not a failed command: the chain is the truth and the row
 is a cache of it.
+
+### The publication's owners (`s2s publication owners`)
+
+The publication Safe lives on Base, but the same address may carry code on mainnet too: the L1 Safe
+is a separate deployment, and its owner list can differ from the L2 list. `owners` reads the
+`getOwners()` and `getThreshold()` of the same Safe address on both chains. A chain where the Safe
+has no code is `deployed: false` and prints `undeployed`, not an error: the L1 Safe may not exist.
+Resolution is `manifest`'s: `--name <ens>` first, otherwise the store's single row, with zero or
+several rows a usage error naming them and asking for `--name`.
+
+The publications store caches the owners it saw when the row was written. When a row exists, its
+`owners.l1` and `owners.l2` are compared with the chains and drift is reported, never repaired: the
+chain is the truth, and a stale local copy is what drift means. The human block prints
+`publication`, `safe`, an `l2` line and an `l1` line naming threshold and owners (or `undeployed`),
+and a `recorded` line only when drift is true, naming what the store still says. The command is a
+read through the context, dispatched like the other publication reads, and writes nothing.
 
 ### The publication's pending offers (`s2s publication pending`)
 
@@ -1872,6 +1889,12 @@ envelope carries the status and not the action's words.
 { action: 'publication.update'; name: string; safe: string; recordsModule: string;
   repo: string; branch: string; configCid: string; previousConfigCid: string | null;
   changed: boolean; txHash?: string }
+
+// s2s publication owners [--name <ens>] [--json]   — read only; still needs a key and both RPCs
+{ action: 'publication.owners'; name: string; safe: string;
+  l2: { owners: string[]; threshold: number; deployed: boolean };
+  l1: { owners: string[]; threshold: number; deployed: boolean };
+  recorded: { l1: string[]; l2: string[] } | null; drift: boolean }
 
 // s2s publication pending [--name <ens>] [--json]   — read only; still needs a key and both RPCs
 { action: 'publication.pending'; name: string; safe: string; publicationModule: string;
