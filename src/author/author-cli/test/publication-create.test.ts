@@ -1,4 +1,4 @@
-import { decodeAbiParameters, keccak256, toBytes } from 'viem';
+import { decodeAbiParameters, getAddress, keccak256, toBytes } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it } from 'vitest';
 
@@ -88,8 +88,13 @@ function fakeChain(options: FakeOptions = {}) {
     } else if (method === 'addOwnerWithThreshold') {
       const owner = String(args[0]);
       if (!owners.l2.some((held) => held.toLowerCase() === owner.toLowerCase())) {
-        owners.l2.push(owner);
+        // Safe.sol inserts the new owner at the head of the linked list, after
+        // the sentinel, so `getOwners()` returns it first.
+        owners.l2.unshift(owner);
       }
+    } else if (method === 'removeOwner') {
+      const target = String(args[1]).toLowerCase();
+      owners.l2 = owners.l2.filter((held) => held.toLowerCase() !== target);
     }
   };
 
@@ -308,6 +313,13 @@ describe('createPublication', () => {
     expect(added[0]?.address).toBe(SAFE);
     expect(added[0]?.args).toEqual([OWNER_A, 1]);
 
+    const removed = chain.calls.filter((call) => call.method === 'removeOwner');
+    expect(removed).toHaveLength(1);
+    expect(removed[0]?.role).toBe('l2');
+    expect(removed[0]?.address).toBe(SAFE);
+    // The new owner is at the head, so it is the EOA's predecessor.
+    expect(removed[0]?.args).toEqual([getAddress(OWNER_A), EOA, 1]);
+
     expect(
       chain.calls.filter(
         (call) => call.role === 'l1' && call.method !== 'registerSubdomain',
@@ -341,7 +353,7 @@ describe('createPublication', () => {
       recordsModule: PRED_RECORDS,
       publicationModule: PRED_PUBLICATION,
       authors: [AUTHOR],
-      owners: { l1: [EOA], l2: [EOA, OWNER_A] },
+      owners: { l1: [EOA], l2: [getAddress(OWNER_A)] },
       repo: 'github.com/owner/repo',
       branch: 'main',
       configCid: CONFIG_CID,

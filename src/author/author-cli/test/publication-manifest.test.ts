@@ -178,6 +178,7 @@ function harness(
       getManifest,
       createRunner,
       requestSupport,
+      readNestedOwner: () => Promise.resolve(undefined),
     } as unknown as PublicationManifestSeams,
     resolveSafe,
     getManifest,

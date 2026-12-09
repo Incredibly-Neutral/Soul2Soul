@@ -19,9 +19,11 @@
 // ============================================================================
 
 import {
+  concatHex,
   createPublicClient,
   createWalletClient,
   encodeFunctionData,
+  hashTypedData,
   http,
   keccak256,
   parseAbi as parseHumanReadableAbi,
@@ -30,7 +32,9 @@ import {
   type Address,
   type Chain,
   type Hex,
+  type LocalAccount,
   type PrivateKeyAccount,
+  type TypedDataDefinition,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
@@ -42,10 +46,11 @@ import {
   entryPoint07Address,
 } from 'viem/account-abstraction';
 
-import type { TxCall, TxRunner } from '@s2s/soul2soul-shared';
+import { safeAbi, type TxCall, type TxRunner } from '@s2s/soul2soul-shared';
 
+import { nestedUserOpSignature, singleContractOwner } from './safe-nested';
 import type { EntryPointVersion } from '../core/config';
-import { errorText } from '../lib/errors';
+import { CliError, errorText } from '../lib/errors';
 
 /**
  * An ABI as either shape the seams already carry it: JSON (a compiled ABI, what
@@ -359,6 +364,7 @@ export async function createSafeRunner<
   } as const;
 
   let owner: PrivateKeyAccount = privateKeyToAccount(opts.privateKey);
+  let signerKey: Hex = opts.privateKey;
   type SafeAccount = ToSafeSmartAccountReturnType<TEntry>;
   let smartAccount: SafeAccount;
   let client: SmartAccountClient | undefined;
@@ -398,6 +404,106 @@ export async function createSafeRunner<
       ...(paymaster ? { paymaster } : {}),
     });
 
+  /**
+   * Replace the account's userOp signer when the Safe is owned by one contract.
+   *
+   * The Safe4337Module validates the SafeOp by calling the Safe's
+   * `checkSignatures`; a contract owner is accepted through
+   * `isValidSignature(safeOpHash, signature)`. The author Safe wraps that hash
+   * into its own SafeMessage, so the EOA signs the SafeMessage and the result
+   * is packed as a dynamic contract signature. The plain EOA path is left
+   * untouched, byte for byte.
+   */
+  const applyNestedSigner = async (account: SafeAccount): Promise<void> => {
+    let owners: readonly Address[];
+    try {
+      const read = await publicClient.readContract({
+        address: account.address,
+        abi: safeAbi,
+        functionName: 'getOwners',
+      });
+      owners = Array.isArray(read) ? (read as Address[]) : [];
+    } catch {
+      // A counterfactual Safe has no owners yet; it is still EOA-owned for the
+      // userOp that deploys it.
+      return;
+    }
+
+    const authorSafe = await singleContractOwner({
+      owners,
+      hasCode: async (address) => {
+        const code = await publicClient.getBytecode({ address });
+        return code !== undefined && code !== '0x' && code.length > 2;
+      },
+    });
+    if (authorSafe === undefined) return;
+
+    let threshold: bigint;
+    try {
+      threshold = (await publicClient.readContract({
+        address: authorSafe,
+        abi: safeAbi,
+        functionName: 'getThreshold',
+      })) as bigint;
+    } catch (err) {
+      throw new CliError(
+        `the single owner of publication Safe ${account.address} is ${authorSafe}, but its threshold could not be read: ${errorText(err)}`,
+        1,
+        'nested_signer_threshold',
+      );
+    }
+    if (threshold > 1n) {
+      throw new CliError(
+        `the author Safe ${authorSafe} has threshold ${threshold.toString()}; one EOA signature cannot satisfy it, so publication Safe ${account.address} cannot be authorised`,
+        1,
+        'nested_signer_threshold',
+      );
+    }
+
+    account.signUserOperation = async (parameters) => {
+      // Let permissionless build the SafeOp EIP-712 definition (type, field
+      // order, entry-point version) and capture it, so this module never
+      // restates a struct that only permissionless knows. A capture account
+      // returns an empty signature; the wrapper it produces is exactly the
+      // validAfter/validUntil prefix the real path would carry.
+      let captured: TypedDataDefinition | undefined;
+      const capture = {
+        address: owner.address,
+        type: 'local' as const,
+        async signTypedData(definition: TypedDataDefinition): Promise<Hex> {
+          captured = definition;
+          return '0x';
+        },
+        async signMessage(): Promise<Hex> {
+          return '0x';
+        },
+        async signTransaction(): Promise<Hex> {
+          throw new Error('a capture account never signs a transaction');
+        },
+      } as unknown as LocalAccount;
+
+      const wrapper = await SafeSmartAccount.signUserOperation({
+        ...parameters,
+        version: opts.safeVersion,
+        entryPoint,
+        owners: [owner],
+        account: capture,
+        chainId: parameters.chainId ?? opts.chain.id,
+      });
+      if (captured === undefined) {
+        throw new Error('permissionless did not ask the account for a SafeOp signature');
+      }
+
+      const packed = await nestedUserOpSignature({
+        chainId: opts.chain.id,
+        authorSafe,
+        safeOpHash: hashTypedData(captured),
+        privateKey: signerKey,
+      });
+      return concatHex([wrapper, packed]);
+    };
+  };
+
   const rebuild = async (nextTarget?: Address, nextSaltNonce?: bigint): Promise<string> => {
     targetAddress = nextTarget;
     saltNonce = nextSaltNonce;
@@ -413,6 +519,7 @@ export async function createSafeRunner<
       ...(targetAddress ? { address: targetAddress } : {}),
       ...(saltNonce !== undefined ? { saltNonce } : {}),
     });
+    await applyNestedSigner(smartAccount);
     client = buildClient();
     return smartAccount.address;
   };
@@ -466,7 +573,8 @@ export async function createSafeRunner<
       return await sendCallAsUserOp(client, { to, data, fees: feeOverrides });
     },
     updateSigner: async (pk: string): Promise<string> => {
-      owner = privateKeyToAccount(pk as Hex);
+      signerKey = pk as Hex;
+      owner = privateKeyToAccount(signerKey);
       return rebuild();
     },
     connectToFreshSafe: async (salt: string): Promise<string> => rebuild(undefined, saltNonceFor(salt)),

@@ -10,8 +10,10 @@
 //
 // The signup is the same EIP-712 `Signup` the gateway verifies: no
 // `verifyingContract`, because it authenticates a Safe owner, not a call to one
-// contract. The token is written to the custom config layer (0600) and never
-// printed.
+// contract. A publication Safe whose only owner is the author Safe has no EOA
+// owner left to name, so that signup is made as the Safe: `signer` is the Safe
+// and the EOA signs the Safe's SafeMessage of the Signup hash. The token is
+// written to the custom config layer (0600) and never printed.
 //
 // Two rules keep this invisible when it cannot work:
 //
@@ -24,9 +26,10 @@
 
 import { randomBytes } from 'node:crypto';
 
-import { getAddress, isAddress, type Address, type Hex } from 'viem';
+import { getAddress, hashTypedData, isAddress, type Address, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
+import { SAFE_MESSAGE_TYPES } from '../adapters/safe-nested';
 import { SAFE_TX_CHAIN_ID } from '../adapters/safe-tx';
 import { CliError, UsageError, describeError } from '../lib/errors';
 import type { CliOut } from '../lib/out';
@@ -68,6 +71,12 @@ export interface SupportSignupInput {
   origin: string;
   /** Base, the only chain this CLI authors on, unless a caller says otherwise. */
   chainId?: number;
+  /**
+   * Sign as this contract Safe, not as the EOA: `signer` becomes the Safe and
+   * the signature is its SafeMessage of the Signup hash. Used when the Safe's
+   * owner list holds the author Safe and no EOA left to name.
+   */
+  signerSafe?: Address;
 }
 
 /** The seams a test needs: a stub server, a fixed clock, a short timeout. */
@@ -129,12 +138,31 @@ export async function requestSupport(
   const issuedAt = BigInt(Math.floor(now / 1000));
   const nonce = `0x${randomBytes(32).toString('hex')}` as Hex;
 
-  const signature = await account.signTypedData({
-    domain: { ...SIGNUP_DOMAIN, chainId },
-    types: SIGNUP_TYPES,
-    primaryType: 'Signup',
-    message: { safe: input.safe, issuedAt, nonce },
-  });
+  const signup = { safe: input.safe, issuedAt, nonce };
+  const signer = input.signerSafe ?? account.address;
+  const signature =
+    input.signerSafe === undefined
+      ? await account.signTypedData({
+          domain: { ...SIGNUP_DOMAIN, chainId },
+          types: SIGNUP_TYPES,
+          primaryType: 'Signup',
+          message: signup,
+        })
+      : await account.signTypedData({
+          domain: { chainId, verifyingContract: input.signerSafe },
+          types: SAFE_MESSAGE_TYPES,
+          primaryType: 'SafeMessage',
+          // The Safe handler wraps the Signup digest into its SafeMessage; the
+          // EOA signs that message, not the message hash again.
+          message: {
+            message: hashTypedData({
+              domain: { ...SIGNUP_DOMAIN, chainId },
+              types: SIGNUP_TYPES,
+              primaryType: 'Signup',
+              message: signup,
+            }),
+          },
+        });
 
   const fetchFn = options.fetchFn ?? fetch;
   const controller = new AbortController();
@@ -151,7 +179,7 @@ export async function requestSupport(
       body: JSON.stringify({
         safe: input.safe,
         chainId,
-        signer: account.address,
+        signer,
         issuedAt: Number(issuedAt),
         nonce,
         signature,
