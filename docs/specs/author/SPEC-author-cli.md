@@ -711,9 +711,26 @@ the first read. If the walk ends short, one `read again` line replaces the remai
 no `shown`. A failed read is `offers_read_failed` with the RPC's own text.
 
 The human form is the manifest block (`publication`, `safe`, `module`, then `pending offers : <count>`,
-or `none`) followed by one line per offer: `genesis author cid <ISO UTC>`. The timestamp is unix
-seconds on chain and prints as ISO UTC, including milliseconds. The JSON offer keeps the timestamp as
-unix seconds.
+or `none`) followed by one line per offer: `<N>  <label-or-genesis>  <author-name-or-address>  <ISO UTC>`.
+`N` is the 1-based position in the printed list, the same order `getOffers` returns, and two spaces
+separate the columns. The timestamp is unix seconds on chain and prints as ISO UTC, including
+milliseconds. The JSON offer keeps `number` and the timestamp as unix seconds, and carries no cid.
+
+A row names what a reader knows. The label is the genesis's label from the **author** Safe's drafts
+log when one exists, else the genesis itself. The author is the offer's second field, a Safe address;
+for each distinct author the command resolves that Safe's drafts module
+(`resolveDraftsModule` with the configured factory) and reads its log, then maps the genesis to its
+label. These are public reads and need no key for the author. An author Safe with no code on chain
+(`getCode` answers `0x`) is skipped silently: a Safe that is not deployed has no module and no log.
+A failed read for one author costs that author its labels and prints one warning naming the Safe; it
+never fails the listing. The author name is the pet name from `authors.json` (`readAuthors`, keyed by
+`safe.toLowerCase()`), else the address; a row whose `safe` is null maps nothing. That read is local
+and reaches no network.
+
+The chain walk and both lookups live in `core/publication-offers.ts`, with seams for the contract
+read, the Safe and module resolvers, the per-Safe label read and the author-name map. `publication
+accept` reads the same list through the same function, so a number printed here is the row accept
+sends.
 
 ### Joining a Safe from a machine with no owner key
 
