@@ -16,9 +16,13 @@
 // used, and discarded, never written to `gateway.*`.
 // ============================================================================
 
+import { createPublicClient, http } from 'viem';
 import { base } from 'viem/chains';
 import type { Address, Hex } from 'viem';
 
+import { safeAbi } from '@s2s/soul2soul-shared';
+
+import { singleContractOwner } from '../adapters/safe-nested';
 import { createSafeRunner, type SafeRunnerHandle } from '../adapters/tx-runner';
 import { CliError, errorText } from '../lib/errors';
 import type { CliContext } from './context';
@@ -38,11 +42,42 @@ export interface PublicationRunnerSeams {
     authToken?: string;
   }) => Promise<SafeRunnerHandle>;
   requestSupport: (input: SupportSignupInput) => Promise<{ token: string }>;
+  /** The one contract owner of `safe`, or undefined when the EOA signs. */
+  readNestedOwner: (input: {
+    safe: Address;
+    rpcUrl: string;
+  }) => Promise<Address | undefined>;
+}
+
+/** The author Safe when the publication Safe's only owner is a contract. */
+async function readNestedOwnerOnChain(input: {
+  safe: Address;
+  rpcUrl: string;
+}): Promise<Address | undefined> {
+  const client = createPublicClient({ chain: base, transport: http(input.rpcUrl) });
+  try {
+    const owners = (await client.readContract({
+      address: input.safe,
+      abi: safeAbi,
+      functionName: 'getOwners',
+    })) as readonly Address[];
+    return await singleContractOwner({
+      owners,
+      hasCode: async (owner) => {
+        const code = await client.getBytecode({ address: owner });
+        return code !== undefined && code !== '0x' && code.length > 2;
+      },
+    });
+  } catch {
+    // A counterfactual Safe has no owner list yet; it is EOA-owned.
+    return undefined;
+  }
 }
 
 export const defaultPublicationRunnerSeams: PublicationRunnerSeams = {
   createRunner: createSafeRunner,
   requestSupport,
+  readNestedOwner: readNestedOwnerOnChain,
 };
 
 /**
@@ -113,11 +148,15 @@ async function signupForPublication(
   seams: PublicationRunnerSeams,
 ): Promise<string> {
   try {
+    const rpcUrl = ctx.rpcs.L2[0];
+    if (!rpcUrl) throw new CliError('missing L2 RPC endpoint', 1, 'rpc_missing');
+    const signerSafe = await seams.readNestedOwner({ safe, rpcUrl });
     const session = await seams.requestSupport({
       privateKey: ctx.config.privateKey as Hex,
       safe,
       origin,
       chainId: base.id,
+      ...(signerSafe === undefined ? {} : { signerSafe }),
     });
     return session.token;
   } catch (err) {
