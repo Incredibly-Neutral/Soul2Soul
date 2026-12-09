@@ -14,7 +14,6 @@ import type { SafeInfo, EthersContract } from '@/types';
 import SafeAppsSDK from '@safe-global/safe-apps-sdk';
 import { SafeAppProvider } from '@safe-global/safe-apps-provider';
 import { getRpcUrl } from './evm';
-import { signInPopup } from './signer-popup';
 
 /**
  * The address a contract wrapper was constructed with (ethers v6 `target`).
@@ -73,8 +72,7 @@ const EIP6963_DISCOVERY_MS = 400;
 const NO_INJECTED_PROVIDER =
   'No injected EIP-1193 provider found: window.ethereum is undefined and no wallet answered ' +
   'EIP-6963 discovery. Open this app in a wallet that injects a provider or announces one over ' +
-  'EIP-6963 (for example the Freedom browser), then reload' +
-  ', or allow popups for this site so the signing window can open.';
+  'EIP-6963 (for example the Freedom browser), then reload.';
 
 /**
  * Providers already resolved on this page, keyed by `window`. A reload gets a
@@ -82,40 +80,6 @@ const NO_INJECTED_PROVIDER =
  * every later render reuses the answer.
  */
 const signerProviderCache = new WeakMap<object, Promise<unknown>>();
-
-/**
- * EIP-6963 discovery already started for this page, keyed by `window`.
- *
- * The discovery is primed from `initialize()` so that by the time a publish
- * click reaches the popup rung the discovery promise is already settled: the
- * `await` is then a microtask inside the click's task, and `window.open` keeps
- * the transient activation Chrome and Safari need to allow the popup.
- */
-const eip6963DiscoveryCache = new WeakMap<object, Promise<unknown>>();
-
-/** Windows that already have the persistent announcement listener below. */
-const eip6963ListenerWindows = new WeakSet<object>();
-
-/**
- * Keep listening for EIP-6963 announcements for the life of the page. A wallet
- * that announces after the primed discovery has settled null is still reachable
- * in this frame, so a later announcement replaces the settled-null promise
- * (keeping the popup path fast) and primes the provider cache used for signing.
- * Installed once per window; it never opens a popup or signs anything.
- */
-function installEip6963AnnounceListener(key: object): void {
-  if (eip6963ListenerWindows.has(key)) return;
-  eip6963ListenerWindows.add(key);
-
-  function onAnnounce(event: Event) {
-    const provider = (event as CustomEvent<Eip6963AnnouncementDetail>).detail?.provider;
-    if (provider === null || provider === undefined) return;
-    eip6963DiscoveryCache.set(key, Promise.resolve(provider));
-    signerProviderCache.set(key, Promise.resolve({ kind: 'provider', provider }));
-  }
-
-  window.addEventListener('eip6963:announceProvider', onAnnounce as EventListener);
-}
 
 function hasInjectedProvider(): boolean {
   // ethers' BrowserProvider rejects anything without `request`; a truthy
@@ -149,89 +113,30 @@ function discoverEip6963Provider(): Promise<unknown> {
   });
 }
 
-/** The one discovery promise for this page, started lazily or primed by `initialize()`. */
-function eip6963Discovery(): Promise<unknown> {
-  if (typeof window === 'undefined') return Promise.resolve(null);
+function findSignerProvider(): Promise<unknown> {
+  if (hasInjectedProvider()) return Promise.resolve(window.ethereum);
 
-  const key = window;
-  installEip6963AnnounceListener(key);
-
-  const cached = eip6963DiscoveryCache.get(key);
-  if (cached) return cached;
-
-  const pending = discoverEip6963Provider();
-  eip6963DiscoveryCache.set(key, pending);
-  return pending;
+  return discoverEip6963Provider().then((provider) => {
+    if (provider === null || provider === undefined) throw new Error(NO_INJECTED_PROVIDER);
+    return provider;
+  });
 }
 
 /**
- * Start discovery during `initialize()` without waiting for it. Priming only
- * looks for a wallet; it never opens the signing popup.
+ * The EIP-1193 provider that signs Lit Actions auth messages: the injected one
+ * when present, otherwise the first EIP-6963 announcement.
  */
-function primeSignerDiscovery(): void {
-  if (typeof window === 'undefined') return;
-  if (hasInjectedProvider()) return;
-  void eip6963Discovery();
-}
-
-/**
- * How an auth message gets signed. A provider means this page signs through
- * ethers; a signature means a same-origin popup already signed it because no
- * provider is reachable from this frame.
- */
-type SignerResolution =
-  | { kind: 'provider'; provider: unknown }
-  | { kind: 'signature'; signature: string };
-
-/**
- * Resolve a signer, in order: the injected provider, the first EIP-6963
- * announcement, then a same-origin popup. Only a frame with a wallet reachable
- * here signs in place; the popup exists for wallets that inject the top frame
- * only, which in the Safe iframe is no frame at all.
- */
-async function findSignerProvider(message: string): Promise<SignerResolution> {
-  if (hasInjectedProvider()) return { kind: 'provider', provider: window.ethereum };
-
-  const announced = await eip6963Discovery();
-  if (announced !== null && announced !== undefined) {
-    return { kind: 'provider', provider: announced };
-  }
-
-  if (typeof window.open === 'function') {
-    return { kind: 'signature', signature: await signInPopup(message) };
-  }
-
-  throw new Error(NO_INJECTED_PROVIDER);
-}
-
-/**
- * The signer for a Lit Actions auth message: the injected provider when
- * present, otherwise the first EIP-6963 announcement, otherwise a popup on the
- * app's own origin. Provider resolutions are cached; a popup signature is not,
- * because the next message needs a new signature.
- */
-function signerProvider(message: string): Promise<SignerResolution> {
+function signerProvider(): Promise<unknown> {
   if (typeof window === 'undefined') return Promise.reject(new Error(NO_INJECTED_PROVIDER));
 
   const key = window;
   const cached = signerProviderCache.get(key);
-  if (cached) return cached as Promise<SignerResolution>;
+  if (cached) return cached;
 
-  const pending = findSignerProvider(message);
+  const pending = findSignerProvider();
   signerProviderCache.set(key, pending);
-  // A popup signature is per-message, and a failed discovery is not cached: the
-  // next publish may retry. The rejection is handled here so this bookkeeping
-  // never becomes an unhandled rejection of its own.
-  pending.then(
-    (resolution) => {
-      if (resolution.kind !== 'provider' && signerProviderCache.get(key) === pending) {
-        signerProviderCache.delete(key);
-      }
-    },
-    () => {
-      if (signerProviderCache.get(key) === pending) signerProviderCache.delete(key);
-    },
-  );
+  // A failed discovery is not cached: the next publish may retry.
+  pending.catch(() => signerProviderCache.delete(key));
   return pending;
 }
 
@@ -293,8 +198,6 @@ export class SafeIntegration {
    * Guessing here is what the deleted NAME() scan did.
    */
   async initialize(): Promise<SafeInfo> {
-    primeSignerDiscovery();
-
     try {
       if (typeof SafeAppsSDK === 'undefined') {
         throw new Error('SafeAppsSDK not available');
@@ -949,10 +852,7 @@ export class SafeIntegration {
   }
 
   async signWithSigner(message: string): Promise<string> {
-    const resolution = await signerProvider(message);
-    if (resolution.kind === 'signature') return resolution.signature;
-
-    const provider = new window.ethers.BrowserProvider(resolution.provider);
+    const provider = new window.ethers.BrowserProvider(await signerProvider());
     const signer = await provider.getSigner();
     console.log('signer address', await signer.getAddress());
     return await signer.signMessage(message);
