@@ -127,7 +127,7 @@ s2s publication owners [add <address>] [--threshold <n>] [--name <ens>] [--json]
 s2s publication pending [--name <ens>] [--json]                                                   # the publication module's pending offers, first 1000
 s2s publication accept  <offer> [--name <ens>] [--json]                                            # admit the Nth pending offer, or the named genesis (one userOp from the publication Safe)
 s2s publication agreed [--name <ens>] [--json]                                                     # the agreements in force, first 1000
-s2s publication publish <n> [--name <ens>] [--json]                                                # republish the site from chain, naming row n of that list
+s2s publication publish <n> [--name <ens>] [--json]                                                # republish the manuscript of row n and the listing pages its ripples touch
 s2s setup            [--accept-defaults] [--json]                                               # guided first-run config: keep the defaults or paste your own
 s2s config set       <key> <value> [--local] [--json]                                             # write a config value
 s2s config get       <key> [--json]                                                               # effective value for a key
@@ -888,11 +888,11 @@ address), and `tx` when present. The JSON is `action: 'publication.accept'`, `na
 
 ### Republishing from an agreement (`s2s publication publish`)
 
-`s2s publication publish` republishes the site from chain state, naming one agreement. Its argument
-is the 1-based row of the list `publication agreed` prints, read at call time through
-`core/publication-agreements.ts`. The number is a position, not an identifier: the set is unordered
-and removal swap-pops, so a row can change between the read that printed it and this run. The
-publication resolves like `agreed`. A missing argument is a usage error.
+`s2s publication publish` republishes one agreement's manuscript from chain state, naming that
+agreement. Its argument is the 1-based row of the list `publication agreed` prints, read at call
+time through `core/publication-agreements.ts`. The number is a position, not an identifier: the set
+is unordered and removal swap-pops, so a row can change between the read that printed it and this
+run. The publication resolves like `agreed`. A missing argument is a usage error.
 
 The refusals happen before anything is sent. An argument that is not a positive integer, zero, or a
 number above the count is `agreement_not_found`, naming the count the module answered. A number
@@ -901,18 +901,20 @@ is the same code, naming the count and the rows read. A short walk also prints i
 warning. The resolved genesis is checked with `hasAgreement`; false is `agreement_not_in_force`,
 naming the genesis and the publication.
 
-The write is one reset render through the press action, not a userOp from the publication Safe. It
-calls `republishTree` in `core/author.ts`: `renderwithLitActions` in `publish` mode with no content
-ids and `reset: true`, the Lit signature and usage key, the protocol manifest, the gateway's kubo
-URL and bearer when one is configured, and both RPCs. The reset-only path skips prep and render:
-the update action starts from an empty tree, rebuilds the page tree from chain state, and writes
-the new root CID to the name on both chains. The action requires an `authorSafeAddress`; a reset run
-never asks its per-page `canPublish` gate (`jobs` is empty), so the publication Safe is passed there
-and is not read for authority.
+The write is one incremental render through the press action, not a userOp from the publication
+Safe. It calls `republishManuscript` in `core/author.ts`: `renderwithLitActions` in `publish` mode
+with the agreement's genesis as the only content id, no reset, the author Safe as
+`authorSafeAddress`, the Lit signature and usage key, the protocol manifest, the gateway's kubo URL
+and bearer when one is configured, and both RPCs. Prep resolves the body from chain and IPFS, so no
+local note is needed, and derives the page job from the publication config plus the ripple jobs
+(index and listing pages) that the same config names. The action renders those and writes the new
+root CID to the name on both chains; the rest of the tree is left as it stands.
 
-The reset is authorised by the signing EOA's membership in the publication Safe's owner list, so a
-Safe owned only by the author Safe refuses the reset (`reset requires publication owner`, surfaced
-as `publish_failed`), the same ownership gap the L1 leg has and one not worked around here.
+The page ADD is gated by `canPublish(author Safe)` — the module's `canPublish` plus
+`isOwnerAt(author Safe, the EOA recovered from the Lit signature)`. The author Safe's own EOA signs,
+so a publication Safe owned by the author Safe does not need that EOA on its owner list. A page
+already at its destination is a refresh and asks nothing. A genesis whose author Safe refuses,
+because the signing EOA does not own it, fails as `publish_failed` with the action's words.
 
 A render that throws or reports failure is `publish_failed` with the action's own words. A root-CID
 write the trace does not report, or reports as failed, is one warning and never fails the command.
@@ -1999,7 +2001,7 @@ envelope carries the status and not the action's words.
 { action: 'publication.accept'; name: string; safe: string; publicationModule: string;
   genesis: string; author: string; number?: number; txHash?: string }
 
-// s2s publication publish <n> [--name <ens>] [--json]   — one reset render through the press action
+// s2s publication publish <n> [--name <ens>] [--json]   — one manuscript render through the press action
 // position is the row read in this run; txHash is present only when the trace carried a root write.
 { action: 'publication.publish'; name: string; safe: string; genesis: string;
   agreement: { position: number; author: string; cid: string }; rootCid: string;

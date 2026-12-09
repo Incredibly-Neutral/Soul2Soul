@@ -112,7 +112,7 @@ export interface RenderOutcome {
   trace: unknown[];
 }
 
-/** What a reset-only republish reports: the new root and its on-chain write. */
+/** What a manuscript republish reports: the new root and its on-chain write. */
 export interface RepublishOutcome {
   cid: string;
   rootTx: RootTxOutcome | undefined;
@@ -1229,7 +1229,7 @@ export async function renderContent(
   };
 }
 
-/** The render call a reset-only republish makes, exposed so tests reach no Lit. */
+/** The render call a manuscript republish makes, exposed so tests reach no Lit. */
 export interface RepublishSeams {
   render: typeof renderwithLitActions;
 }
@@ -1237,30 +1237,29 @@ export interface RepublishSeams {
 export const defaultRepublishSeams: RepublishSeams = { render: renderwithLitActions };
 
 /**
- * Republish a site from chain with one reset render.
+ * Republish one manuscript and the pages its ripples touch, from chain.
  *
- * A reset-only run (`reset: true`, no content ids) skips prep and render: the
- * update action starts from an empty tree, rebuilds every page from chain state,
- * and writes the new root CID to the name. No note is uploaded and no offer is
- * made.
+ * This is the render the author flow makes after a note is offered, with the
+ * agreement's genesis as the only content id: prep resolves the body from chain
+ * and IPFS (`fetchById`), so no local note is needed, and derives the page job
+ * from the publication config plus the ripple jobs (index and listing pages)
+ * that the same config names. No note is uploaded and no offer is made. Nothing
+ * is reset, so the rest of the tree is left as it stands.
  *
- * The reset is authorised by the signing EOA's membership in the publication
- * Safe's owner list. `canReset` is `isOwnerAt(multisig, signerAddress)`, where
- * `signerAddress` is recovered from the lit-actions signature; the action never
- * signs as the Safe. A publication Safe owned only by another contract (an author
- * Safe, say) therefore refuses with the action's own words, `reset requires
- * publication owner`, which arrives here as `publish_failed`.
- *
- * `authorSafeAddress` is required by the action's input schema but a reset-only
- * run never asks the per-page `canPublish` gate (`jobs` is empty). It is passed as
- * the publication Safe so a future action that reads it does not receive the
- * signing EOA.
+ * `authorSafeAddress` is the agreement's author, which is the author Safe. The
+ * per-page gate for an ADD is `canPublish(authorSafeAddress, …)` — the module's
+ * `canPublish` plus `isOwnerAt(authorSafe, signerAddress)`, where
+ * `signerAddress` is recovered from the Lit signature. So the author Safe's own
+ * EOA signs and a publication Safe owned by that author Safe never needs to
+ * carry the EOA in its owner list. A page already at its destination is a
+ * refresh and asks nothing.
  */
-export async function republishTree(
+export async function republishManuscript(
   ctx: CliContext,
   service: PublicationService,
   publication: string,
-  publicationSafe: Address,
+  contentId: string,
+  authorSafe: Address,
   seams: RepublishSeams = defaultRepublishSeams,
 ): Promise<RepublishOutcome> {
   const signature = await ctx.signer.signMessage('lit actions auth');
@@ -1277,14 +1276,14 @@ export async function republishTree(
       litUsageKey,
       protocolInfo,
       null,
-      publicationSafe,
+      authorSafe,
       publication,
-      [],
+      [contentId],
       undefined,
       ctx.rpcs,
       gateway === undefined ? undefined : `${gateway.url}/kubo`,
       undefined,
-      true,
+      undefined,
       gateway === undefined ? undefined : `Bearer ${gateway.token}`,
     );
   } catch (error) {

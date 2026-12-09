@@ -1,5 +1,5 @@
 // ============================================================================
-// `s2s publication publish` — republish the site from one agreement row.
+// `s2s publication publish` — republish one manuscript from an agreement row.
 //
 // The chain read, the service and the render are seams, so no test reaches a
 // network or Lit. The only real I/O is the publications store in a temp XDG
@@ -11,6 +11,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { getAddress } from 'viem';
 
 import { toBytes32Id } from '@s2s/soul2soul-shared';
 
@@ -219,7 +221,7 @@ function failureOf(value: Promise<unknown>): Promise<unknown> {
 }
 
 describe('publication publish', () => {
-  it('republishes the resolved row with one reset render and reports the root write', async () => {
+  it('republishes the resolved row with one manuscript render and reports the root write', async () => {
     upsertPublication(record());
     const state: ChainState = {
       agreements: [agreement(1700000000, 0), agreement(1700000060, 1)],
@@ -231,14 +233,14 @@ describe('publication publish', () => {
 
     expect(h.render).toHaveBeenCalledTimes(1);
     const call = h.render.mock.calls[0] as unknown[];
-    expect(call[0]).toBe('publish');
-    expect(call[6]).toBe(SAFE);
-    expect(call[7]).toBe(NAME);
-    expect(call[8]).toEqual([]);
-    expect(call[12]).toBeUndefined();
-    expect(call[13]).toBe(true);
-
     const row = state.agreements[1] as Agreement;
+    expect(call[0]).toBe('publish');
+    expect(call[6]).toBe(getAddress(AUTHOR));
+    expect(call[7]).toBe(NAME);
+    expect(call[8]).toEqual([row.genesis]);
+    expect(call[12]).toBeUndefined();
+    expect(call[13]).toBeUndefined();
+
     expect(sink.data).toEqual({
       action: 'publication.publish',
       name: NAME,
@@ -406,6 +408,22 @@ describe('publication publish', () => {
     expect((failure as CliError).message).toContain(NAME);
     expect(h.openService).not.toHaveBeenCalled();
     expect(h.render).not.toHaveBeenCalled();
+  });
+
+  it('gates the page on the agreement author, not the publication Safe', async () => {
+    upsertPublication(record());
+    const author = '0xab5801a7d398351b8be18c531525c0465e64e72f';
+    const row = { ...agreement(1700000000, 0), author };
+    const state: ChainState = { agreements: [row] };
+    const sink = capture();
+    const h = harness(state);
+
+    await run(['1'], context(sink, { readContract: h.readContract }), h.seams);
+
+    const call = h.render.mock.calls[0] as unknown[];
+    expect(call[6]).toBe(getAddress(author));
+    expect(call[6]).not.toBe(SAFE);
+    expect(call[8]).toEqual([row.genesis]);
   });
 
   it('needs a row argument before it reads the chain', async () => {
