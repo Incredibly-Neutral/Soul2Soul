@@ -247,6 +247,7 @@ export async function openLiveContext(): Promise<LiveContext> {
     const authors = readAuthors(configDir, env);
     const config = await loadCliConfig(publication, configDir, childEnv);
     preflightEnvSurface(config);
+    preflightKeyShadowing(env, configDir);
 
     const l1 = createPublicClient({
       chain: mainnet,
@@ -634,6 +635,35 @@ function preflightEnvSurface(config: CliConfig): void {
     throw new Error(
       'the copied author store has no private key for the active author; author writes cannot be signed',
     );
+  }
+}
+
+function preflightKeyShadowing(env: NodeJS.ProcessEnv, configDir: string): void {
+  const projectFile = join(REPO_ROOT, '.s2sconfig.json');
+  const customFile = join(configDir, 'custom.json');
+  const shadows = [
+    typeof env.S2S_PRIVATE_KEY === 'string' && env.S2S_PRIVATE_KEY.trim().length > 0
+      ? 'S2S_PRIVATE_KEY'
+      : undefined,
+    hasPrivateKeyField(projectFile) ? `${projectFile} privateKey` : undefined,
+    hasPrivateKeyField(customFile) ? `${customFile} privateKey` : undefined,
+  ].filter((name): name is string => name !== undefined);
+  if (shadows.length === 0) return;
+  throw new Error(
+    `the suite switches authors through authors.json; ${shadows.join(', ')} shadows it. ` +
+      'Unset it for this run.',
+  );
+}
+
+/** True when the JSON object at `path` carries a `privateKey` field at its top level. */
+function hasPrivateKeyField(path: string): boolean {
+  if (!existsSync(path)) return false;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false;
+    return Object.prototype.hasOwnProperty.call(parsed, 'privateKey');
+  } catch {
+    return false;
   }
 }
 

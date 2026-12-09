@@ -94,7 +94,7 @@ describe.skipIf(!LIVE)('live: publish, offer, accept, and revoke against a publi
         foreignJson.error,
         `the foreign revoke failed for a reason other than the on-chain author rule; ` +
           `this is not evidence the rule held\n${formatRun(foreignRun)}`,
-      ).toMatch(/revert|OnlySafe|genesis|not the author|not authorized/i);
+      ).toMatch(/NotAuthorized|not authorized|genesis author/i);
 
       expect(
         await live.readHasAgreement(genesis),
