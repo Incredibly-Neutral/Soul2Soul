@@ -25,9 +25,13 @@
     "format:fix": "prettier --write .",
     "author-cli:build": "pnpm -C src/author/author-cli run build",
     "author-cli:test": "pnpm -C src/author/author-cli run test",
-    "author-cli:pack": "pnpm -C src/author/author-cli run pack:cli"
+    "author-cli:pack": "pnpm -C src/author/author-cli run pack:cli",
+    "test:live": "S2S_LIVE=1 vitest run --config vitest.live.config.ts --reporter=verbose",
+    "typecheck:live": "tsc -p tsconfig.live.json"
   },
   "devDependencies": {
+    "@s2s/publication-contracts": "workspace:*",
+    "@s2s/soul2soul-shared": "workspace:*",
     "@typescript-eslint/eslint-plugin": "5.29.0",
     "@typescript-eslint/parser": "5.29.0",
     "dotenv": "^17.4.2",
@@ -39,6 +43,7 @@
     "tsx": "^4.23.15",
     "typescript": "5.9.3",
     "typescript-eslint": "^8.74.0",
+    "viem": "^2.48.4",
     "vitest": "^4.1.12"
   },
   "dependencies": {

@@ -2495,3 +2495,30 @@ levels (top, author, publication, config), unknown group/action (exit 2), missin
 The `config` group runs with a completely empty environment (no private key, no RPC) — verified
 with `env -i`. End-to-end authoring against live RPCs requires the full env surface (private key,
 Lit keys, Kubo, bundler) and is the manual-acceptance step.
+
+The paid publish/revoke acceptance suite lives at `test/live/` and is not part of `pnpm test`. Run
+it with `pnpm test:live` from the repo root; it runs the installed `s2s` (`S2S_BIN`, else `s2s` on
+PATH), expects the suite authors already stored, and has no build step. Every command is spawned
+with `--json`, so a run spends real gas, Lit renders and pinning budget. The suite copies
+`authors.json`, `publications.json` and `custom.json` into a fresh temp `XDG_CONFIG_HOME` and
+never writes the real store; it switches authors through
+`s2s author switch` and reads `S2S_LIVE_ENV_FILE` when set, else the repo-root `.env`. The
+`listed` flow publishes, checks the page, proves a foreign revoke is refused, then revokes; the
+`unlisted` flow has a direct publish refused with `author_not_listed`, then offers, accepts, runs
+`publication publish`, checks the page and revokes. The suite refuses to start when
+`S2S_PRIVATE_KEY`, a project `.s2sconfig.json` `privateKey`, or a copied `custom.json` `privateKey`
+would outrank the stored active author, because `author switch` would then sign as the wrong
+identity.
+
+`S2S_LIVE_AUTHORS` defaults to `test01,test02` and `S2S_LIVE_PUBLICATION` to
+`test.soul2soul.eth`; `S2S_LIVE_FLOW` selects `listed`, `unlisted` or `both` (default) and
+`S2S_LIVE_GATEWAY` is a comma-separated gateway list (default `https://ipfs.io/ipfs`).
+`S2S_LIVE_ACCEPT_AUTHOR` names any author stored in `authors.json` that runs `publication accept`
+(default: the listed author), and `S2S_LIVE_KEEP=1` keeps the temp tree for inspection. Before the
+first write the suite resolves the publication Safe and its modules, reads `isWhitelistedAuthor` and
+`isWhitelistedDev` for both suite identities, and requires exactly one to be a whitelisted author
+and the other a whitelisted developer; otherwise it stops without spending and names both Safes,
+asking for one author and one developer from the publication Safe (safe-app Whitelists tab). The
+accept identity must be able to sign for the publication Safe: its EOA or Safe must be a direct
+owner, or a contract owner must answer `isOwner(eoa)` true. It also logs the resolved modules and
+the publication's `manifest_version` record, but does not gate on the version.
