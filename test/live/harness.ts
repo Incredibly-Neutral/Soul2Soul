@@ -380,7 +380,7 @@ export async function openLiveContext(): Promise<LiveContext> {
     if (listed.length !== 1) {
       throw new Error(
         `${publication} (${resolvedSafe}) whitelists ${String(listed.length)} of the suite authors as authors: ` +
-          `${listedPairs}. Whitelist exactly one as an author and the other as a developer from the publication Safe ` +
+          `${listedPairs}. Whitelist exactly one as an author from the publication Safe ` +
           '(safe-app → Whitelists tab) before running the paid suite.',
       );
     }
@@ -394,12 +394,12 @@ export async function openLiveContext(): Promise<LiveContext> {
       throw new Error('could not split the two suite authors into listed/unlisted');
     }
     const unlistedAuthor = unlistedEntry.author;
-    if (!unlistedEntry.devWhitelisted) {
+    if (unlistedEntry.devWhitelisted) {
       throw new Error(
-        `${unlistedAuthor.name} ${unlistedAuthor.safe} is neither a whitelisted author nor a whitelisted ` +
-          `developer for ${publication} (${resolvedSafe}); the press gate refuses a page for a Safe that is ` +
-          'neither the publication Safe, an author, nor a dev. Add that Safe under Developers on the safe-app ' +
-          'Whitelists tab before running the paid suite.',
+        `${unlistedAuthor.name} ${unlistedAuthor.safe} is a whitelisted developer for ${publication} ` +
+          `(${resolvedSafe}); the unlisted flow needs an identity on neither the author nor the developer ` +
+          'list, so that its offer cannot become a page without admission. Remove it under Developers on ' +
+          'the safe-app Whitelists tab before running the paid suite.',
       );
     }
 
@@ -419,34 +419,13 @@ export async function openLiveContext(): Promise<LiveContext> {
       functionName: 'getOwners',
     })) as readonly Address[];
     const ownerSet = new Set(owners.map((owner) => owner.toLowerCase()));
-    let acceptCanSign =
-      ownerSet.has(acceptAuthor.eoa.toLowerCase()) || ownerSet.has(acceptAuthor.safe.toLowerCase());
-    if (!acceptCanSign) {
-      for (const owner of owners) {
-        const code = await l2.getCode({ address: owner });
-        if (!code || code === '0x') continue;
-        try {
-          const answers = await l2.readContract({
-            address: owner,
-            abi: shared.safeAbi,
-            functionName: 'isOwner',
-            args: [acceptAuthor.eoa],
-          });
-          if (answers) {
-            acceptCanSign = true;
-            break;
-          }
-        } catch {
-          // An owner that does not answer isOwner is not a signing surface for this EOA.
-        }
-      }
-    }
-    if (!acceptCanSign) {
+    if (!ownerSet.has(acceptAuthor.eoa.toLowerCase())) {
       throw new Error(
-        `publication accept cannot sign for ${publication} (${resolvedSafe}): accept author ` +
-          `'${acceptAuthor.name}' safe ${acceptAuthor.safe} eoa ${acceptAuthor.eoa} is not a direct owner ` +
-          'and no contract owner reports it as an owner. Add that Safe as an owner, pick ' +
-          'S2S_LIVE_ACCEPT_AUTHOR=<owner>, or accept manually.',
+        `publication publish cannot sign for ${publication} (${resolvedSafe}): accept author ` +
+          `'${acceptAuthor.name}' eoa ${acceptAuthor.eoa} is not a direct owner of the publication Safe ` +
+          `(owners: ${owners.join(', ')}). \`publication publish\` calls isOwnerAt(publication Safe, signer) ` +
+          'with the EOA recovered from the Lit signature, so a nested contract owner is not enough: add the ' +
+          'EOA as a direct owner, or pick S2S_LIVE_ACCEPT_AUTHOR=<direct owner>.',
       );
     }
 

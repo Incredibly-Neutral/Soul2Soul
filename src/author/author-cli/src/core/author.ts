@@ -1246,13 +1246,12 @@ export const defaultRepublishSeams: RepublishSeams = { render: renderwithLitActi
  * that the same config names. No note is uploaded and no offer is made. Nothing
  * is reset, so the rest of the tree is left as it stands.
  *
- * `authorSafeAddress` is the agreement's author, which is the author Safe. The
- * per-page gate for an ADD is `canPublish(authorSafeAddress, …)` — the module's
- * `canPublish` plus `isOwnerAt(authorSafe, signerAddress)`, where
- * `signerAddress` is recovered from the Lit signature. So the author Safe's own
- * EOA signs and a publication Safe owned by that author Safe never needs to
- * carry the EOA in its owner list. A page already at its destination is a
- * refresh and asks nothing.
+ * `authorSafe` is the Safe the page gate names: the author Safe for an author
+ * publish, the publication Safe for `publication publish`. The per-page gate for
+ * an ADD is `canPublish(authorSafe, …)` — the module's `canPublish` plus
+ * `isOwnerAt(authorSafe, signerAddress)`, where `signerAddress` is recovered
+ * from the Lit signature. The signer must be an EOA owner of that Safe. A page
+ * already at its destination is a refresh and asks nothing.
  */
 export async function republishManuscript(
   ctx: CliContext,
@@ -1344,9 +1343,7 @@ function scheduleRenderDurability(
     ctx.config.filecoin?.sessionKeyFile || ctx.config.filecoin?.privateKey,
   );
   if (!filecoinConfigured) {
-    ctx.out.warn(
-      'Filecoin not configured — render CIDs backed up to Filebase/Pinata only',
-    );
+    ctx.out.warn('Filecoin not configured — render CIDs backed up to Filebase/Pinata only');
   }
 
   // One storage init for both CIDs: the archive and root uploads share a key

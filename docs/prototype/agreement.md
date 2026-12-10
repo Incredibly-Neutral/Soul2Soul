@@ -6,12 +6,13 @@ slug: agreement
 publications:
   - about
 modified_date: 2026-12-08T13:36:15
-genesis: "0x28bca6d973ac9e9087d16b158abdfa47693cbda395100bb9711968cff2ae1f8f"
-author: "0x977F806D84667A205250688631f4791b1d2Aa05B"
+genesis: '0x28bca6d973ac9e9087d16b158abdfa47693cbda395100bb9711968cff2ae1f8f'
+author: '0x977F806D84667A205250688631f4791b1d2Aa05B'
 creation_date: 2026-11-05T12:03:09
 cid: QmWcUKJyehhPef2RMtLZT3MVnJx7mkdn18CgaERxMhPD41
 encrypted: true
 ---
+
 # The agreement
 
 In the white paper, an agreement is between an author and a publication, over a single manuscript. It records who wrote the manuscript, that the publication may publish it, how any revenue divides, and whether a reader must pass the reader gate. Both parties enter it: the publication either for each manuscript, or in advance by trusting the author. Either can end it alone. What a publication publishes is exactly the set of agreements in force. [White paper, section 5: The agreement] (https://polyphony.eth.link/agreement)
@@ -26,7 +27,7 @@ An agreement is a genesis id and a list of versions. The genesis id is the diges
 
 ## Methods
 
-Three writes move an agreement. An author offers a manuscript. If the author is on the publication's author list, the offer becomes an agreement in the same transaction; otherwise it waits as a pending offer, which the author can keep revising or withdraw. The owners admit it or decline it. A revision is another offer under the same genesis id: the agreement holds, and the site shows the latest version. Either party can end an agreement. In the contract, one function, `retract`, declines, withdraws and ends, depending on who calls it. The rules every agreement runs under fit in those three functions, so they can be checked by reading them.
+Three writes move an agreement. Any author may offer a manuscript. If the author is on the publication's author list, the offer becomes an agreement in the same transaction; otherwise it waits as a pending offer, which the publication admits or declines, and which the author can keep revising or withdraw. A revision follows the same rule. A listed author's revision becomes an agreement at once; a de-listed author's revision suspends the agreement and moves the manuscript back to the pending offers until the publication admits the new version. In the contract, two verbs move a manuscript out: the publication's `reject` ends an agreement or declines an offer, reversibly; the author's `retract` withdraws a pending offer, or ends the genesis for good when an agreement exists.
 
 ## The check
 
@@ -34,13 +35,13 @@ Before the press decrypts a manuscript, it asks the module one question: is ther
 
 ## Ending
 
-Either party ends an agreement alone, in one transaction, and the other can't refuse it. When the author ends it, the manuscript leaves the publication's agreements and offers. When the publication ends it, the manuscript goes back among the pending offers: a publication can stop publishing a work but can't erase it, and it can admit the work again later without the author signing anew. Nothing is deleted. The versions stay in the log, the author stays the author, and the ending is recorded with who made it.
+The author ends an agreement with `retract`, and on an agreement it is terminal: the manuscript leaves the publication's agreements, the latest version is tombstoned, and the genesis cannot be offered or admitted again. On a pending offer, `retract` is only a withdrawal: the offer leaves the set, nothing is tombstoned, and the author may offer again. The publication ends an agreement with `reject`, and that ending is reversible: the work returns to the pending offers, and the publication can admit it again later without the author signing anew. `reject` on an offer declines it. Nothing is deleted: the versions stay in the log, the author stays the author, and both writes are recorded.
+
+## Known divergence from the paper
+
+The paper says an untrusted author's revision waits for review and the last approved version stays on the site in the meantime. The module does not keep it live. A de-listed author's revision removes the agreement and emits `AgreementSuspended`, so the genesis leaves the rendered set until the publication admits the new version.
 
 ## Roadmap
 
 - **One word for each act.** The contract's names follow the white paper: `offer`, `admit`, `decline`, `withdraw` and `end` replace `makeOffer`, `acceptOffer` and `retract`, and "agreement" replaces "deal": the module already exposes `hasAgreement` where earlier prose said `hasDeal`.
 - **No upgradeability.** The publication module becomes immutable, one per publication, and a new version is deployed and enabled rather than upgraded in place. The code a reader can check is then the code that runs.
-
-## Gaps
-
-- An author on none of the publication's lists can't make an offer. The contract accepts a manuscript's first version only from the publication's Safe, a listed developer or a listed author, so pending offers come only from developers and from authors taken off the author list.

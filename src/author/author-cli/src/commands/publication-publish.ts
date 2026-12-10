@@ -21,10 +21,11 @@
 // failure is `publish_failed`; a root-CID write that the trace does not report,
 // or reports as failed, is a warning rather than a failed command.
 //
-// The page is added under the author Safe the agreement names, so the gate is
-// `canPublish(author Safe)` signed by that Safe's own EOA: a publication Safe
-// owned by the author Safe does not need the EOA on its owner list. A page
-// already at its destination is a refresh and asks nothing.
+// The page is added under the publication Safe, so the gate is
+// `canPublish(publication Safe)` signed by a publication owner's EOA. The
+// content author stays the agreement's author: the template reads the body,
+// not the Safe the page is filed under. A page already at its destination is a
+// refresh and asks nothing.
 //
 // The new root can be identical to the old one. The command reports the root it
 // produced and the write that carried it, never a difference.
@@ -60,10 +61,7 @@ const LABEL_WIDTH = 11;
 
 /** The chain, service and render work a run needs, exposed so tests never reach a network. */
 export interface PublicationPublishSeams extends PublicationAgreementSeams, RepublishSeams {
-  openService: (
-    ctx: CliContext,
-    target: ResolvedAgreementTarget,
-  ) => Promise<PublicationService>;
+  openService: (ctx: CliContext, target: ResolvedAgreementTarget) => Promise<PublicationService>;
 }
 
 const defaultSeams: PublicationPublishSeams = {
@@ -134,11 +132,12 @@ export async function runPublicationPublish(
   }
   const text = raw.trim();
 
-  const { target, count, agreements, short: shortWalk } = await readPublicationAgreements(
-    ctx,
-    targetName(args),
-    seams,
-  );
+  const {
+    target,
+    count,
+    agreements,
+    short: shortWalk,
+  } = await readPublicationAgreements(ctx, targetName(args), seams);
 
   if (shortWalk) {
     ctx.out.warn(
@@ -168,7 +167,7 @@ export async function runPublicationPublish(
     service,
     target.name,
     genesis,
-    getAddress(row.author),
+    getAddress(target.safe),
     { render: seams.render },
   );
 
@@ -208,7 +207,7 @@ export const publicationPublish: CommandSpec = {
   summary: "Republish the active publication's manuscript for an agreement row.",
   params: '<n>',
   detail:
-    'The row number `publication agreed` printed. One incremental render through the press action: that agreement\'s manuscript and the listing pages its ripples touch are rebuilt and the new root CID written to the name.',
+    "The row number `publication agreed` printed. One incremental render through the press action: that agreement's manuscript and the listing pages its ripples touch are rebuilt and the new root CID written to the name.",
   flags: {
     name: {
       type: 'string',

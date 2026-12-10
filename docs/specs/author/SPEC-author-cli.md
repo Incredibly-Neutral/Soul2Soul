@@ -4,8 +4,8 @@
 > [SPEC-author-nvim](SPEC-author-nvim.md) and [SPEC-author-vscode](SPEC-author-vscode.md) (the
 > editor wrappers built against this spec's Binary API reference).
 >
-> **Type:** host specification — describes the `@s2s/author-cli` workspace package, the *headless
-> binary* host from [SPEC-author-hosts](SPEC-author-hosts.md) AD-1/AD-4. Implemented 2026-10-18.
+> **Type:** host specification — describes the `@s2s/author-cli` workspace package, the _headless
+> binary_ host from [SPEC-author-hosts](SPEC-author-hosts.md) AD-1/AD-4. Implemented 2026-10-18.
 >
 > **Status:** IMPLEMENTED (scaffold + compile-clean + pure-part tests). Live-chain paths are
 > exercised by hand only — see [Live execution notes](#live-execution-notes).
@@ -14,7 +14,7 @@
 > `s2s author <action>` with `--json` machine output for the Neovim plugin.
 >
 > **Multiple authors (2026-11-05, joera direction):** "cli should hold multiple authors — `author
-> new` / `author switch`, store pk + safe + pet name, switch by pet name". One install used to mean
+new` / `author switch`, store pk + safe + pet name, switch by pet name". One install used to mean
 > one identity (`S2S_PRIVATE_KEY` / config `privateKey`); the store below makes identities
 > addressable and switches them with one command.
 >
@@ -173,11 +173,11 @@ publication it cannot resolve degrades to a warning rather than failing the uplo
 Flags parse anywhere in the argv, and each action declares its own (see
 `src/commands/*.ts`; shared ones in `src/commands/flags.ts`). Only these four are global:
 
-| Flag | Meaning |
-|---|---|
-| `--json` | Emit the final result as JSON on stdout (Neovim contract). Always boolean — never consumes a value token. `--json=false` / `--no-json` mean human output. |
-| `-h`, `--help` | Help for the current level (`s2s`, `s2s author`, `s2s author <action>`). The action level is rendered from that action's flag declaration. |
-| `--version` | Print `s2s v<version>` and exit 0. |
+| Flag                                 | Meaning                                                                                                                                                                                                                                                                                                         |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--json`                             | Emit the final result as JSON on stdout (Neovim contract). Always boolean — never consumes a value token. `--json=false` / `--no-json` mean human output.                                                                                                                                                       |
+| `-h`, `--help`                       | Help for the current level (`s2s`, `s2s author`, `s2s author <action>`). The action level is rendered from that action's flag declaration.                                                                                                                                                                      |
+| `--version`                          | Print `s2s v<version>` and exit 0.                                                                                                                                                                                                                                                                              |
 | `-v`, `--manifest-version <version>` | Force the manifest document this run uses, e.g. `d.0.20`: every action CID and capability comes from that snapshot. It wins over **both** the protocol's current document and the publication's `manifest_version` pin. A publication pinning a different version is still reported on stderr, then overridden. |
 
 The manifest a run uses is otherwise the publication's: a publication pins a version on its records
@@ -193,28 +193,28 @@ and `buildContext`. A throw exits 2 before any deployment.
 Everything else is per-action, and an undeclared flag is a **usage error (exit 2)**, not a
 silent no-op:
 
-| Flag | Meaning | Declared by |
-|---|---|---|
-| `--publication <ens>` | Target publication ENS (`name.soul2soul.eth`). Defaults to the first `--s2s` publication tag in the note's frontmatter, else the first usable `publications` frontmatter entry. | upload, offer, preview, publish, revoke |
-| `--cid <cid>` | Explicit content CID. Defaults to the `cid` the last `upload` wrote to the note's frontmatter; a usage error if neither is present. | offer |
-| `--allow-plaintext` | Accept a plaintext write the encryption downgrade guard refuses: the note says `encrypted: false` while the previous revision of the same identity (`genesis`, else `content_id`) was encrypted, could not be read to check, or cannot even be located because the frontmatter records no `cid`. It skips only that guard — offer's "note says `encrypted: true`, anchored item is plaintext" refusal and its refusal of a stored body that is not JSON ciphertext still apply. | upload, offer, preview, publish, works append |
-| `--repo <owner/repo>` | Dev repository of the publication. Given as a flag or as an answer it is validated and normalized to `https://github.com/<owner>/<repo>`; a `/tree/<branch>` in either route only seeds the branch default and is not stored. Absent on a TTY it is asked for (`dev repository [https://github.com/Joera/website-starter]:`), with that starter as the suggested answer and enter taking it. The input accepts a bare `owner/repo`, a `git@github.com:<owner>/<repo>` scp remote, or a `github.com/<owner>/<repo>[/tree/<branch>]` URL in any host case (trailing slash allowed); a trailing `.git` is stripped, and a bare owner containing `@` or `:` is rejected. Without a TTY, absent is a usage error. | publication new |
-| `--branch <b>` | Default render branch. Absent on a TTY it is asked for (`render branch [<default>]:`), with the branch the repo URL names (else `main`, or `demo` for the starter) as the shown default; enter keeps it. Without a TTY the same default is used, not an empty string. | publication new |
-| `--author <addr>,...` | Initial author whitelist; defaults to the **author Safe** (`s2s author info`) — never the EOA. Repeatable (or comma-separated). | publication new |
-| `--owner <addr>,...` | Publication Safe owner; repeatable (or comma-separated). Defaults to the author Safe, so the default shape is EOA → author Safe → publication Safe. | publication new |
-| `--supported` | Ask the gateway for a paymaster session for the **new publication Safe**, one per chain, and create through it. `gateway.url` is required; the routed endpoints win over explicit `bundler.url` / `paymaster.url`; a refused signup is fatal before the first userOp. The session is transient: minted, used through the runners, discarded — the **publication** session is never stored (never written to `gateway.*`); the only gateway write a run can still make is the pre-existing background refresh of a supported stored author, which stores an author session. | publication new |
-| `--local` | Target the project config file (`.s2sconfig.json`) instead of the custom one (`~/.config/s2s/custom.json`). | config set, unset, path |
-| `--url <origin>` | Gateway origin to use for this signup instead of `gateway.url`. An http(s) origin; any path is dropped. | support request |
-| `--accept-defaults` | `setup`: ask nothing, write nothing, keep every provided default (the no-TTY path). | setup |
-| `--owner <addr>,...` | (new) Initial Safe owners; defaults to empty (single initial signer). |
-| `--threshold <n>` | (publication owners add) Threshold after the add. Defaults to the current threshold, and must be within `1..owners+1`; anything else is a usage error naming the range. |
-| `--key <0x…>` | (author new) Private key to store. Without it the key is read from stdin when stdin is not a TTY (`echo 0x… \| s2s author new zomi`); with neither, a fresh phrase is generated (see below). |
-| `--mnemonic <words>` | (author new) BIP39 phrase to restore from — the key is derived at `m/44'/60'/0'/0/0`. A piped line that is not a single `0x…` word is read as a phrase too. |
-| `-s`, `--supported` | (author new) Ask the gateway for paymaster support for the new author's predicted Safe before the contracts install: the signup stores the session and marks the row supported, and the deploy then runs routed through the gateway. A failed request warns, reports `requested: false`, and the install continues without a session: it is skipped unless an explicit `bundler.url` supplies one. |
-| `--clear` | (author bio) Delete the `bio` record instead of writing it; a `<text>` positional alongside it is a usage error. |
-| `--check` | (author rename) Report whether `<new>` is available and why not; sends nothing. Any spelling may be checked. |
-| `--registry <address>` | (author rename) Registry address to use instead of `contracts.registry`. |
-| `--records <address>` | (author rename) Records module to name at registration. It must have code; the registry writes it as given. |
+| Flag                   | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Declared by                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| `--publication <ens>`  | Target publication ENS (`name.soul2soul.eth`). Defaults to the first `--s2s` publication tag in the note's frontmatter, else the first usable `publications` frontmatter entry.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | upload, offer, preview, publish, revoke       |
+| `--cid <cid>`          | Explicit content CID. Defaults to the `cid` the last `upload` wrote to the note's frontmatter; a usage error if neither is present.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | offer                                         |
+| `--allow-plaintext`    | Accept a plaintext write the encryption downgrade guard refuses: the note says `encrypted: false` while the previous revision of the same identity (`genesis`, else `content_id`) was encrypted, could not be read to check, or cannot even be located because the frontmatter records no `cid`. It skips only that guard — offer's "note says `encrypted: true`, anchored item is plaintext" refusal and its refusal of a stored body that is not JSON ciphertext still apply.                                                                                                                                                                                                                              | upload, offer, preview, publish, works append |
+| `--repo <owner/repo>`  | Dev repository of the publication. Given as a flag or as an answer it is validated and normalized to `https://github.com/<owner>/<repo>`; a `/tree/<branch>` in either route only seeds the branch default and is not stored. Absent on a TTY it is asked for (`dev repository [https://github.com/Joera/website-starter]:`), with that starter as the suggested answer and enter taking it. The input accepts a bare `owner/repo`, a `git@github.com:<owner>/<repo>` scp remote, or a `github.com/<owner>/<repo>[/tree/<branch>]` URL in any host case (trailing slash allowed); a trailing `.git` is stripped, and a bare owner containing `@` or `:` is rejected. Without a TTY, absent is a usage error. | publication new                               |
+| `--branch <b>`         | Default render branch. Absent on a TTY it is asked for (`render branch [<default>]:`), with the branch the repo URL names (else `main`, or `demo` for the starter) as the shown default; enter keeps it. Without a TTY the same default is used, not an empty string.                                                                                                                                                                                                                                                                                                                                                                                                                                        | publication new                               |
+| `--author <addr>,...`  | Initial author whitelist; defaults to the **author Safe** (`s2s author info`) — never the EOA. Repeatable (or comma-separated).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | publication new                               |
+| `--owner <addr>,...`   | Publication Safe owner; repeatable (or comma-separated). Defaults to the author Safe, so the default shape is EOA → author Safe → publication Safe.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | publication new                               |
+| `--supported`          | Ask the gateway for a paymaster session for the **new publication Safe**, one per chain, and create through it. `gateway.url` is required; the routed endpoints win over explicit `bundler.url` / `paymaster.url`; a refused signup is fatal before the first userOp. The session is transient: minted, used through the runners, discarded — the **publication** session is never stored (never written to `gateway.*`); the only gateway write a run can still make is the pre-existing background refresh of a supported stored author, which stores an author session.                                                                                                                                   | publication new                               |
+| `--local`              | Target the project config file (`.s2sconfig.json`) instead of the custom one (`~/.config/s2s/custom.json`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | config set, unset, path                       |
+| `--url <origin>`       | Gateway origin to use for this signup instead of `gateway.url`. An http(s) origin; any path is dropped.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | support request                               |
+| `--accept-defaults`    | `setup`: ask nothing, write nothing, keep every provided default (the no-TTY path).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | setup                                         |
+| `--owner <addr>,...`   | (new) Initial Safe owners; defaults to empty (single initial signer).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `--threshold <n>`      | (publication owners add) Threshold after the add. Defaults to the current threshold, and must be within `1..owners+1`; anything else is a usage error naming the range.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `--key <0x…>`          | (author new) Private key to store. Without it the key is read from stdin when stdin is not a TTY (`echo 0x… \| s2s author new zomi`); with neither, a fresh phrase is generated (see below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `--mnemonic <words>`   | (author new) BIP39 phrase to restore from — the key is derived at `m/44'/60'/0'/0/0`. A piped line that is not a single `0x…` word is read as a phrase too.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `-s`, `--supported`    | (author new) Ask the gateway for paymaster support for the new author's predicted Safe before the contracts install: the signup stores the session and marks the row supported, and the deploy then runs routed through the gateway. A failed request warns, reports `requested: false`, and the install continues without a session: it is skipped unless an explicit `bundler.url` supplies one.                                                                                                                                                                                                                                                                                                           |
+| `--clear`              | (author bio) Delete the `bio` record instead of writing it; a `<text>` positional alongside it is a usage error.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `--check`              | (author rename) Report whether `<new>` is available and why not; sends nothing. Any spelling may be checked.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `--registry <address>` | (author rename) Registry address to use instead of `contracts.registry`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `--records <address>`  | (author rename) Records module to name at registration. It must have code; the registry writes it as given.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 ### Config file (bring-your-own infra)
 
@@ -226,13 +226,13 @@ No private key or RPC endpoint is required to run it: it is dispatched by `cli.t
 **The same nested shape in every layer**, differing only in precedence. A layer carries only what
 it sets; nothing is ever copied down into a file:
 
-| Layer | Location | Written by |
-|---|---|---|
-| env | process env + `~/.config/s2s/.env`, `./.env` (`lib/env.ts`, mode `0600` for the user one) | by hand |
-| project | `./.s2sconfig.json` (cwd) | `s2s config set --local` |
-| custom | `~/.config/s2s/custom.json` (`XDG_CONFIG_HOME` honored, mode `0600`) | `s2s setup`, `s2s config set` (default) |
-| defaults | `defaults.json`, shipped next to the binary; `S2S_DEFAULTS_FILE` overrides the path | the package |
-| builtin | `BUILTIN_FILE_CONFIG` in `core/configschema.ts` | the source |
+| Layer    | Location                                                                                  | Written by                              |
+| -------- | ----------------------------------------------------------------------------------------- | --------------------------------------- |
+| env      | process env + `~/.config/s2s/.env`, `./.env` (`lib/env.ts`, mode `0600` for the user one) | by hand                                 |
+| project  | `./.s2sconfig.json` (cwd)                                                                 | `s2s config set --local`                |
+| custom   | `~/.config/s2s/custom.json` (`XDG_CONFIG_HOME` honored, mode `0600`)                      | `s2s setup`, `s2s config set` (default) |
+| defaults | `defaults.json`, shipped next to the binary; `S2S_DEFAULTS_FILE` overrides the path       | the package                             |
+| builtin  | `BUILTIN_FILE_CONFIG` in `core/configschema.ts`                                           | the source                              |
 
 The order is **env > project > custom > defaults > builtin**, and `core/config.ts` is the
 only merger — every command reads its settings through one `loadConfig()`. The builtin floor is
@@ -243,19 +243,31 @@ usable config.
 The nested shape, one section per service:
 
 ```json
-{ "environment": "prod",
-  "pinning": { "pinata":   { "provider": "pinata",   "url": "gateway.example" },
-               "filebase": { "provider": "filebase", "key": "…" } },
-  "ipfs":    { "kubo": { "provider": "kubo", "url": "gw.example" } },
-  "rpc":     { "alchemy": { "key": "…" }, "infura": { "key": "…" },
-               "custom": { "l1": ["…"], "l2": ["…"] } },
+{
+  "environment": "prod",
+  "pinning": {
+    "pinata": { "provider": "pinata", "url": "gateway.example" },
+    "filebase": { "provider": "filebase", "key": "…" }
+  },
+  "ipfs": { "kubo": { "provider": "kubo", "url": "gw.example" } },
+  "rpc": {
+    "alchemy": { "key": "…" },
+    "infura": { "key": "…" },
+    "custom": { "l1": ["…"], "l2": ["…"] }
+  },
   "bundler": { "url": "…" },
   "paymaster": { "url": "…" },
-  "filecoin":  { "chain": "mainnet", "rpcUrl": "…", "sessionKeyFile": "…" },
+  "filecoin": { "chain": "mainnet", "rpcUrl": "…", "sessionKeyFile": "…" },
   "safeTx": { "url": "https://safe-transaction-base.safe.global", "key": "…" },
-  "lit": { "accountKey": "…", "usageKey": "…", "encryptActionCid": "Qm…", "decryptActionCid": "Qm…" },
+  "lit": {
+    "accountKey": "…",
+    "usageKey": "…",
+    "encryptActionCid": "Qm…",
+    "decryptActionCid": "Qm…"
+  },
   "ens": { "registry": "0x…" },
-  "github": { "token": "…" } }
+  "github": { "token": "…" }
+}
 ```
 
 - **Sections are services**, not flat keys, because a machine owner is asked one question per
@@ -275,14 +287,14 @@ The nested shape, one section per service:
   `ipfs.kubo.url` keeps every other field the layer below supplies — an absent field is
   **omitted**, never blanked, so `config set pinning.pinata.url …` changes only that URL.
   Naming a **different** provider replaces the entry whole (a Filebase token means nothing to a
-  pinning service); provider identity is the *only* isolation rule, and a credential is inherited
+  pinning service); provider identity is the _only_ isolation rule, and a credential is inherited
   within a provider, never across one. A singleton merges field by field (a custom `safeTx.key`
   keeps the default `safeTx.url`); a list is **replaced**, never concatenated. Entries are copied,
   never aliased, so one `loadConfig` call's env can never leak into the next.
 - **Two ERC-4337 endpoints, two leaves, and a session that can stand in for both.**
   `bundler.url` is the bundler and `paymaster.url` the paymaster. Each URL is its own escape hatch,
   resolved independently: `bundlerUrl = bundler.url ?? pimlico`, `paymasterUrl = paymaster.url ??
-  pimlico`. There is no local Pimlico key to derive them from. When a role has no explicit URL, a
+pimlico`. There is no local Pimlico key to derive them from. When a role has no explicit URL, a
   live gateway session supplies `pimlico` as `<gateway>/pimlico/rpc/<chainId>`, because the gateway
   injects the upstream secret; an expired session, or one bound to another
   Safe, supplies neither. An explicit bundler with no session and no `paymaster.url` therefore means
@@ -313,7 +325,7 @@ The nested shape, one section per service:
   from a layer the user cannot edit (`defaults.json`, the compiled-in floor) the
   write is an explicit `null` instead, which the merge reads as "unset" and applies above every file
   layer and below the env (a file cannot silence an env var). The result says so:
-  `tombstone: true`. A marker is per leaf and per layer: a real value in a *higher* file beats a
+  `tombstone: true`. A marker is per leaf and per layer: a real value in a _higher_ file beats a
   marker below it, and a marker on a label does not wipe a sibling the higher layer sets.
 - **A tombstone only suppresses layers BELOW it, so `unset` refuses to write one when a HIGHER
   layer wins.** If the winning source is the env, or the project file while the target is the
@@ -342,7 +354,7 @@ The nested shape, one section per service:
 - **`config unset privateKey` works, and must.** It is the reverse of the fallback: it removes the
   key from the target file (custom, or the project file with `--local`), and writes nothing when the
   key is not there (an unset never creates an empty file). Result shape: `{ action: 'config.unset',
-  key: 'privateKey', file, local }`.
+key: 'privateKey', file, local }`.
 - **Read-only derived keys** are accepted by `get`/`list` but never stored: `eoa` (the signing
   account, derived from the key locally — no RPC), `author` (the active stored author's pet name,
   `null` when the key came from env or a file) and `safe` (that author's recorded Safe, `null` when
@@ -354,7 +366,7 @@ The nested shape, one section per service:
 `config set` is the durable, scriptable way to set one value; `setup` is the guided pass for
 someone who does not know which keys exist yet. It walks the services in a fixed order — **pinning,
 ipfs, rpc, filecoin** — and for each asks one question showing the value that is in
-effect *and where it comes from* (`custom: pi…abcd`, `defaults: …`, `builtin: …`,
+effect _and where it comes from_ (`custom: pi…abcd`, `defaults: …`, `builtin: …`,
 `unset`). Enter keeps it; pasting replaces it.
 
 - **It asks about pinning, ipfs, rpc and filecoin only.** Never `lit` or `ens` (fixed protocol
@@ -390,7 +402,7 @@ RPC read. With a live session the rest of the CLI routes provider calls through 
 
 - **`request` signs up with the active author-store key.** It reads the active author's key and
   recorded Safe from `authors.json`; a missing author or Safe is a usage error naming `s2s author
-  new` / `s2s author address`. The chain is Base, `8453`. A successful signup marks that author row
+new` / `s2s author address`. The chain is Base, `8453`. A successful signup marks that author row
   `supported: true`.
 - **The signature is EIP-712 `Signup` in domain `{ name: 's2s-assisted-access', version: '1',
 chainId }`** — no `verifyingContract`, because the gateway authenticates a Safe owner, not a call
@@ -465,11 +477,11 @@ names a different Safe than the active stored author is not used, even when the 
 run — a token minted for one identity must not sign another's traffic. When either Safe is unknown
 the session is used, which is what every pre-marker install did.
 
-| from | to |
-|---|---|
-| `pinning.pinata` (upload and pin-by-hash) | `<gateway>/pinata/pinning/…` |
-| `ipfs.kubo` writes | `<gateway>/kubo/api/v0/…` |
-| `filecoin.rpcUrl`, when it is a Glif endpoint | `<gateway>/filecoin/rpc/<chainId>` |
+| from                                                        | to                                                                              |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `pinning.pinata` (upload and pin-by-hash)                   | `<gateway>/pinata/pinning/…`                                                    |
+| `ipfs.kubo` writes                                          | `<gateway>/kubo/api/v0/…`                                                       |
+| `filecoin.rpcUrl`, when it is a Glif endpoint               | `<gateway>/filecoin/rpc/<chainId>`                                              |
 | an explicit `bundler.url` / `paymaster.url`, Pimlico or not | stays direct; wins over the session, except under `publication new --supported` |
 
 Only those endpoints move. Apart from `publication new --supported`, every explicit URL stays
@@ -535,8 +547,8 @@ value falls back to `~/.config`) is written mode `0600`, atomically (tmp + renam
   for a swap that can no longer execute, and warns that the chain is then the only record of who
   owns what. See [SPEC-author-signers](SPEC-author-signers.md).
 - **Precedence for the signing key:** `S2S_PRIVATE_KEY` env > project config `privateKey` > active
-  author's key > `privateKey` in a config file > undefined. The store therefore sits *above* the
-  custom file (a deliberate `author switch` must beat a leftover default) and *below* the env and
+  author's key > `privateKey` in a config file > undefined. The store therefore sits _above_ the
+  custom file (a deliberate `author switch` must beat a leftover default) and _below_ the env and
   project layers. The two file layers still resolve but are **deprecated** — see
   [Config file](#config-file-bring-your-own-infra) for the one-time warning and removal.
   `CliConfig.author` reports which layer won, with the pet name and the stored Safe only for the
@@ -547,14 +559,14 @@ value falls back to `~/.config`) is written mode `0600`, atomically (tmp + renam
   See [SPEC-author-signers](SPEC-author-signers.md).
 - **The env shadows the store, loudly.** When `S2S_PRIVATE_KEY` is set and the active stored author
   holds a different key, `buildContext` warns on stderr — `S2S_PRIVATE_KEY overrides active author
-  'zomi'` — because a shell export silently overriding `author switch` is invisible in every
+'zomi'` — because a shell export silently overriding `author switch` is invisible in every
   result otherwise. stderr only: stdout still carries exactly one document.
 - **Safe derivation and write-back.** `author new` writes the record first, with `safe: null`, then
   predicts the author Safe for the key it was given (same `s2s_${eoa}` salt as `author info`) and
   writes that back. The order is deliberate: prediction is a network read, and an interrupted or
   slow one must not cost the key the user just pasted. The endpoint comes from
   `buildRpcEndpoints(config).L2[0]` — the same public → Alchemy → Infura fallback chain every other
-  author path uses, *not* the explicit `rpc.custom.l2` list, which is usually empty. A failed read (or the
+  author path uses, _not_ the explicit `rpc.custom.l2` list, which is usually empty. A failed read (or the
   genuinely empty list) leaves `safe: null` and warns instead of failing: the key is the
   irreplaceable part, the Safe is re-derivable. `author info` and `author init` write the Safe back when the
   signing key came from the store and the stored value is missing or different, so `author list`
@@ -568,7 +580,7 @@ value falls back to `~/.config`) is written mode `0600`, atomically (tmp + renam
   `s2s author init` fills it. It records what was installed, it does not prove adoption — adoption
   is the Safe's enabled-module list and guard slot, see
   [Installing the author contracts](#installing-the-author-contracts).
-- **No context needed.** The four store actions are dispatched by `cli.ts` *before* `buildContext`
+- **No context needed.** The four store actions are dispatched by `cli.ts` _before_ `buildContext`
   (the `config` group's contract): no private key, no RPC, no bundler, no Lit keys. Every other
   `author` action still builds a context.
 
@@ -579,13 +591,24 @@ value falls back to `~/.config`) is written mode `0600`, atomically (tmp + renam
 (unique tmp + rename), under the same store lock the author store uses:
 
 ```json
-{ "v": 1,
-  "publications": { "blog.soul2soul.eth": {
-    "name": "blog.soul2soul.eth", "safe": "0x…",
-    "recordsModule": "0x…", "publicationModule": "0x…",
-    "authors": ["0x…"], "owners": { "l1": ["0x…"], "l2": ["0x…"] },
-    "repo": "owner/repo", "branch": "main",
-    "configCid": "bafy…", "feed": "0x…", "createdAt": "2026-…" } } }
+{
+  "v": 1,
+  "publications": {
+    "blog.soul2soul.eth": {
+      "name": "blog.soul2soul.eth",
+      "safe": "0x…",
+      "recordsModule": "0x…",
+      "publicationModule": "0x…",
+      "authors": ["0x…"],
+      "owners": { "l1": ["0x…"], "l2": ["0x…"] },
+      "repo": "owner/repo",
+      "branch": "main",
+      "configCid": "bafy…",
+      "feed": "0x…",
+      "createdAt": "2026-…"
+    }
+  }
+}
 ```
 
 - **Keyed by the full ENS name.** Two publications under one author are told apart by the name the
@@ -908,18 +931,19 @@ naming the genesis and the publication.
 
 The write is one incremental render through the press action, not a userOp from the publication
 Safe. It calls `republishManuscript` in `core/author.ts`: `renderwithLitActions` in `publish` mode
-with the agreement's genesis as the only content id, no reset, the author Safe as
+with the agreement's genesis as the only content id, no reset, the publication Safe as
 `authorSafeAddress`, the Lit signature and usage key, the protocol manifest, the gateway's kubo URL
 and bearer when one is configured, and both RPCs. Prep resolves the body from chain and IPFS, so no
 local note is needed, and derives the page job from the publication config plus the ripple jobs
 (index and listing pages) that the same config names. The action renders those and writes the new
 root CID to the name on both chains; the rest of the tree is left as it stands.
 
-The page ADD is gated by `canPublish(author Safe)` — the module's `canPublish` plus
-`isOwnerAt(author Safe, the EOA recovered from the Lit signature)`. The author Safe's own EOA signs,
-so a publication Safe owned by the author Safe does not need that EOA on its owner list. A page
-already at its destination is a refresh and asks nothing. A genesis whose author Safe refuses,
-because the signing EOA does not own it, fails as `publish_failed` with the action's words.
+The page ADD is gated by `canPublish(publication Safe)` — the module's `canPublish` plus
+`isOwnerAt(publication Safe, the EOA recovered from the Lit signature)`. The publication Safe is a
+`canPublish` address, and a publication owner's EOA signs. The page is added under the publication
+Safe, while the page's content author stays the agreement's author because the template reads the
+body. A page already at its destination is a refresh and asks nothing. A signer that does not own
+the publication Safe fails as `publish_failed` with the action's words.
 
 A render that throws or reports failure is `publish_failed` with the action's own words. A root-CID
 write the trace does not report, or reports as failed, is one warning and never fails the command.
@@ -1080,11 +1104,11 @@ filed before the contracts were deployed. The same run installs the records modu
 factory; the module holds the bio, which is `s2s author bio`
 ([below](#the-author-profile-records-s2s-author-bio)). The author's name is not written to it.
 
-| contract | address (Base, `prod`) |
-|---|---|
-| `DraftsModuleV1` (implementation) | `0x4Af56578974F04AF041CDE6CFB2676f9Ce96905C` |
+| contract                                | address (Base, `prod`)                       |
+| --------------------------------------- | -------------------------------------------- |
+| `DraftsModuleV1` (implementation)       | `0x4Af56578974F04AF041CDE6CFB2676f9Ce96905C` |
 | `OwnerHistoryModuleV1` (implementation) | `0x72AEa9722fe3d615F36c2b28dd77117459078Bd0` |
-| `AuthorFactory` | `0xeE0edDB23909f38eA39bb441aA95ed06e63e147c` |
+| `AuthorFactory`                         | `0xeE0edDB23909f38eA39bb441aA95ed06e63e147c` |
 
 That table is a record of the deploy, not the authority: the factory is selected by the
 `contracts.authorFactory` config key (`S2S_AUTHOR_CONTRACTS_FACTORY`), so an environment can point
@@ -1184,8 +1208,8 @@ is missing. The step is done when the address has code and the enabled list carr
 reverted (`setGuard` reverts `GS300` on a guard that does not answer ERC-165, and a re-sent
 `enableModule` reverts `GS102`), so every send is
 followed by a re-read of the state it was supposed to change, and only a changed read counts.
-`installed` and `already` therefore both mean *the drafts and owner-history modules are enabled
-and the guard is in the slot*, read back; `pending-safe` means the Safe has not executed the calls
+`installed` and `already` therefore both mean _the drafts and owner-history modules are enabled
+and the guard is in the slot_, read back; `pending-safe` means the Safe has not executed the calls
 yet.
 
 Every call is its own userOp. The drafts and owner-history creates are permissionless; the enables,
@@ -1281,8 +1305,8 @@ writes it, `deleteRecord` removes it, and both writes are `onlySafe`, so the Saf
 author's name is not a record: it is the store key and the handle, and the human block prints it
 from the store.
 
-| key | value |
-|---|---|
+| key   | value                              |
+| ----- | ---------------------------------- |
 | `bio` | free text, at most 1024 characters |
 
 `s2s author bio` reads the bio. A `<text>` positional writes it, `--clear` deletes it, passing
@@ -1312,13 +1336,13 @@ key   works
 value {"v":1,"works":[{"genesis":"0x<64 hex>","publication":"0x<module>","path":"/slug/","title":"The Book"}]}
 ```
 
-| field | meaning |
-|---|---|
-| `v` | `1`. Any other value is refused, not rewritten. |
-| `genesis` | The content id as `0x` plus 64 hex digits, lowercased. It is validated, never hashed: any other form is refused. |
-| `publication` | The publication **module** address, never the publication Safe. |
-| `path` | Root-absolute page path the preview returned, at most 256 bytes. Every entry this build writes carries one; an entry read from an older record without a path is shown without one and left as it is. |
-| `title` | The note's own title, the same string the publisher renders. Trimmed, non-empty and at most 256 bytes on every entry this build writes. An entry read from an older record without a title is serialised back without the field, never given a made-up one. |
+| field         | meaning                                                                                                                                                                                                                                                     |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `v`           | `1`. Any other value is refused, not rewritten.                                                                                                                                                                                                             |
+| `genesis`     | The content id as `0x` plus 64 hex digits, lowercased. It is validated, never hashed: any other form is refused.                                                                                                                                            |
+| `publication` | The publication **module** address, never the publication Safe.                                                                                                                                                                                             |
+| `path`        | Root-absolute page path the preview returned, at most 256 bytes. Every entry this build writes carries one; an entry read from an older record without a path is shown without one and left as it is.                                                       |
+| `title`       | The note's own title, the same string the publisher renders. Trimmed, non-empty and at most 256 bytes on every entry this build writes. An entry read from an older record without a title is serialised back without the field, never given a made-up one. |
 
 Entries are unique by `(genesis, publication)`. An append that repeats a pair replaces its `path`
 and `title` in place and keeps its position; a new pair goes last. The order is the author's; the
@@ -1476,11 +1500,11 @@ enabled has no log for `migrate` to find, and the run does not guess one.
 
 ### Exit codes
 
-| Code | Meaning |
-|---|---|
-| `0` | Success. |
-| `1` | Runtime failure (missing env, RPC/render failure, …). |
-| `2` | Usage error (unknown group/action, unknown flag, missing argument, missing required flag, missing flag value). |
+| Code | Meaning                                                                                                        |
+| ---- | -------------------------------------------------------------------------------------------------------------- |
+| `0`  | Success.                                                                                                       |
+| `1`  | Runtime failure (missing env, RPC/render failure, …).                                                          |
+| `2`  | Usage error (unknown group/action, unknown flag, missing argument, missing required flag, missing flag value). |
 
 ## Neovim JSON contract (the stdout/stderr split)
 
@@ -1505,11 +1529,11 @@ Help/version in `--json` mode are also JSON documents in that envelope
 Every `--json` document is an envelope, added in one place (`lib/out.ts` for successes,
 `cli.ts` for failures) — no command sets these keys itself:
 
-| Key | Type | Meaning |
-|---|---|---|
-| `schemaVersion` | `1` | Bumped when the shape of a document changes. Hosts refuse a version they do not know. |
-| `ok` | `boolean` | `true` for a result, `false` for a failure. The one field a host can branch on without guessing from `action`. |
-| `code` | `string` | Failures only: `usage` (exit 2), `action_failed` (a Lit action ran and failed), `error` (other CLI failure), `internal` (uncaught throw). |
+| Key             | Type      | Meaning                                                                                                                                   |
+| --------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `schemaVersion` | `1`       | Bumped when the shape of a document changes. Hosts refuse a version they do not know.                                                     |
+| `ok`            | `boolean` | `true` for a result, `false` for a failure. The one field a host can branch on without guessing from `action`.                            |
+| `code`          | `string`  | Failures only: `usage` (exit 2), `action_failed` (a Lit action ran and failed), `error` (other CLI failure), `internal` (uncaught throw). |
 
 A host must not depend on `error` prose — it is human-readable and changes freely. Branch on
 `ok`, `code`, and the action's typed fields.
@@ -1539,7 +1563,7 @@ s2s <group> <action> [positionals…] [flags…]
   the same as passing a comma-separated list.
 - `--help` for an action is **derived from that flag declaration**, so it cannot disagree with
   what the parser accepts; there is no hand-written usage string to fall out of date. An action
-  may add one `detail` paragraph under its summary — the *why* of its shape, which the flag list
+  may add one `detail` paragraph under its summary — the _why_ of its shape, which the flag list
   cannot carry (e.g. why `signer rotate` takes no `<safe>` and `signer add` is the command that
   names one). A detail that restates a flag is a bug.
 - **stdout** carries exactly one document (the JSON result in `--json` mode). **stderr**
@@ -1555,13 +1579,13 @@ s2s <group> <action> [positionals…] [flags…]
 
 ### Global documents
 
-| Invocation | stdout (`--json`) | exit |
-|---|---|---|
-| `s2s --version` | `{ "schemaVersion": 1, "ok": true, "name": "s2s", "version": "0.1.0" }` | 0 |
-| `s2s` / `s2s --help` | `{ "schemaVersion": 1, "ok": true, "help": "<top help>" }` | 0 |
-| `s2s <group> --help` | `{ "schemaVersion": 1, "ok": true, "help": "<group help>" }` | 0 |
-| `s2s <group> <action> --help` | `{ …, "ok": true, "help": "<usage + summary + detail? + flags>" }` | 0 |
-| any failure (`--json`) | `{ "schemaVersion": 1, "ok": false, "code": "<code>", "error": "<msg>" }` | 1 or 2 |
+| Invocation                    | stdout (`--json`)                                                         | exit   |
+| ----------------------------- | ------------------------------------------------------------------------- | ------ |
+| `s2s --version`               | `{ "schemaVersion": 1, "ok": true, "name": "s2s", "version": "0.1.0" }`   | 0      |
+| `s2s` / `s2s --help`          | `{ "schemaVersion": 1, "ok": true, "help": "<top help>" }`                | 0      |
+| `s2s <group> --help`          | `{ "schemaVersion": 1, "ok": true, "help": "<group help>" }`              | 0      |
+| `s2s <group> <action> --help` | `{ …, "ok": true, "help": "<usage + summary + detail? + flags>" }`        | 0      |
+| any failure (`--json`)        | `{ "schemaVersion": 1, "ok": false, "code": "<code>", "error": "<msg>" }` | 1 or 2 |
 
 ### `author` group — result types
 
@@ -1689,19 +1713,19 @@ its own.
 
 Shared field meanings:
 
-| Field | Meaning |
-|---|---|
-| `note` | Path to the note (frontmatter + body). |
-| `publication` | Resolved publication ENS (flag, else first `--s2s` frontmatter tag, else first usable `publications` frontmatter entry). |
-| `subdomain` | Publication subdomain (bytes32 → string via shared `subdomainOf`). |
-| `objectId` | Stable on-chain content identity (frontmatter `genesis`, else signed item id). |
-| `cid` | Content-addressed CID from Kubo (2-space `JSON.stringify` parity). |
-| `ipfsUrl` | (upload only) `ipfs://<cid>` — gateway-agnostic URI, from `ipfsUri` in `lib/ipfs-link.ts`. |
-| `gatewayUrl` | (upload only) `https://ipfs.io/ipfs/<cid>` — browser-openable, from `ipfsGatewayUrl`; also the human-mode `link` line under `cid`. |
-| `txHash` | L2 transaction hash of the on-chain action. |
-| `render` | Render descriptor: `cid` (render CID), `path`, `previewUrl`, `prodUrl`. |
-| `frontmatterWritten` | True when upload changed the note's frontmatter (`genesis`/`author`/`creation_date` on first publish, `cid`, `modified_date` and `encrypted` always). |
-| `draft` | The drafts append: `module`, `genesis`, `cid`, `versionCount`, `txHash`. On `upload`, `offer` and `publish`; absent on `preview`, which records no version. |
+| Field                | Meaning                                                                                                                                                     |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `note`               | Path to the note (frontmatter + body).                                                                                                                      |
+| `publication`        | Resolved publication ENS (flag, else first `--s2s` frontmatter tag, else first usable `publications` frontmatter entry).                                    |
+| `subdomain`          | Publication subdomain (bytes32 → string via shared `subdomainOf`).                                                                                          |
+| `objectId`           | Stable on-chain content identity (frontmatter `genesis`, else signed item id).                                                                              |
+| `cid`                | Content-addressed CID from Kubo (2-space `JSON.stringify` parity).                                                                                          |
+| `ipfsUrl`            | (upload only) `ipfs://<cid>` — gateway-agnostic URI, from `ipfsUri` in `lib/ipfs-link.ts`.                                                                  |
+| `gatewayUrl`         | (upload only) `https://ipfs.io/ipfs/<cid>` — browser-openable, from `ipfsGatewayUrl`; also the human-mode `link` line under `cid`.                          |
+| `txHash`             | L2 transaction hash of the on-chain action.                                                                                                                 |
+| `render`             | Render descriptor: `cid` (render CID), `path`, `previewUrl`, `prodUrl`.                                                                                     |
+| `frontmatterWritten` | True when upload changed the note's frontmatter (`genesis`/`author`/`creation_date` on first publish, `cid`, `modified_date` and `encrypted` always).       |
+| `draft`              | The drafts append: `module`, `genesis`, `cid`, `versionCount`, `txHash`. On `upload`, `offer` and `publish`; absent on `preview`, which records no version. |
 
 `ipfsUrl`/`gatewayUrl` are **additive scalars** on `upload` alone — existing keys are unchanged, so
 hosts that read the result as an open shape need no change: the Neovim plugin formats known fields,
@@ -2072,30 +2096,30 @@ merges the env layer over the file layers (see **Config file** above). The table
 lists the env names; every one is also settable in a config file as a dotted path
 (`s2s config set <path>`), listed by `s2s config list`.
 
-| Env var | Required | Default | Purpose |
-|---|---|---|---|
-| `S2S_PRIVATE_KEY` | authoring | — | EOA signer key. Signs (EIP-712 content items, `lit actions auth`) and **owns the author Safe** — it is never the on-chain author identity (that is the Safe, INV-10). |
-| `LIT_ACCOUNT_KEY` | authoring | — | Lit master/network key (LitService account). |
-| `LIT_USAGE_KEY` | render paths; `encryption: true` notes | — | Lit usage key passed to the action runs, and the key the encrypt seam (`core/encrypt.ts`) passes to `LitService.encrypt`. |
-| `GITHUB_TOKEN` / `S2S_GITHUB_TOKEN` | `new` | — | GitHub token for the assets/config build (`ConfigBuilder`). |
-| `S2S_KUBO_GATEWAY` | uploads | `ipfs.transport-union.dev` | Kubo RPC gateway. |
-| `S2S_PINATA_GATEWAY` | backups | — | Public Pinata gateway (`pinning.pinata.url`); the write credential is injected by the assisted-access gateway. |
-| `S2S_FILEBASE_TOKEN` | backups | — | Filebase pinning leg. |
-| `S2S_RUNNER_URL` | preview in `dev` mode | `https://run.transport-union.dev/run` | Lit-action runner. A preview renders through it when the publication's latest entry is plaintext or unreadable, when no entry exists (silently for a plaintext note), or when the pinned render action cannot run unsigned. |
-| `S2S_RPC_L1` / `S2S_RPC_L2` | — | fallback chain | Explicit comma-separated L1/L2 RPC lists. Set **both** ⇒ they replace the derived chains; one alone heads its own chain and keeps the failover behind it. |
-| `MAINNET_RPC_URL` / `BASE_RPC_URL` | — | fallback chain | Not aliases of the two above: each takes the head of its own chain, ahead of the public, Alchemy and Infura fallbacks, so an explicit endpoint never costs those |
-| `S2S_ENS_REGISTRY` | — | protocolInfo | Override the ENS OpenSubdomainRegistry address. |
-| `S2S_REGISTRY_ADDRESS` | `author rename` | `0x6850A2DDD3C67865E69876e0CCc23c85F2533c85` | The handle registry (`contracts.registry`). A codeless address is reported as not deployed yet. |
-| `S2S_FILECOIN_CHAIN` | filecoin | `mainnet` | `mainnet` or `calibration`. |
-| `S2S_FILECOIN_RPC` | filecoin | `https://api.node.glif.io/rpc/v1` | Filecoin JSON-RPC. |
-| `S2S_FILECOIN_SESSION_KEY` | filecoin (protocol-payer) | — | Path to a `session-key.json`. Mutually exclusive with private key. |
-| `S2S_FILECOIN_PRIVATE_KEY` | filecoin (direct) | — | Direct Filecoin signer key. Mutually exclusive with session key. |
-| `S2S_BUNDLER_URL` | `new`, `author init` (optional) | — | Escape hatch (`bundler.url`): explicit bundler RPC, overriding the session's Pimlico route. On its own — no session, no `paymaster.url` — it means **no sponsorship** (`paymasterUrl` undefined), never "reuse the bundler URL as the paymaster". |
-| `S2S_PAYMASTER_URL` | (optional) | — | Escape hatch (`paymaster.url`): explicit paymaster RPC, overriding the one a live session supplies. Never moves the bundler. |
-| `S2S_ENTRY_POINT` | `new` (override) | `0.7` | EntryPoint version the bundler serves (`0.6`/`0.7`). Not free: it selects the Safe4337Module in each Safe's initializer, so it is part of the Safe's address. Keep `0.7` to match the plugin; `new` warns when overridden. |
-| `S2S_SAFE_TX_URL` | `signer add`/`propose`/`rotate`/`queue`/`confirm` | `https://safe-transaction-base.safe.global` | Safe Transaction Service base URL (`safeTx.url`). Unset on a `dev` deployment means those commands refuse with a usage error rather than fetching a relative URL. |
-| `S2S_SAFE_TX_API_KEY` | — (optional) | — | Service API key (`safeTx.key`, secret, masked on read), sent as `Authorization: Bearer`. The public host answers unauthenticated and rate-limits instead. |
-| `S2S_ENV` | — | `prod` | `dev` → dev protocol gateways/factories + dev Lit. |
+| Env var                             | Required                                          | Default                                      | Purpose                                                                                                                                                                                                                                           |
+| ----------------------------------- | ------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `S2S_PRIVATE_KEY`                   | authoring                                         | —                                            | EOA signer key. Signs (EIP-712 content items, `lit actions auth`) and **owns the author Safe** — it is never the on-chain author identity (that is the Safe, INV-10).                                                                             |
+| `LIT_ACCOUNT_KEY`                   | authoring                                         | —                                            | Lit master/network key (LitService account).                                                                                                                                                                                                      |
+| `LIT_USAGE_KEY`                     | render paths; `encryption: true` notes            | —                                            | Lit usage key passed to the action runs, and the key the encrypt seam (`core/encrypt.ts`) passes to `LitService.encrypt`.                                                                                                                         |
+| `GITHUB_TOKEN` / `S2S_GITHUB_TOKEN` | `new`                                             | —                                            | GitHub token for the assets/config build (`ConfigBuilder`).                                                                                                                                                                                       |
+| `S2S_KUBO_GATEWAY`                  | uploads                                           | `ipfs.transport-union.dev`                   | Kubo RPC gateway.                                                                                                                                                                                                                                 |
+| `S2S_PINATA_GATEWAY`                | backups                                           | —                                            | Public Pinata gateway (`pinning.pinata.url`); the write credential is injected by the assisted-access gateway.                                                                                                                                    |
+| `S2S_FILEBASE_TOKEN`                | backups                                           | —                                            | Filebase pinning leg.                                                                                                                                                                                                                             |
+| `S2S_RUNNER_URL`                    | preview in `dev` mode                             | `https://run.transport-union.dev/run`        | Lit-action runner. A preview renders through it when the publication's latest entry is plaintext or unreadable, when no entry exists (silently for a plaintext note), or when the pinned render action cannot run unsigned.                       |
+| `S2S_RPC_L1` / `S2S_RPC_L2`         | —                                                 | fallback chain                               | Explicit comma-separated L1/L2 RPC lists. Set **both** ⇒ they replace the derived chains; one alone heads its own chain and keeps the failover behind it.                                                                                         |
+| `MAINNET_RPC_URL` / `BASE_RPC_URL`  | —                                                 | fallback chain                               | Not aliases of the two above: each takes the head of its own chain, ahead of the public, Alchemy and Infura fallbacks, so an explicit endpoint never costs those                                                                                  |
+| `S2S_ENS_REGISTRY`                  | —                                                 | protocolInfo                                 | Override the ENS OpenSubdomainRegistry address.                                                                                                                                                                                                   |
+| `S2S_REGISTRY_ADDRESS`              | `author rename`                                   | `0x6850A2DDD3C67865E69876e0CCc23c85F2533c85` | The handle registry (`contracts.registry`). A codeless address is reported as not deployed yet.                                                                                                                                                   |
+| `S2S_FILECOIN_CHAIN`                | filecoin                                          | `mainnet`                                    | `mainnet` or `calibration`.                                                                                                                                                                                                                       |
+| `S2S_FILECOIN_RPC`                  | filecoin                                          | `https://api.node.glif.io/rpc/v1`            | Filecoin JSON-RPC.                                                                                                                                                                                                                                |
+| `S2S_FILECOIN_SESSION_KEY`          | filecoin (protocol-payer)                         | —                                            | Path to a `session-key.json`. Mutually exclusive with private key.                                                                                                                                                                                |
+| `S2S_FILECOIN_PRIVATE_KEY`          | filecoin (direct)                                 | —                                            | Direct Filecoin signer key. Mutually exclusive with session key.                                                                                                                                                                                  |
+| `S2S_BUNDLER_URL`                   | `new`, `author init` (optional)                   | —                                            | Escape hatch (`bundler.url`): explicit bundler RPC, overriding the session's Pimlico route. On its own — no session, no `paymaster.url` — it means **no sponsorship** (`paymasterUrl` undefined), never "reuse the bundler URL as the paymaster". |
+| `S2S_PAYMASTER_URL`                 | (optional)                                        | —                                            | Escape hatch (`paymaster.url`): explicit paymaster RPC, overriding the one a live session supplies. Never moves the bundler.                                                                                                                      |
+| `S2S_ENTRY_POINT`                   | `new` (override)                                  | `0.7`                                        | EntryPoint version the bundler serves (`0.6`/`0.7`). Not free: it selects the Safe4337Module in each Safe's initializer, so it is part of the Safe's address. Keep `0.7` to match the plugin; `new` warns when overridden.                        |
+| `S2S_SAFE_TX_URL`                   | `signer add`/`propose`/`rotate`/`queue`/`confirm` | `https://safe-transaction-base.safe.global`  | Safe Transaction Service base URL (`safeTx.url`). Unset on a `dev` deployment means those commands refuse with a usage error rather than fetching a relative URL.                                                                                 |
+| `S2S_SAFE_TX_API_KEY`               | — (optional)                                      | —                                            | Service API key (`safeTx.key`, secret, masked on read), sent as `Authorization: Bearer`. The public host answers unauthenticated and rate-limits instead.                                                                                         |
+| `S2S_ENV`                           | —                                                 | `prod`                                       | `dev` → dev protocol gateways/factories + dev Lit.                                                                                                                                                                                                |
 
 The provider credentials the gateway injects are not env names of this CLI: `S2S_DRPC_KEY` /
 `VITE_DRPC_API_KEY`, `S2S_PIMLICO_KEY` / `PIMLICO_KEY` / `PIMLICO_API_KEY`, `S2S_PINATA_JWT` and
@@ -2145,16 +2169,17 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   owned by the EOA) is the actor. `makeOffer`/`retract` are ERC-4337 userOps through the bundler,
   so `msg.sender` — and therefore `genesisAuthor` — is the Safe. The EOA is the **signer only**:
   it signs the EIP-712 content item (`proof.signer`), signs `lit actions auth` for the render
-  gates (which then check `isOwner(authorSafe, recovered)`), and owns the Safe. Sending an author
-  write from the EOA reverts `OnlySafe()` on a genesis's first version and would permanently
-  write `genesisAuthor = EOA`, locking the Safe and 0xobsidian out of that document.
+  gates (which then check `isOwner` of the author Safe, recovered), and owns the Safe. Sending an
+  author write from the EOA does not revert on a genesis's first version: it succeeds and stamps
+  `genesisAuthor = EOA`, permanently locking the Safe and 0xobsidian out of that document.
   (`preview` writes nothing on chain and asks no gate: it reads the publication module's `getLatest`
   for the genesis to learn the encryption state, and the action's decrypt gate is the only
   admission. `upload`'s one chain write is the drafts append, sent by the author Safe; it makes no
   offer.)
-- **Identity everywhere else** — the item's `public.author`, frontmatter `author`, the render action's
-  `authorSafeAddress`, and the Filecoin piece attribution (`[publicationSafe, authorSafe]`) all
-  carry the author Safe. `s2s author info`/`config` print the EOA only as the Safe's owner.
+- **Identity everywhere else** — the item's `public.author`, frontmatter `author`, and the Filecoin
+  piece attribution (`[publicationSafe, authorSafe]`) all carry the author Safe. The render action's
+  `authorSafeAddress` is the author Safe for `author publish` and the publication Safe for
+  `publication publish`. `s2s author info`/`config` print the EOA only as the Safe's owner.
 - **new** — the Safe is the actor for the deployment sequence: both L1 and L2 Safes are deployed
   with the same salt via `toSafeSmartAccount`; the SafeRunner sends the registerSubdomain (L1),
   both `createModule` calls through the one publication kind factory (L2), the `enableModule`×2
@@ -2235,10 +2260,10 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   body for the same reason `label` stays out — it is addressing metadata, and signing it would
   change the objectId. A note that already carried `publications` in its `custom` bag signed it
   into the body; stripping it changes that version's objectId on the next publish, and `drafts
-  fetch` does not restore the key because it is local addressing metadata. The normaliser itself
+fetch` does not restore the key because it is local addressing metadata. The normaliser itself
   stays in author-cli (`commands/helpers.ts`); it is not part of shared `tags.ts`.
 - **The split**: `upload` ends at Kubo + pins + the drafts append (its result carries no offer
-  `txHash`, only `draft.txHash`). The Safe is checked and the drafts module resolved *before* the
+  `txHash`, only `draft.txHash`). The Safe is checked and the drafts module resolved _before_ the
   pin, so a run that cannot append uploads nothing. The append runs after the bytes are pinned and
   before the offer, so a failed offer still leaves the version recorded; a failed append fails the
   command — the bytes are pinned, the log is not appended — and the retry is
@@ -2300,7 +2325,8 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   refusal names. An existing agreement does not rescue the author: `makeOffer` suspends it and
   moves the document back to the offer set. A failed listing read warns and continues;
   `simulateAuthorWrite` still guards the write.
-- **Render gate**: `authorSafeAddress` = `service.getMultiSig()` (ENS-resolved, like neutralpress);
+- **Render gate**: `authorSafeAddress` is the author Safe for `author publish` and the publication
+  Safe for `publication publish` (`service.getMultiSig()`, ENS-resolved, like neutralpress);
   signature = `signMessage('lit actions auth')`; `litUsageKey` required; kuboToken passed as Bearer
   `_ipfsGatewayAuth`.
 - **Which mode a run uses** (`core/preview-mode.ts`, a pure function). The encryption state it
@@ -2383,10 +2409,10 @@ member pages as well as the index ([SPEC-protocol-actions](../press/SPEC-protoco
 
 There is no registry in the path. A release is one tarball, one checksum, and the installer:
 
-| File | Contents |
-|---|---|
-| `s2s-<version>-node.tar.gz` | `cli.cjs` and `defaults.json` at the archive root, ~1.2 MB |
-| `s2s-<version>-node.tar.gz.sha256` | `<hash>  <file>`, the `sha256sum -c` shape |
+| File                               | Contents                                                   |
+| ---------------------------------- | ---------------------------------------------------------- |
+| `s2s-<version>-node.tar.gz`        | `cli.cjs` and `defaults.json` at the archive root, ~1.2 MB |
+| `s2s-<version>-node.tar.gz.sha256` | `<hash>  <file>`, the `sha256sum -c` shape                 |
 
 `pnpm pack:cli` (`scripts/pack-release.mjs`) builds, stages the two files, tars them and writes
 the archive plus its checksum into the same repo-root `dist/cli/` the bundle is mirrored to. The archive name carries **no OS or architecture**: the bundle is
@@ -2444,7 +2470,7 @@ directory needs no arguments and no network.
   no code runs before the file parses.
 - **The build resolves its own paths**: `esbuild.config.mjs` takes entry, outfile and the
   `defaults.json` copy from `buildPaths(dirname(import.meta.url))` (`esbuild.paths.mjs`), because
-  esbuild resolves relative paths against the *process cwd* — `pnpm --filter … build` and a build
+  esbuild resolves relative paths against the _process cwd_ — `pnpm --filter … build` and a build
   started from the repo root must land in the same `dist/`, not in `./dist` of whatever directory
   the caller happened to be in.
 
@@ -2480,7 +2506,7 @@ The store commands are tested at two levels: their `run(out, args)` functions di
 the `authorStoreCommands` / `findAuthorStoreCommand` table that `cli.ts` dispatches from — it is
 imported from `commands/author-store.ts` precisely so a test can reach it without the content
 command graph (which drags in the ESM-only Filecoin adapter and will not load under vitest). What
-is *not* unit-tested is the dispatch itself: `cli.ts` running a store action before `buildContext`,
+is _not_ unit-tested is the dispatch itself: `cli.ts` running a store action before `buildContext`,
 per-action `--help`, and the one-document `--json` envelope at that level are covered by the hand
 smoke-tests below, because importing `cli.ts` pulls the same graph.
 
@@ -2506,8 +2532,9 @@ with `--json`, so a run spends real gas, Lit renders and pinning budget. The sui
 never writes the real store; it switches authors through
 `s2s author switch` and reads `S2S_LIVE_ENV_FILE` when set, else the repo-root `.env`. The
 `listed` flow publishes, checks the page, proves a foreign revoke is refused, then revokes; the
-`unlisted` flow has a direct publish refused with `author_not_listed`, then offers, accepts, runs
-`publication publish`, checks the page and revokes. The suite refuses to start when
+`unlisted` flow has a direct publish refused with `author_not_listed`, then offers; the accept
+identity admits it, runs `publication agreed` and `publication publish`; the unlisted author
+revokes. The suite refuses to start when
 `S2S_PRIVATE_KEY`, a project `.s2sconfig.json` `privateKey`, or a copied `custom.json` `privateKey`
 would outrank the stored active author, because `author switch` would then sign as the wrong
 identity.
@@ -2519,8 +2546,10 @@ identity.
 (default: the listed author), and `S2S_LIVE_KEEP=1` keeps the temp tree for inspection. Before the
 first write the suite resolves the publication Safe and its modules, reads `isWhitelistedAuthor` and
 `isWhitelistedDev` for both suite identities, and requires exactly one to be a whitelisted author
-and the other a whitelisted developer; otherwise it stops without spending and names both Safes,
-asking for one author and one developer from the publication Safe (safe-app Whitelists tab). The
-accept identity must be able to sign for the publication Safe: its EOA or Safe must be a direct
-owner, or a contract owner must answer `isOwner(eoa)` true. It also logs the resolved modules and
-the publication's `manifest_version` record, but does not gate on the version.
+and the other to be on neither list; otherwise it stops without spending and names both Safes,
+asking for exactly one author from the publication Safe (safe-app Whitelists tab). The accept
+identity's EOA must be a direct owner of the publication Safe: `publication accept` can sign through
+a nested contract owner, but `publication publish` calls `isOwnerAt(publicationSafe, signer)` with
+the EOA recovered from the Lit signature, so a nested-only owner would pass accept and fail publish.
+Otherwise it stops and names the owners. It also logs the resolved modules and the publication's
+`manifest_version` record, but does not gate on the version.

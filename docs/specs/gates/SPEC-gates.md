@@ -155,7 +155,9 @@ absent from the public docs.
 
 The update action is gated per page rather than per request. Adding a page, meaning writing a
 genesis to a destination path that does not already carry it, requires `canPublish`, which admits
-the author Safe and asks `isOwnerAt` of the signer with no block. Refreshing a page, meaning the
+the author Safe and asks `isOwnerAt` of the signer with no block. A publication holder asks for the
+ADD under the publication Safe, which is itself a `canPublish` address; the page's content author
+remains the agreement's author. Refreshing a page, meaning the
 destination path already carries that genesis, is ungated. Removing a path is ungated and allowed
 only while the page's genesis is out of force, read through the shared `isOutOfForce`. A reset keeps
 `canReset` and is unchanged.

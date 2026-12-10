@@ -172,7 +172,6 @@ describe.skipIf(!LIVE)('live: publish, offer, accept, and revoke against a publi
       ]);
       expectOk(acceptRun, 'publication accept');
 
-      switchAuthor(live, live.unlisted.name);
       const agreedRun = runCli(live, ['publication', 'agreed', '--name', live.publication]);
       const agreed = expectOk(agreedRun, 'publication agreed') as AgreedResult;
       const row = agreed.agreements.find(
@@ -198,6 +197,7 @@ describe.skipIf(!LIVE)('live: publish, offer, accept, and revoke against a publi
       }
       const watched = await assertPagePresent(live, rootCid, note);
 
+      switchAuthor(live, live.unlisted.name);
       const revokeRun = runCli(live, [
         'author',
         'revoke',
