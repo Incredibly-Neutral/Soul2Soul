@@ -9,6 +9,7 @@
 import {
   concatHex,
   hashTypedData,
+  keccak256,
   pad,
   recoverAddress,
   size,
@@ -21,6 +22,7 @@ import { describe, expect, it } from 'vitest';
 import {
   nestedUserOpSignature,
   packContractSignature,
+  safeOpMessageData,
   safeMessageHash,
   signSafeMessage,
   signingContractOwner,
@@ -33,6 +35,44 @@ const AUTHOR_SAFE = '0x3333333333333333333333333333333333333333' as const;
 const EOA = '0x1111111111111111111111111111111111111111' as const;
 const CHAIN_ID = 8453;
 const SAFE_OP_HASH = '0x1111111111111111111111111111111111111111111111111111111111111111' as const;
+
+const MODULE = '0x2222222222222222222222222222222222222222' as const;
+const SAFE_OP = {
+  domain: { chainId: CHAIN_ID, verifyingContract: MODULE },
+  types: {
+    SafeOp: [
+      { type: 'address', name: 'safe' },
+      { type: 'uint256', name: 'nonce' },
+      { type: 'bytes', name: 'initCode' },
+      { type: 'bytes', name: 'callData' },
+      { type: 'uint128', name: 'verificationGasLimit' },
+      { type: 'uint128', name: 'callGasLimit' },
+      { type: 'uint256', name: 'preVerificationGas' },
+      { type: 'uint128', name: 'maxPriorityFeePerGas' },
+      { type: 'uint128', name: 'maxFeePerGas' },
+      { type: 'bytes', name: 'paymasterAndData' },
+      { type: 'uint48', name: 'validAfter' },
+      { type: 'uint48', name: 'validUntil' },
+      { type: 'address', name: 'entryPoint' },
+    ],
+  } as const,
+  primaryType: 'SafeOp' as const,
+  message: {
+    safe: AUTHOR_SAFE,
+    nonce: 1n,
+    initCode: '0x',
+    callData: '0x1234',
+    verificationGasLimit: 1n,
+    callGasLimit: 1n,
+    preVerificationGas: 1n,
+    maxPriorityFeePerGas: 1n,
+    maxFeePerGas: 1n,
+    paymasterAndData: '0x',
+    validAfter: 0,
+    validUntil: 0,
+    entryPoint: '0x5555555555555555555555555555555555555555',
+  },
+} as const;
 
 /** Pinned with the key above; recomputing it would only agree with itself. */
 const INNER_SIGNATURE =
@@ -90,15 +130,21 @@ describe('packContractSignature', () => {
 });
 
 describe('nestedUserOpSignature', () => {
+  it('signs the EIP-712 pre-image of the SafeOp, not the hash', () => {
+    expect(keccak256(safeOpMessageData(SAFE_OP))).toBe(hashTypedData(SAFE_OP));
+  });
+
   it('packs the EOA signature of the author Safe message', async () => {
     expect(
       await nestedUserOpSignature({
         chainId: CHAIN_ID,
         authorSafe: AUTHOR_SAFE,
-        safeOpHash: SAFE_OP_HASH,
+        safeOp: SAFE_OP,
         privateKey: KEY,
       }),
-    ).toBe(PACKED);
+    ).toBe(
+      '0x00000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000000000000000041000000000000000000000000000000000000000000000000000000000000000041c27517bcdc91bfdabc6803d56c380ac63c2b17bfa89e2770bdcc124e44a8599a0264ee1aa24798a8053b80176c94bf5edcb9dc4bbfaad8b3511b70a86c37697b1c',
+    );
   });
 });
 
