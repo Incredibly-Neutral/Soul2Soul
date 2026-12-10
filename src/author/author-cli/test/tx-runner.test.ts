@@ -393,3 +393,240 @@ describe('the real SafeRunner leaves a one-owner EOA Safe on the plain path', ()
     }
   });
 });
+
+// ============================================================================
+// Gas estimation also runs Safe.checkSignatures. permissionless hands viem a
+// 65-byte EOA dummy whose last byte is 0x1c, so the Safe takes the ecrecover
+// branch and a contract-only owner list can never validate it. The nested
+// signer overrides getStubSignature with the same real SafeOp signature the
+// send uses.
+// ============================================================================
+
+/** The 77-byte stub permissionless returns for an EOA owner: 12-byte prefix + EOA dummy. */
+const PERMISSIONLESS_EOA_STUB: Hex = `0x${'00'.repeat(12)}fffffffffffffffffffffffffffffff0000000000000000000000000000000007aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1c`;
+
+describe('the real SafeRunner signs the estimation SafeOp for a contract-owned Safe', () => {
+  it('sends a nested contract signature instead of the permissionless EOA dummy', async () => {
+    const eoa = privateKeyToAccount(KEY).address;
+    const authorSafe: Address = '0x00000000000000000000000000000000000000aa';
+    const getOwnersData = encodeFunctionData({ abi: safeAbi, functionName: 'getOwners' });
+    const isOwnerData = encodeFunctionData({
+      abi: safeAbi,
+      functionName: 'isOwner',
+      args: [eoa],
+    });
+    const getThresholdData = encodeFunctionData({ abi: safeAbi, functionName: 'getThreshold' });
+    const ownersResult = encodeAbiParameters([{ type: 'address[]' }], [[authorSafe]]);
+    const isOwnerResult = encodeAbiParameters([{ type: 'bool' }], [true]);
+    const thresholdResult = encodeAbiParameters([{ type: 'uint256' }], [1n]);
+
+    const rpc = await jsonRpcStub((method, params) => {
+      switch (method) {
+        case 'eth_call': {
+          const call = (params as readonly { to?: string; data?: string }[])[0];
+          if (call?.to === undefined) throw new Error('eth_call without a target');
+          if (call.data?.startsWith(getOwnersData) === true) return ownersResult;
+          if (call.data?.startsWith(isOwnerData) === true) return isOwnerResult;
+          if (call.data?.startsWith(getThresholdData) === true) return thresholdResult;
+          return call.to.toLowerCase() === entryPoint07Address.toLowerCase()
+            ? NONCE
+            : PROXY_CREATION_CODE;
+        }
+        case 'eth_getCode':
+          return '0x6000';
+        case 'eth_chainId':
+          return `0x${base.id.toString(16)}`;
+        default:
+          throw new Error(`rpc stub: unexpected ${method}`);
+      }
+    });
+    const bundler = await jsonRpcStub((method) => {
+      switch (method) {
+        case 'eth_chainId':
+          return `0x${base.id.toString(16)}`;
+        case 'eth_estimateUserOperationGas':
+          return {
+            preVerificationGas: '0x10000',
+            verificationGasLimit: '0x100000',
+            callGasLimit: '0x100000',
+            paymasterVerificationGasLimit: '0x1000',
+            paymasterPostOpGasLimit: '0x1000',
+          };
+        case 'eth_sendUserOperation':
+          return USER_OP_HASH;
+        case 'eth_getUserOperationReceipt':
+          return userOpReceipt();
+        case 'eth_gasPrice':
+        case 'eth_maxPriorityFeePerGas':
+          return '0x1';
+        default:
+          throw new Error(`bundler stub: unexpected ${method}`);
+      }
+    });
+    const paymaster = await jsonRpcStub((method) => {
+      switch (method) {
+        case 'pimlico_getUserOperationGasPrice':
+          return {
+            slow: { maxFeePerGas: '0x1', maxPriorityFeePerGas: '0x1' },
+            standard: { maxFeePerGas: '0x1', maxPriorityFeePerGas: '0x1' },
+            fast: { maxFeePerGas: '0x1', maxPriorityFeePerGas: '0x1' },
+          };
+        case 'pm_getPaymasterStubData':
+          return {
+            paymaster: PAYMASTER,
+            paymasterData: '0x',
+            paymasterVerificationGasLimit: '0x1000',
+            paymasterPostOpGasLimit: '0x1000',
+            isFinal: false,
+          };
+        case 'pm_getPaymasterData':
+          return {
+            paymaster: PAYMASTER,
+            paymasterData: '0x',
+            paymasterVerificationGasLimit: '0x1000',
+            paymasterPostOpGasLimit: '0x1000',
+          };
+        default:
+          throw new Error(`paymaster stub: unexpected ${method}`);
+      }
+    });
+
+    try {
+      const runner = await createSafeRunner({
+        chain: base,
+        rpcUrl: rpc.url,
+        privateKey: KEY,
+        bundlerUrl: bundler.url,
+        paymasterUrl: paymaster.url,
+        entryPointVersion: '0.7',
+        safeVersion: '1.4.1',
+      });
+      const safe = await runner.connectToFreshSafe('publication_safe_contract_owner');
+      await runner.sendCall(safe as Address, '0x');
+
+      const estimate = bundler.requests.find(
+        (request) => request.method === 'eth_estimateUserOperationGas',
+      );
+      expect(estimate, 'the bundler never estimated the userOp').toBeDefined();
+      const estimated = estimate?.params as readonly { signature?: Hex }[] | undefined;
+      const signature = estimated?.[0]?.signature;
+      expect(signature, 'the estimation userOp carried no signature').toBeDefined();
+      expect(signature).not.toBe(PERMISSIONLESS_EOA_STUB);
+
+      // A 12-byte validAfter/validUntil prefix, then one 65-byte static part
+      // and the dynamic part: (32 verifier)(32 offset)(1 type=00) followed by
+      // (32 length)(65 ECDSA). 12 + 65 + 32 + 65 = 174 bytes.
+      expect(size(signature as Hex)).toBe(174);
+      const hex = (signature as Hex).slice(2);
+      expect(hex.slice(0, 24)).toBe('0'.repeat(24));
+      const packed = hex.slice(24);
+      expect(packed.slice(0, 64).toLowerCase()).toBe(authorSafe.slice(2).toLowerCase().padStart(64, '0'));
+      expect(packed.slice(64, 128)).toBe('0'.repeat(62) + '41');
+      expect(packed.slice(128, 130)).toBe('00');
+      expect(packed.slice(130, 194)).toBe('0'.repeat(62) + '41');
+      expect(size(`0x${packed.slice(194)}` as Hex)).toBe(65);
+    } finally {
+      await Promise.all([rpc.close(), bundler.close(), paymaster.close()]);
+    }
+  });
+});
+
+describe('the real SafeRunner keeps the permissionless stub for an EOA-owned Safe', () => {
+  it('sends exactly the EOA dummy in the estimation request', async () => {
+    const eoa = privateKeyToAccount(KEY).address;
+    const getOwnersData = encodeFunctionData({ abi: safeAbi, functionName: 'getOwners' });
+    const ownersResult = encodeAbiParameters([{ type: 'address[]' }], [[eoa]]);
+
+    const rpc = await jsonRpcStub((method, params) => {
+      switch (method) {
+        case 'eth_call': {
+          const call = (params as readonly { to?: string; data?: string }[])[0];
+          if (call?.to === undefined) throw new Error('eth_call without a target');
+          if (call.data?.startsWith(getOwnersData) === true) return ownersResult;
+          return call.to.toLowerCase() === entryPoint07Address.toLowerCase()
+            ? NONCE
+            : PROXY_CREATION_CODE;
+        }
+        case 'eth_getCode':
+          return '0x';
+        case 'eth_chainId':
+          return `0x${base.id.toString(16)}`;
+        default:
+          throw new Error(`rpc stub: unexpected ${method}`);
+      }
+    });
+    const bundler = await jsonRpcStub((method) => {
+      switch (method) {
+        case 'eth_chainId':
+          return `0x${base.id.toString(16)}`;
+        case 'eth_estimateUserOperationGas':
+          return {
+            preVerificationGas: '0x10000',
+            verificationGasLimit: '0x100000',
+            callGasLimit: '0x100000',
+            paymasterVerificationGasLimit: '0x1000',
+            paymasterPostOpGasLimit: '0x1000',
+          };
+        case 'eth_sendUserOperation':
+          return USER_OP_HASH;
+        case 'eth_getUserOperationReceipt':
+          return userOpReceipt();
+        case 'eth_gasPrice':
+        case 'eth_maxPriorityFeePerGas':
+          return '0x1';
+        default:
+          throw new Error(`bundler stub: unexpected ${method}`);
+      }
+    });
+    const paymaster = await jsonRpcStub((method) => {
+      switch (method) {
+        case 'pimlico_getUserOperationGasPrice':
+          return {
+            slow: { maxFeePerGas: '0x1', maxPriorityFeePerGas: '0x1' },
+            standard: { maxFeePerGas: '0x1', maxPriorityFeePerGas: '0x1' },
+            fast: { maxFeePerGas: '0x1', maxPriorityFeePerGas: '0x1' },
+          };
+        case 'pm_getPaymasterStubData':
+          return {
+            paymaster: PAYMASTER,
+            paymasterData: '0x',
+            paymasterVerificationGasLimit: '0x1000',
+            paymasterPostOpGasLimit: '0x1000',
+            isFinal: false,
+          };
+        case 'pm_getPaymasterData':
+          return {
+            paymaster: PAYMASTER,
+            paymasterData: '0x',
+            paymasterVerificationGasLimit: '0x1000',
+            paymasterPostOpGasLimit: '0x1000',
+          };
+        default:
+          throw new Error(`paymaster stub: unexpected ${method}`);
+      }
+    });
+
+    try {
+      const runner = await createSafeRunner({
+        chain: base,
+        rpcUrl: rpc.url,
+        privateKey: KEY,
+        bundlerUrl: bundler.url,
+        paymasterUrl: paymaster.url,
+        entryPointVersion: '0.7',
+        safeVersion: '1.4.1',
+      });
+      const safe = await runner.connectToFreshSafe('publication_safe_eoa_estimate');
+      await runner.sendCall(safe as Address, '0x');
+
+      const estimate = bundler.requests.find(
+        (request) => request.method === 'eth_estimateUserOperationGas',
+      );
+      expect(estimate, 'the bundler never estimated the userOp').toBeDefined();
+      const estimated = estimate?.params as readonly { signature?: Hex }[] | undefined;
+      expect(estimated?.[0]?.signature).toBe(PERMISSIONLESS_EOA_STUB);
+    } finally {
+      await Promise.all([rpc.close(), bundler.close(), paymaster.close()]);
+    }
+  });
+});
