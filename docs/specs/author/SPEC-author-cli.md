@@ -711,7 +711,11 @@ contract that lists the signer. Two or more candidates, or none, are `owner_ambi
 publication Safe and the candidate Safes, because one EOA signature cannot name which contract
 approves. The EOA signs the author Safe's `SafeMessage` over the EIP-712 pre-image of the SafeOp,
 not its hash: Safe accepts a contract signature only when the bytes handed to `isValidSignature`
-hash to the outer hash (`GS027`).
+hash to the outer hash (`GS027`). Gas estimation runs the same nested signature, because Safe
+reaches `checkSignatures` before the request carries any gas limit, and permissionless' EOA dummy
+takes the ecrecover branch, which cannot validate a contract-only owner list. The estimation SafeOp
+signs zero for the three limits the request does not yet carry (`preVerificationGas`,
+`verificationGasLimit`, `callGasLimit`), and the send re-signs the final values.
 
 Name resolution is `--name <ens>` first; otherwise the store's single row is used. Zero or several
 recorded rows is a usage error naming them and asking for `--name`, because a command that moves a

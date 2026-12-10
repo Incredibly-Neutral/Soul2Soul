@@ -34,6 +34,7 @@ import {
   type LocalAccount,
   type PrivateKeyAccount,
   type TypedDataDefinition,
+  type UnionPartialBy,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
@@ -43,6 +44,7 @@ import { createPimlicoClient, type PimlicoClient } from 'permissionless/clients/
 import {
   entryPoint06Address,
   entryPoint07Address,
+  type UserOperation,
 } from 'viem/account-abstraction';
 
 import { safeAbi, type TxCall, type TxRunner } from '@s2s/soul2soul-shared';
@@ -412,6 +414,11 @@ export async function createSafeRunner<
    * into its own SafeMessage, so the EOA signs the SafeMessage and the result
    * is packed as a dynamic contract signature. The plain EOA path is left
    * untouched, byte for byte.
+   *
+   * Gas estimation signs the real SafeOp too, through `getStubSignature`. A
+   * stub signature would be checked against the same `checkSignatures` with
+   * the Safe's owner list, so the EOA dummy cannot validate when the only
+   * owner is a contract.
    */
   const applyNestedSigner = async (account: SafeAccount): Promise<void> => {
     let owners: readonly Address[];
@@ -473,7 +480,12 @@ export async function createSafeRunner<
       );
     }
 
-    account.signUserOperation = async (parameters) => {
+    type NestedUserOperation = UnionPartialBy<UserOperation, 'sender'>;
+
+    const signAsNested = async (
+      userOperation: NestedUserOperation,
+      chainId: number,
+    ): Promise<Hex> => {
       // Let permissionless build the SafeOp EIP-712 definition (type, field
       // order, entry-point version) and capture it, so this module never
       // restates a struct that only permissionless knows. A capture account
@@ -496,12 +508,19 @@ export async function createSafeRunner<
       } as unknown as LocalAccount;
 
       const wrapper = await SafeSmartAccount.signUserOperation({
-        ...parameters,
+        ...userOperation,
+        // Estimation asks for the stub before the three limits exist. The
+        // SafeOp struct has no undefined uint256, and the bundler simulates
+        // the same request, so the estimation variant signs zero for each.
+        // The real send re-signs with the final values.
+        preVerificationGas: userOperation.preVerificationGas ?? 0n,
+        verificationGasLimit: userOperation.verificationGasLimit ?? 0n,
+        callGasLimit: userOperation.callGasLimit ?? 0n,
         version: opts.safeVersion,
         entryPoint,
         owners: [owner],
         account: capture,
-        chainId: parameters.chainId ?? opts.chain.id,
+        chainId,
       });
       if (captured === undefined) {
         throw new Error('permissionless did not ask the account for a SafeOp signature');
@@ -514,6 +533,17 @@ export async function createSafeRunner<
         privateKey: signerKey,
       });
       return concatHex([wrapper, packed]);
+    };
+
+    account.signUserOperation = async (parameters) => {
+      const { chainId, ...userOperation } = parameters;
+      return signAsNested(userOperation, chainId ?? opts.chain.id);
+    };
+    account.getStubSignature = async (userOperation) => {
+      if (userOperation === undefined) {
+        throw new Error('permissionless asked for a stub signature without the userOp');
+      }
+      return signAsNested(userOperation as unknown as NestedUserOperation, opts.chain.id);
     };
   };
 
