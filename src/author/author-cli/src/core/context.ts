@@ -22,6 +22,7 @@ import { activeAuthorRecord, readAuthors } from './authors';
 import { createLitService } from '../adapters/lit';
 import { createIpfs } from '../adapters/ipfs';
 import { buildRpcEndpoints, type RpcEndpoints } from '../adapters/rpc';
+import { SafeAuthorSigner, type SafeAuthorRead } from '../adapters/safe-author-signer';
 import { ViemTypedDataSigner } from '../adapters/signer';
 import { requireSetting, type CliConfig } from './config';
 import type { PublicationService } from './service';
@@ -49,13 +50,23 @@ export interface CliContext {
   manifestVersion?: string;
   lit: LitService;
   ipfs: S2SIPFSMethods;
+  /**
+   * The EOA's typed-data signer. The key owns the author Safe; it is not the
+   * author, so no authorship proof is signed here. The content builder still
+   * takes it for the interface, and the Safe path never calls it.
+   */
   signer: ViemTypedDataSigner;
+  /**
+   * The author Safe's signer for one Safe address, memoised per run. `sign`
+   * produces packed ERC-1271 bytes, `signAuth` the `lit actions auth` proof.
+   */
+  safeAuthorSigner: (safe: Address) => SafeAuthorSigner;
   eoaAddress: Address;
   /**
    * EOA runner for L2. Reads and non-identity work ONLY — it is never used for
    * an author write, because the on-chain author is the Safe (see
-   * `authorRunner` and `S2SPublicationModuleV0_1.makeOffer`). The EOA's only roles
-   * are signing (EIP-712 content item, `lit actions auth`) and owning the Safe.
+   * `authorRunner` and `S2SPublicationModuleV0_1.makeOffer`). The EOA's only role
+   * is owning the Safe; every authorship proof is the Safe's.
    */
   l2Runner: TxRunner;
   /**
@@ -206,6 +217,30 @@ export async function buildContext(
   const account = privateKeyToAccount(privateKey as `0x${string}`);
   const signer = new ViemTypedDataSigner(account);
 
+  // One signer per Safe. The chain id is the L2 client's, not a constant: the
+  // Safe answers `isValidSignature` on the chain its domain names.
+  const chainId = l2.chain?.id;
+  if (chainId === undefined) {
+    throw new Error('the L2 client has no chain — the author Safe signature needs one');
+  }
+  const safeSigners = new Map<string, SafeAuthorSigner>();
+  const safeAuthorSigner = (safe: Address): SafeAuthorSigner => {
+    const key = safe.toLowerCase();
+    let safeSigner = safeSigners.get(key);
+    if (safeSigner === undefined) {
+      safeSigner = new SafeAuthorSigner({
+        account,
+        safe,
+        chainId,
+        // The two viem copies share a shape; the cast crosses the copy boundary
+        // the same way the `l1`/`l2` casts above do.
+        read: l2 as unknown as SafeAuthorRead,
+      });
+      safeSigners.set(key, safeSigner);
+    }
+    return safeSigner;
+  };
+
   const lit = createLitService(config, encryptActionCid, decryptActionCid);
   const ipfs = createIpfs(config);
   const l2Runner = createEoaRunner({
@@ -239,6 +274,7 @@ export async function buildContext(
     lit,
     ipfs,
     signer,
+    safeAuthorSigner,
     eoaAddress: account.address,
     l2Runner,
     authorRunner,

@@ -1,10 +1,13 @@
 // ============================================================================
-// Signer adapter — wraps a viem PrivateKeyAccount as shared's TypedDataSigner.
+// EOA typed-data adapter — the key that owns the author Safe, nothing more.
 //
-// `buildSignedContentItem` (shared) calls `signTypedData(domain, types, value)`
-// where `types` is S2S_TYPES (root type `S2SContent`). viem needs an explicit
-// `primaryType`, which we derive dynamically as the type key no other type
-// references.
+// Authorship proofs are the Safe's (`safe-author-signer.ts`). This adapter
+// remains for the content builder's interface: `buildSignedContentItem` takes a
+// `TypedDataSigner` and uses it only on its EOA path, which the CLI no longer
+// takes. `signTypedData` is kept here so that path still compiles and works.
+//
+// viem needs an explicit `primaryType` for typed data, which we derive
+// dynamically as the type key no other type references.
 // ============================================================================
 
 import type { PrivateKeyAccount } from 'viem/accounts';
@@ -20,11 +23,6 @@ export class ViemTypedDataSigner implements TypedDataSigner {
 
   getAddress(): string {
     return this.account.address;
-  }
-
-  /** Personal-message signature used by the render pipeline ('lit actions auth', INV-1). */
-  async signMessage(message: string): Promise<string> {
-    return this.account.signMessage({ message });
   }
 
   async signTypedData(

@@ -26,6 +26,7 @@ import { CliError, UsageError } from '../src/lib/errors';
 import type { CliContext } from '../src/core/context';
 import type { CliOut } from '../src/lib/out';
 import { upsertPublication, type PublicationRecord } from '../src/core/publications';
+import { fakeSafeAuthorSigner } from './helpers/safe-author';
 
 const SAFE = '0x00000000000000000000000000000000000000aa';
 const RECORDS = '0x00000000000000000000000000000000000000b1';
@@ -206,7 +207,8 @@ function context(sink: Sink, l2: { readContract: unknown }): CliContext {
     l1: {},
     l2,
     lit: {},
-    signer: { signMessage: vi.fn(() => Promise.resolve('lit-signature')) },
+    signer: {},
+    safeAuthorSigner: (safe: string) => fakeSafeAuthorSigner(safe),
     protocolInfo: { version: 'test' },
   } as unknown as CliContext;
 }

@@ -32,6 +32,7 @@ import {
   renderEncryption,
 } from '../src/core/author';
 import type { CliContext } from '../src/core/context';
+import { fakeSafeAuthorSigner } from './helpers/safe-author';
 import {
   UNSIGNED_PREVIEW_NOTICE,
   absentVersionNotice,
@@ -100,7 +101,8 @@ function fakeCtx(): CliContext {
       ),
       dagExport: vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3])),
     },
-    signer: { signMessage: vi.fn().mockResolvedValue('0xsig') },
+    signer: {},
+    safeAuthorSigner: (safe: string) => fakeSafeAuthorSigner(safe),
     lit: {},
     authorRunner: vi.fn(),
   } as unknown as CliContext;
@@ -300,6 +302,9 @@ describe('renderContent', () => {
     const args = renderwithLitActions.mock.calls[0] ?? [];
     expect(args[11]).toBe('https://gateway.example/kubo');
     expect(args[14]).toBe('Bearer tok');
+    // The press action is told to check the proof against the Safe, not recover
+    // it as an EOA signature.
+    expect(args[16]).toBe('erc1271');
   });
 
   it('sends no gateway endpoint when the session is absent', async () => {

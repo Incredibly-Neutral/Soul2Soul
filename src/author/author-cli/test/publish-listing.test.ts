@@ -62,6 +62,7 @@ import { authorSafeState } from '../src/core/author-safe';
 import type { CliContext } from '../src/core/context';
 import { parseCommandArgs } from '../src/lib/args';
 import { publish } from '../src/commands/publish';
+import { fakeSafeAuthorSigner } from './helpers/safe-author';
 
 const SAFE = '0x934E20411C9E8E92946BD8786D7c3E5bC4DB1387' as Address;
 // Deliberately not the author Safe: the refusal names both, in different roles.
@@ -127,8 +128,8 @@ function fakeCtx(order: string[]): Fakes {
     signer: {
       getAddress: () => EOA,
       signTypedData: () => Promise.resolve('0x' + '55'.repeat(65)),
-      signMessage: () => Promise.resolve('0x' + '66'.repeat(65)),
     },
+    safeAuthorSigner: (safe: string) => fakeSafeAuthorSigner(safe),
     authorRunner: () => Promise.resolve({ genericTx: vi.fn() }),
   } as unknown as CliContext;
 
