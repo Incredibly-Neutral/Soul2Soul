@@ -22,6 +22,7 @@ import * as ethers from 'ethers5'; // protocol's v5 alias — render main needs 
 (globalThis as unknown as { ethers: unknown }).ethers = ethers;
 
 vi.mock('../libs/evm', () => ({
+  evmChainId: vi.fn(async () => 8453),
   enableReadCache: vi.fn(),
   evmRead: vi.fn(),
   evmWrite: vi.fn(),
@@ -36,6 +37,8 @@ vi.mock('../libs/decrypt', () => ({ decryptRaw: vi.fn() }));
 vi.mock('../libs/protocol.factory', () => ({ getManifest: vi.fn() }));
 vi.mock('../libs/ens.factory', () => ({ getDomainOwnerAndModules: vi.fn() }));
 vi.mock('../libs/gates', () => ({
+  authDigest: vi.fn(() => '0x' + 'dd'.repeat(32)),
+  bindVerifyProof: vi.fn(() => async () => true),
   extractSignerAddress: vi.fn(),
   canPublish: vi.fn(),
   canPreview: vi.fn(),

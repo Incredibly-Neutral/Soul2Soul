@@ -32,6 +32,7 @@ vi.hoisted(() => {
 });
 
 vi.mock('../libs/evm', () => ({
+  evmChainId: vi.fn(async () => 8453),
   enableReadCache: vi.fn(),
   evmRead: vi.fn(),
   evmWrite: vi.fn(),

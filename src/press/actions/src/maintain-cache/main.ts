@@ -6,7 +6,7 @@ import {
   MaintainCacheData,
 } from '@s2s/soul2soul-shared/lit-actions';
 import type { AnyS2SContentItem } from '../../../../shared/dist/manuscript/types';
-import { evmRead, evmWrite, toHexString } from '../libs/evm';
+import { evmChainId, evmRead, evmWrite, toHexString } from '../libs/evm';
 import { getManifest } from '../libs/protocol.factory';
 import { RECORDS_CHAIN, RECORDS_ADDRESS } from '../libs/records';
 import { getDomainOwnerAndModules } from '../libs/ens.factory';
@@ -14,7 +14,7 @@ import { catFile, uploadFile, decodeArchiveCid } from '../libs/ipfs.factory';
 import { getAgreements, type Entry } from '../libs/module.factory';
 import { parseArchive, reconcile, mergeArchive, serialize } from '../libs/archive.factory';
 import { judgeRefetchedItem, type ItemIssueCode } from '../libs/item-integrity';
-import { canPublish, extractSignerAddress } from '../libs/gates';
+import { authDigest, bindVerifyProof, canPublish } from '../libs/gates';
 import { requireFields, setRpcAuth } from '../libs/helpers';
 
 const ACTION = 'maintain-cache';
@@ -68,11 +68,16 @@ async function main(input: MaintainCacheInput): Promise<ActionResult<MaintainCac
     // Auth for Kubo RPC on the data gateway (token-gated writes; sent on reads too).
     setRpcAuth(endpoints.ipfsGatewayAuth);
 
-    const signerAddress = extractSignerAddress(
-      ethers.utils.hashMessage('lit actions auth'),
+    const chainId = await evmChainId(rpcs?.L2);
+    const proof = {
+      signer: authorSafeAddress,
       signature,
-    );
-    trace.push(`signer: ${signerAddress}`);
+      scheme: input.signatureScheme ?? ('eoa' as const),
+      chainId,
+    };
+    const digest = authDigest();
+    const verifyProof = bindVerifyProof(rpcs?.L2, chainId);
+    trace.push(`signer: ${proof.signer}`);
     trace.push(`pub: ${publication}`);
 
     // The manifest first: it carries the factory discovery asks, so the action
@@ -90,7 +95,16 @@ async function main(input: MaintainCacheInput): Promise<ActionResult<MaintainCac
     // Same authorization gate as the update action — only a legitimate author
     // (per canPublish) may write the publication's cache pointer.
     if (!preview) {
-      if (!(await canPublish(authorSafeAddress, publicationModule, signerAddress, rpcs?.L2))) {
+      if (
+        !(await canPublish(
+          authorSafeAddress,
+          publicationModule,
+          proof,
+          digest,
+          verifyProof,
+          rpcs?.L2,
+        ))
+      ) {
         throw 'cannot publish';
       }
     }

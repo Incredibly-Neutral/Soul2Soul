@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { keccak256 } from 'viem';
+import type { GateProof, ProofVerifier } from '@s2s/soul2soul-shared/gates';
 import {
   decryptAuthorDraft,
   type AuthorDraftInput,
@@ -19,7 +20,6 @@ import {
 
 const SAFE = '0x' + '11'.repeat(20);
 const OTHER_SAFE = '0x' + '22'.repeat(20);
-const SIGNER = '0x' + '33'.repeat(20);
 const DRAFTS_MODULE = '0x' + '44'.repeat(20);
 const HISTORY_MODULE = '0x' + '55'.repeat(20);
 const END_SENTINEL = '0x' + '00'.repeat(20);
@@ -34,18 +34,29 @@ const CIPHERTEXT = `{"ciphertext":"wrapped","dataToEncryptHash":"${CIPHERTEXT_HA
 /** What `Lit.Actions.Decrypt` receives: the stored text, parsed. */
 const PARSED_CIPHERTEXT = { ciphertext: 'wrapped', dataToEncryptHash: CIPHERTEXT_HASH };
 
+// The author Safe is the identity: its owners' signatures arrive packed and
+// the Safe answers ERC-1271. The gate never recovers an EOA for this proof.
+const PROOF: GateProof = {
+  signer: SAFE,
+  signature: '0xsigned',
+  scheme: 'erc1271',
+  chainId: 8453,
+};
+const DIGEST = '0xdigest';
+const VERIFY_PROOF: ProofVerifier = async () => true;
+
 const INPUT: AuthorDraftInput = {
   pkpId: '0x1',
   genesis: GENESIS,
   authorSafe: SAFE,
-  signature: '0xsigned',
+  proof: PROOF,
+  digest: DIGEST,
 };
 
 /** What the gate says it resolved and judged at, at block 880. */
 const VERDICT = {
   ok: true,
   block: 880,
-  ownerSet: 'append-block' as const,
   modules: { drafts: DRAFTS_MODULE, ownerHistory: HISTORY_MODULE },
   author: SAFE,
 };
@@ -75,13 +86,14 @@ type ReadCall = { target: string; fn: string; args: unknown[]; block?: number };
 
 /**
  * The runtime, faked at the injection boundary: the gate's verdict, a chain
- * read that answers the entry, a gateway that answers the item, a decryptor, and
- * a signature recovery. Everything asserted below goes through these.
+ * read that answers the entry, a gateway that answers the item, a decryptor and
+ * the verifier the gate is handed. Everything asserted below goes through these.
  */
 const runtime = (overrides: Partial<AuthorDraftDeps> = {}, options: { entry?: unknown } = {}) => {
   const reads: ReadCall[] = [];
   const deps: AuthorDraftDeps = {
     canAuthorVerdict: vi.fn(async () => ({ ...VERDICT })),
+    verifyProof: VERIFY_PROOF,
     read: vi.fn(async (target, _abi, fn, args, block) => {
       reads.push({ target, fn, args, block });
       if (fn === 'fetch') return options.entry ?? ENTRY;
@@ -89,7 +101,6 @@ const runtime = (overrides: Partial<AuthorDraftDeps> = {}, options: { entry?: un
     }),
     cat: vi.fn(async () => JSON.stringify(ITEM)),
     decrypt: vi.fn(async () => ({ decrypted: PLAINTEXT })),
-    recoverSigner: vi.fn(() => SIGNER),
     ...overrides,
   };
   return { deps, reads, entry: () => reads.filter((r) => r.fn === 'fetch') };
@@ -122,7 +133,8 @@ describe('decryptAuthorDraft — the version that is opened is the version judge
   it('reports the judged block in the trace', async () => {
     const { deps } = runtime();
     const outcome = await decryptAuthorDraft(INPUT, deps);
-    expect(outcome.trace).toContainEqual({ step: 'appendBlock', block: 880, ownerSet: 'append-block' });
+    expect(outcome.trace).toContainEqual({ step: 'appendBlock', block: 880, modules: VERDICT.modules });
+    expect(outcome.trace.find((s) => s.step === 'appendBlock')).not.toHaveProperty('ownerSet');
   });
 
   it('reads the entry unpinned at head when the log records block 0, and still opens the draft', async () => {
@@ -130,7 +142,7 @@ describe('decryptAuthorDraft — the version that is opened is the version judge
     // gate answered from the Safe's live owners, so there is no height to pin to
     // and the entry is read at the head — the version that answer was given at.
     const { deps, entry: fetch, reads } = runtime({
-      canAuthorVerdict: vi.fn(async () => ({ ...VERDICT, block: 0, ownerSet: 'live' as const })),
+      canAuthorVerdict: vi.fn(async () => ({ ...VERDICT, block: 0 })),
     });
     const outcome = await decryptAuthorDraft(INPUT, deps);
 
@@ -139,14 +151,13 @@ describe('decryptAuthorDraft — the version that is opened is the version judge
     expect(fetch()[0].block).toBeUndefined();
     expect(reads.map((r) => r.fn)).toEqual(['fetch']);
     expect(deps.cat).toHaveBeenCalledWith(CID);
-    expect(outcome.trace).toContainEqual({ step: 'appendBlock', block: 0, ownerSet: 'live' });
+    expect(outcome.trace).toContainEqual({ step: 'appendBlock', block: 0, modules: VERDICT.modules });
   });
 
   it('reads the entry unpinned at head when the log answers no block list, and still opens the draft', async () => {
     const { deps, entry: fetch, reads } = runtime({
       canAuthorVerdict: vi.fn(async () => ({
         ok: true,
-        ownerSet: 'live' as const,
         modules: VERDICT.modules,
         author: SAFE,
       })),
@@ -157,7 +168,7 @@ describe('decryptAuthorDraft — the version that is opened is the version judge
     expect(fetch()[0].block).toBeUndefined();
     expect(reads.map((r) => r.fn)).toEqual(['fetch']);
     expect(deps.cat).toHaveBeenCalledWith(CID);
-    expect(outcome.trace).toContainEqual({ step: 'appendBlock', ownerSet: 'live' });
+    expect(outcome.trace).toContainEqual({ step: 'appendBlock', modules: VERDICT.modules });
   });
 
   it('reports the live set on the trace even when it refused', async () => {
@@ -165,7 +176,6 @@ describe('decryptAuthorDraft — the version that is opened is the version judge
       canAuthorVerdict: vi.fn(async () => ({
         ok: false,
         block: 0,
-        ownerSet: 'live' as const,
         modules: VERDICT.modules,
         author: SAFE,
       })),
@@ -173,14 +183,14 @@ describe('decryptAuthorDraft — the version that is opened is the version judge
     const outcome = await decryptAuthorDraft(INPUT, deps);
 
     expect(outcome.ok).toBe(false);
-    if (!outcome.ok) expect(outcome.error).toBe('signer does not own the author Safe');
-    expect(outcome.trace).toContainEqual({ step: 'appendBlock', block: 0, ownerSet: 'live' });
+    if (!outcome.ok) expect(outcome.error).toBe('proof does not verify for the author Safe');
+    expect(outcome.trace).toContainEqual({ step: 'appendBlock', block: 0, modules: VERDICT.modules });
     expect(fetch()).toHaveLength(0);
   });
 
   it('still refuses an entry from another Safe on the unpinned path', async () => {
     const { deps } = runtime(
-      { canAuthorVerdict: vi.fn(async () => ({ ...VERDICT, block: 0, ownerSet: 'live' as const })) },
+      { canAuthorVerdict: vi.fn(async () => ({ ...VERDICT, block: 0 })) },
       { entry: { ...ENTRY, author: OTHER_SAFE } },
     );
     const outcome = await decryptAuthorDraft(INPUT, deps);
@@ -192,7 +202,7 @@ describe('decryptAuthorDraft — the version that is opened is the version judge
 
   it('still refuses an entry with no versions left on the unpinned path', async () => {
     const { deps } = runtime(
-      { canAuthorVerdict: vi.fn(async () => ({ ...VERDICT, block: 0, ownerSet: 'live' as const })) },
+      { canAuthorVerdict: vi.fn(async () => ({ ...VERDICT, block: 0 })) },
       { entry: { ...ENTRY, versionCount: 0 } },
     );
     const outcome = await decryptAuthorDraft(INPUT, deps);
@@ -202,11 +212,10 @@ describe('decryptAuthorDraft — the version that is opened is the version judge
     expect(deps.cat).not.toHaveBeenCalled();
   });
 
-  it('recovers the signer from the signature and judges that address', async () => {
+  it('passes the proof, its digest and the verifier to the gate', async () => {
     const { deps } = runtime();
     await decryptAuthorDraft(INPUT, deps);
-    expect(deps.recoverSigner).toHaveBeenCalledWith(INPUT.signature);
-    expect(deps.canAuthorVerdict).toHaveBeenCalledWith(GENESIS, SAFE, SIGNER);
+    expect(deps.canAuthorVerdict).toHaveBeenCalledWith(GENESIS, SAFE, PROOF, DIGEST, VERIFY_PROOF);
   });
 
   it('normalises a bytes32 genesis to lowercase before any read', async () => {
@@ -222,7 +231,7 @@ describe('decryptAuthorDraft — the version that is opened is the version judge
     });
     try {
       await decryptAuthorDraft({ ...INPUT, genesis: '65f0c0ffee' }, deps);
-      expect(deps.canAuthorVerdict).toHaveBeenCalledWith(GENESIS, SAFE, SIGNER);
+      expect(deps.canAuthorVerdict).toHaveBeenCalledWith(GENESIS, SAFE, PROOF, DIGEST, VERIFY_PROOF);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -271,7 +280,6 @@ describe('decryptAuthorDraft — the body handed to the decryptor', () => {
     expect(deps.decrypt).not.toHaveBeenCalled();
     expect(outcome.trace.map((s) => s.step)).toEqual([
       'genesis',
-      'signer',
       'appendBlock',
       'draft',
       'item',
@@ -304,7 +312,6 @@ describe('decryptAuthorDraft — refusals', () => {
       trace: [{ step: 'genesis', address: GENESIS }],
     });
     expect(deps.canAuthorVerdict).not.toHaveBeenCalled();
-    expect(deps.recoverSigner).not.toHaveBeenCalled();
   });
 
   it('refuses a signer the gate rejected at a positive block, and names that block', async () => {
@@ -315,8 +322,8 @@ describe('decryptAuthorDraft — refusals', () => {
     });
     const outcome = await decryptAuthorDraft(INPUT, deps);
     expect(outcome.ok).toBe(false);
-    if (!outcome.ok) expect(outcome.error).toBe('signer does not own the author Safe');
-    expect(outcome.trace).toContainEqual({ step: 'appendBlock', block: 900, ownerSet: 'append-block' });
+    if (!outcome.ok) expect(outcome.error).toBe('proof does not verify for the author Safe');
+    expect(outcome.trace).toContainEqual({ step: 'appendBlock', block: 900, modules: VERDICT.modules });
     expect(entry()).toHaveLength(0);
     expect(deps.cat).not.toHaveBeenCalled();
   });
@@ -341,7 +348,11 @@ describe('decryptAuthorDraft — refusals', () => {
       expect(outcome.error).toBe(
         'no owner history module on the author Safe: the append block cannot be judged',
       );
-    expect(outcome.trace).toContainEqual({ step: 'appendBlock', block: 880 });
+    expect(outcome.trace).toContainEqual({
+      step: 'appendBlock',
+      block: 880,
+      modules: { drafts: DRAFTS_MODULE },
+    });
     expect(entry()).toHaveLength(0);
   });
 
@@ -389,15 +400,15 @@ describe('decryptAuthorDraft — refusals', () => {
     if (!outcome.ok) expect(outcome.error).toBe('draft belongs to another Safe');
   });
 
-  it('refuses on a verdict with no block and no owner set when the gate said no', async () => {
-    // The residual shape: no block reported and no set named, so no answer was
-    // reached and there is nothing to read the entry under.
+  it('refuses on a verdict with no block when the gate said no', async () => {
+    // The residual shape: no block reported, so no answer was reached and there
+    // is nothing to read the entry under.
     const { deps, entry } = runtime({
       canAuthorVerdict: vi.fn(async () => ({ ok: false, modules: VERDICT.modules, author: SAFE })),
     });
     const outcome = await decryptAuthorDraft(INPUT, deps);
     expect(outcome.ok).toBe(false);
-    if (!outcome.ok) expect(outcome.error).toBe('signer does not own the author Safe');
+    if (!outcome.ok) expect(outcome.error).toBe('proof does not verify for the author Safe');
     expect(entry()).toHaveLength(0);
   });
 
@@ -486,10 +497,9 @@ describe('decryptAuthorDraft — the trace carries no secret', () => {
     expect(serialised).not.toContain('secret');
     expect(serialised).not.toContain(CIPHERTEXT_HASH);
     expect(serialised).not.toContain('wrapped');
-    expect(serialised).not.toContain(INPUT.signature);
+    expect(serialised).not.toContain(PROOF.signature);
     expect(outcome.trace.map((s) => s.step)).toEqual([
       'genesis',
-      'signer',
       'appendBlock',
       'draft',
       'item',
@@ -497,6 +507,6 @@ describe('decryptAuthorDraft — the trace carries no secret', () => {
       'decrypt',
       'plaintextHash',
     ]);
-    expect(outcome.trace.find((s) => s.step === 'appendBlock')?.ownerSet).toBe('append-block');
+    expect(outcome.trace.find((s) => s.step === 'appendBlock')?.modules).toEqual(VERDICT.modules);
   });
 });

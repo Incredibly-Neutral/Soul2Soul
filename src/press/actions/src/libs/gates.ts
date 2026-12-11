@@ -4,15 +4,17 @@
 // Two things are Lit-specific and therefore stay here:
 //   - `evmRead` (./evm) — the action-scoped chain interface, including the RPC
 //     list handling and the L1/L2 split
-//   - `extractSignerAddress` — uses the `ethers` v5 global that the Lit Action
-//     runtime injects; it is a signature utility, not a gate
+//   - `bindVerifyProof` — uses the `ethers` v5 global that the Lit Action
+//     runtime injects for the EOA branch, and `verifySafeSignature` for the
+//     ERC-1271 branch
 //
-// Call signatures are unchanged so existing callers and their mocks keep
-// working; what moved is the decision logic.
-//
-// Note userAddress is added as a parameter since :userAddress was a Lit placeholder for the connected wallet — you'll need to pass that explicitly now.
+// Every gate takes a `GateProof`: the identity the request speaks for, its
+// signature, the scheme and the chain. The gates never read a key and never ask
+// who owns a Safe; they hand the proof and the digest to the verifier built
+// here. `authDigest()` is the digest every action request is signed over.
 
 import { evmRead } from './evm';
+import { verifySafeSignature } from '@s2s/soul2soul-shared/signature';
 import {
     canPublish as gateCanPublish,
     canPreview as gateCanPreview,
@@ -23,9 +25,19 @@ import {
     canAuthorVerdict as gateCanAuthorVerdict,
     type CanAuthorOptions,
     type CanAuthorVerdict,
+    type GateProof,
     type GateRead,
     type GateValueRead,
+    type ProofVerifier,
 } from '@s2s/soul2soul-shared/gates';
+
+/** The message a caller signs to prove the identity it names is its own. */
+export const AUTH_MESSAGE = 'lit actions auth';
+
+/** The digest of {@link AUTH_MESSAGE} — what every action gate is asked about. */
+export const authDigest = (): string => ethers.utils.hashMessage(AUTH_MESSAGE);
+
+const sameAddress = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 export const extractSignerAddress = (messageHash: string, signature: string): string => {
     return ethers.utils.recoverAddress(messageHash, signature);
@@ -43,29 +55,67 @@ const bindRead = (rpcs?: string[]): GateRead => (target, abi, fn, args) =>
 const bindValueRead = (rpcs?: string[]): GateValueRead => (target, abi, fn, args) =>
     evmRead('L2', target, abi, fn, args, rpcs);
 
+/**
+ * The host's answer to "did this identity sign this digest?".
+ *
+ * `erc1271` asks the Safe itself: its own threshold decides whether the packed
+ * owners' signatures count, and the chain id is part of the SafeMessage domain.
+ * Anything else recovers the EOA and compares; a signature that does not
+ * recover is false, never a throw.
+ */
+export const bindVerifyProof = (rpcs: string[] | undefined, chainId: number): ProofVerifier => {
+    return async (proof: GateProof, digest: string): Promise<boolean> => {
+        if (proof.scheme === 'erc1271') {
+            return verifySafeSignature({
+                read: bindValueRead(rpcs),
+                chainId,
+                safe: proof.signer,
+                digest,
+                signature: proof.signature,
+            });
+        }
+        try {
+            return sameAddress(extractSignerAddress(digest, proof.signature), proof.signer);
+        } catch {
+            return false;
+        }
+    };
+};
+
 export const canRead = (
     contentId: string,
-    safeAddress: string,
     publicationModule: string,
-    signerAddress: string,
-    rpcs: string[],
+    proof: GateProof,
+    digest: string,
+    verifyProof: ProofVerifier,
+    rpcs?: string[],
 ): Promise<boolean> =>
     gateCanRead(
         bindRead(rpcs),
         bindValueRead(rpcs),
         contentId,
-        safeAddress,
         publicationModule,
-        signerAddress,
+        proof,
+        digest,
+        verifyProof,
     );
 
 export const canPublish = (
     authorSafeAddress: string,
     publicationModule: string,
-    signerAddress: string,
+    proof: GateProof,
+    digest: string,
+    verifyProof: ProofVerifier,
     rpcs?: string[],
 ): Promise<boolean> =>
-    gateCanPublish(bindRead(rpcs), authorSafeAddress, publicationModule, signerAddress);
+    gateCanPublish(
+        bindRead(rpcs),
+        authorSafeAddress,
+        publicationModule,
+        proof,
+        digest,
+        verifyProof,
+    );
 
 export const canReview = (
     contentId: string,
@@ -76,16 +126,18 @@ export const canReview = (
     gateCanReview(bindRead(rpcs), contentId, publicationModule, signerAddress);
 
 /**
- * May this signer open this manuscript before the offer is accepted? Admits a
+ * May this proof open this manuscript before the offer is accepted? Admits a
  * listed reviewer, the manuscript's author recorded by the publication and
- * named by its drafts log, or an owner of the publication Safe. Every path
- * requires the genesis to sit under an agreement or an offer. See `canPreview`
- * in the shared gates.
+ * named by its drafts log, or the publication Safe itself. Every path requires
+ * the genesis to sit under an agreement or an offer. See `canPreview` in the
+ * shared gates.
  */
 export const canPreview = (
     contentId: string,
     publicationModule: string,
-    signerAddress: string,
+    proof: GateProof,
+    digest: string,
+    verifyProof: ProofVerifier,
     rpcs?: string[],
 ): Promise<boolean> =>
     gateCanPreview(
@@ -93,15 +145,19 @@ export const canPreview = (
         bindValueRead(rpcs),
         contentId,
         publicationModule,
-        signerAddress,
+        proof,
+        digest,
+        verifyProof,
     );
 
 export const canReset = (
     multisig: string,
-    signerAddress: string,
+    proof: GateProof,
+    digest: string,
+    verifyProof: ProofVerifier,
     rpcs?: string[],
 ): Promise<boolean> =>
-    gateCanReset(bindRead(rpcs), multisig, signerAddress);
+    gateCanReset(bindRead(rpcs), multisig, proof, digest, verifyProof);
 
 const HAS_AGREEMENT_ABI = ['function hasAgreement(bytes32 genesis) view returns (bool)'];
 
@@ -167,11 +223,11 @@ export const isOutOfForce = (
     gateIsOutOfForce(bindRead(rpcs), genesis, publicationModule);
 
 /**
- * May this signer open this draft because it is theirs, and what did the gate
- * decide that from?
+ * May this proof open this draft because it is the author Safe's, and what did
+ * the gate decide that from?
  *
  * The whole author question in one call: the Safe's modules, the drafts log's
- * `authorOf`, the append block and the owner answer. The decrypt action takes
+ * `authorOf`, the append block and the proof answer. The decrypt action takes
  * the verdict rather than composing the reads itself, so nothing is resolved
  * twice in one execution and the entry is read from the module and at the block
  * the answer was judged from.
@@ -179,7 +235,9 @@ export const isOutOfForce = (
 export const canAuthorVerdict = (
     genesis: string,
     authorSafe: string,
-    signerAddress: string,
+    proof: GateProof,
+    digest: string,
+    verifyProof: ProofVerifier,
     rpcs?: string[],
     options?: CanAuthorOptions,
 ): Promise<CanAuthorVerdict> =>
@@ -188,6 +246,8 @@ export const canAuthorVerdict = (
         bindValueRead(rpcs),
         genesis,
         authorSafe,
-        signerAddress,
+        proof,
+        digest,
+        verifyProof,
         options,
     );

@@ -1,13 +1,13 @@
 /// <reference path="../action_globals.ts" />
 
 import { ActionResult, EvmUpdateData, EvmUpdateInput } from '@s2s/soul2soul-shared/lit-actions';
-import { evmRead, evmWrite, toHexString, enableReadCache } from '../libs/evm';
+import { evmChainId, evmRead, evmWrite, toHexString, enableReadCache } from '../libs/evm';
 import { getManifest } from '../libs/protocol.factory';
 import { RECORDS_CHAIN, RECORDS_ADDRESS } from '../libs/records';
 import { getDomainOwnerAndModules } from '../libs/ens.factory';
 import { contenthashToIPFS } from '../libs/ipfs.factory';
 import { fetchWithTimeout, requireFields, setRpcAuth } from '../libs/helpers';
-import { canPublish, canReset, extractSignerAddress } from '../libs/gates';
+import { authDigest, bindVerifyProof, canPublish, canReset } from '../libs/gates';
 import { getConfig } from '../render/config.ctrl';
 import {
   verifyProvenance,
@@ -210,11 +210,16 @@ async function main(input: EvmUpdateInput): Promise<ActionResult<EvmUpdateData>>
     // Auth for Kubo RPC on the data gateway (token-gated writes; sent on reads too).
     setRpcAuth(endpoints.ipfsGatewayAuth);
 
-    const signerAddress = extractSignerAddress(
-      ethers.utils.hashMessage('lit actions auth'),
+    const chainId = await evmChainId(rpcs?.L2);
+    const proof = {
+      signer: authorSafeAddress,
       signature,
-    );
-    trace.push(`signer: ${signerAddress}`);
+      scheme: input.signatureScheme ?? ('eoa' as const),
+      chainId,
+    };
+    const digest = authDigest();
+    const verifyProof = bindVerifyProof(rpcs?.L2, chainId);
+    trace.push(`signer: ${proof.signer}`);
     trace.push(`pub: ${publication}`);
 
     // The manifest first: it carries the factory discovery asks, so the action
@@ -246,7 +251,14 @@ async function main(input: EvmUpdateInput): Promise<ActionResult<EvmUpdateData>>
     let publishGate: Promise<boolean> | null = null;
     const mayPublish = (): Promise<boolean> => {
       if (!publishGate) {
-        publishGate = canPublish(authorSafeAddress, publicationModule, signerAddress, rpcs?.L2);
+        publishGate = canPublish(
+          authorSafeAddress,
+          publicationModule,
+          proof,
+          digest,
+          verifyProof,
+          rpcs?.L2,
+        );
       }
       return publishGate;
     };
@@ -262,8 +274,10 @@ async function main(input: EvmUpdateInput): Promise<ActionResult<EvmUpdateData>>
     // mayPublish is not warmed here: a refresh-only request never asks it, and a
     // tree that already holds pages may be all-refresh. It starts the moment the
     // tree is known to be fresh, where every job is an ADD (see below).
+    // A reset is publication-owner gated, so its proof names the publication
+    // Safe: the same signature, checked against a different identity.
     const resetGate: Promise<boolean> | null = reset
-      ? canReset(multisig, signerAddress, rpcs?.L2)
+      ? canReset(multisig, { ...proof, signer: multisig }, digest, verifyProof, rpcs?.L2)
       : null;
     const configPromise = getConfig(undefined, configModule, rpcs?.L2, gateway);
     // `nodes[0]` decides the contenthash_wrapped read and depends on the

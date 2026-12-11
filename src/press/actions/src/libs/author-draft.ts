@@ -2,35 +2,29 @@
 //
 // The decision is `canAuthorVerdict` in @s2s/soul2soul-shared/gates: the gate
 // resolves the Safe's drafts log and owner-history module from the Safe's own
-// enabled-module list, requires the drafts log to name that Safe, and answers
-// whether the signer was an owner when the last version was appended — or, where
-// the log records no height, whether they own the Safe now. None of that is
-// decided here and none of it is read twice: the verdict carries the drafts
-// module it read from, the entry author it read, the block it judged at and the
-// owner set that answered, so this file neither resolves the Safe's modules a
-// second time (chain calls, and a module set that could rotate in between) nor
-// reads anything it was not handed.
+// enabled-module list, requires the drafts log to name that Safe, and verifies
+// the caller's proof over the auth digest. Ownership is the Safe's own threshold,
+// answered inside the verifier. None of that is decided here and none of it is
+// read twice: the verdict carries the drafts module it read from, the entry
+// author it read and the append block, so this file neither resolves the Safe's
+// modules a second time (chain calls, and a module set that could rotate in
+// between) nor reads anything it was not handed.
 //
 // What this file adds is the PIN, and the pin is the append-block path. When the
-// gate judged at a positive block, the entry is read at that same block, so the
-// ciphertext this opens and the owner set the signer was tested against are one
-// version; reading at the head would let a version appended between the two
-// reads be the one decrypted, under an owner set that never saw it. When the
-// gate answered from the live owner set — block 0, or no usable block list —
-// there is no height to pin to, and the entry is read at the head, the same
-// present the answer was given in. That is the one path on which the entry and
-// the owner answer are not bound: a version appended between the `isOwner` read
-// and the fetch can be opened under ownership tested before it existed. The
-// trace names the owner set that answered, so a reader does not infer it from a
-// missing block.
+// gate reported a positive block, the entry is read at that same block, so the
+// ciphertext this opens and the version the verdict saw are one version; reading
+// at the head would let a version appended between the two reads be the one
+// decrypted. When the gate reported no usable block there is no height to pin
+// to, and the entry is read at the head. The trace carries the block and the
+// modules the verdict read, nothing else.
 //
 // The caller-supplied Safe is bound twice over: the drafts log must name it for
 // the genesis, and the blob's own signed `public.author` must equal it. A Safe
 // can log another author's genesis and ciphertext CID in its own module, and
 // only the blob's signed author refuses that.
 //
-// Every dependency is injected (gate, read, cat, decryptor, signature recovery),
-// so the decisions below run in a unit test without an enclave. The wiring is
+// Every dependency is injected (gate, verifier, read, cat, decryptor), so the
+// decisions below run in a unit test without an enclave. The wiring is
 // decrypt/main.ts.
 //
 // Log hygiene: this file logs nothing. The trace it returns is the action's
@@ -40,6 +34,8 @@
 import {
   type AuthorModulesError,
   type CanAuthorVerdict,
+  type GateProof,
+  type ProofVerifier,
 } from '@s2s/soul2soul-shared/gates';
 import { toBytes32Id, verifyBodyHash } from '@s2s/soul2soul-shared/lit-actions';
 import { storedBody } from './item-integrity';
@@ -89,29 +85,33 @@ export interface AuthorDraftInput {
   pkpId: string;
   genesis: string;
   authorSafe: string;
-  signature: string;
+  /** The caller's proof for the author Safe, over the digest below. */
+  proof: GateProof;
+  /** The digest the proof was signed over — `authDigest()` in the action. */
+  digest: string;
 }
 
 /**
  * What the action needs from its runtime, injected for testability.
  *
  * `canAuthorVerdict` is `canAuthorVerdict` bound in ./gates: the whole author
- * question, answered in one call, carrying the modules, the entry author, the
- * judged block and the owner set it decided from. `read` is `evmRead` on L2 and
- * its trailing block argument is the pin. `cat` is the gateway; `decrypt` is
- * `Lit.Actions.Decrypt`; `recoverSigner` is `extractSignerAddress` over
- * `hashMessage('lit actions auth')`.
+ * question, answered in one call, carrying the modules, the entry author and the
+ * judged block. `verifyProof` is `bindVerifyProof` for this run's chain.
+ * `read` is `evmRead` on L2 and its trailing block argument is the pin. `cat`
+ * is the gateway; `decrypt` is `Lit.Actions.Decrypt`.
  */
 export interface AuthorDraftDeps {
   canAuthorVerdict: (
     genesis: string,
     authorSafe: string,
-    signerAddress: string,
+    proof: GateProof,
+    digest: string,
+    verifyProof: ProofVerifier,
   ) => Promise<CanAuthorVerdict>;
+  verifyProof: ProofVerifier;
   read: DraftRead;
   cat: (cid: string) => Promise<string>;
   decrypt: (ciphertext: unknown) => Promise<unknown>;
-  recoverSigner: (signature: string) => string;
 }
 
 /** One line of the returned trace. Never carries plaintext, ciphertext, a signature or a key. */
@@ -119,8 +119,8 @@ export interface TraceStep {
   step: string;
   address?: string;
   block?: number;
-  /** On the `appendBlock` step: the owner set the gate's answer came from. */
-  ownerSet?: CanAuthorVerdict['ownerSet'];
+  /** On the `appendBlock` step: the modules the verdict was read from. */
+  modules?: CanAuthorVerdict['modules'];
 }
 
 export interface AuthorDraftData {
@@ -168,21 +168,22 @@ export const decryptAuthorDraft = async (
       return refuse('author Safe is not an address');
     }
 
-    const signer = deps.recoverSigner(String(input.signature ?? ''));
-    step('signer', signer);
-
-    // GATES-1, and the block this whole action is pinned to when there is one.
-    const verdict = await deps.canAuthorVerdict(genesisId, safe, signer);
-    // The block when the gate reached one, and which set answered when it
-    // answered at all. A refusal can still name a block — a positive append
-    // block with no owner-history module names the block no one could judge at —
-    // so the step is emitted whenever there is either, never inferred from
-    // `ownerSet` alone.
-    if (verdict.block !== undefined || verdict.ownerSet !== undefined) {
+    // GATES-1 over the caller's proof, and the block this action is pinned to
+    // when there is one.
+    const verdict = await deps.canAuthorVerdict(
+      genesisId,
+      safe,
+      input.proof,
+      input.digest,
+      deps.verifyProof,
+    );
+    // The block when the gate reached one, and the modules it read. A refusal
+    // can still name a block, so the step is emitted whenever there is either.
+    if (verdict.block !== undefined || verdict.modules !== undefined) {
       trace.push({
         step: 'appendBlock',
         ...(verdict.block !== undefined ? { block: verdict.block } : {}),
-        ...(verdict.ownerSet !== undefined ? { ownerSet: verdict.ownerSet } : {}),
+        ...(verdict.modules !== undefined ? { modules: verdict.modules } : {}),
       });
     }
 
@@ -195,11 +196,11 @@ export const decryptAuthorDraft = async (
     if (verdict.author === undefined) return refuse('unknown draft');
     if (!sameAddress(verdict.author, safe)) return refuse('draft belongs to another Safe');
     step('draft', verdict.author);
-    if (!verdict.ok) return refuse('signer does not own the author Safe');
+    if (!verdict.ok) return refuse('proof does not verify for the author Safe');
 
     // The pin: the entry is the one the gate judged, not the current head. With
-    // no positive block the gate judged against the live owner set, so the entry
-    // is read at the head — the version that set was read at.
+    // no positive block there is nothing to pin to, so the entry is read at the
+    // head.
     const pin = verdict.block !== undefined && verdict.block > 0 ? verdict.block : undefined;
     const entry: DraftEntry = await deps.read(
       verdict.modules.drafts,
