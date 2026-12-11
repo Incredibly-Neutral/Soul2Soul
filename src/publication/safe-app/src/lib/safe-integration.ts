@@ -57,89 +57,6 @@ function moduleWrapper(
   return existing;
 }
 
-/**
- * The slice of the EIP-6963 `eip6963:announceProvider` detail this app reads.
- * The provider itself is opaque: it is handed to ethers, never inspected or
- * picked by wallet name.
- */
-interface Eip6963AnnouncementDetail {
-  provider?: unknown;
-}
-
-/** How long EIP-6963 discovery waits for an announcement before giving up. */
-const EIP6963_DISCOVERY_MS = 400;
-
-const NO_INJECTED_PROVIDER =
-  'No injected EIP-1193 provider found: window.ethereum is undefined and no wallet answered ' +
-  'EIP-6963 discovery. Open this app in a wallet that injects a provider or announces one over ' +
-  'EIP-6963 (for example the Freedom browser), then reload.';
-
-/**
- * Providers already resolved on this page, keyed by `window`. A reload gets a
- * fresh window and re-discovers; the first publish pays the discovery cost and
- * every later render reuses the answer.
- */
-const signerProviderCache = new WeakMap<object, Promise<unknown>>();
-
-function hasInjectedProvider(): boolean {
-  // ethers' BrowserProvider rejects anything without `request`; a truthy
-  // non-provider here would fail every publish and skip EIP-6963 for the page.
-  return typeof window.ethereum?.request === 'function';
-}
-
-/**
- * Ask every EIP-6963 wallet to announce itself and take the first provider that
- * answers. Wallets announce on load, but the app may mount after that, so the
- * request event asks for a re-announcement. First announcement wins.
- */
-function discoverEip6963Provider(): Promise<unknown> {
-  return new Promise((resolve) => {
-    let timer: ReturnType<typeof setTimeout>;
-
-    function settle(provider: unknown) {
-      window.removeEventListener('eip6963:announceProvider', onAnnounce as EventListener);
-      clearTimeout(timer);
-      resolve(provider);
-    }
-
-    function onAnnounce(event: Event) {
-      const provider = (event as CustomEvent<Eip6963AnnouncementDetail>).detail?.provider;
-      if (provider !== null && provider !== undefined) settle(provider);
-    }
-
-    window.addEventListener('eip6963:announceProvider', onAnnounce as EventListener);
-    timer = setTimeout(() => settle(null), EIP6963_DISCOVERY_MS);
-    window.dispatchEvent(new Event('eip6963:requestProvider'));
-  });
-}
-
-function findSignerProvider(): Promise<unknown> {
-  if (hasInjectedProvider()) return Promise.resolve(window.ethereum);
-
-  return discoverEip6963Provider().then((provider) => {
-    if (provider === null || provider === undefined) throw new Error(NO_INJECTED_PROVIDER);
-    return provider;
-  });
-}
-
-/**
- * The EIP-1193 provider that signs Lit Actions auth messages: the injected one
- * when present, otherwise the first EIP-6963 announcement.
- */
-function signerProvider(): Promise<unknown> {
-  if (typeof window === 'undefined') return Promise.reject(new Error(NO_INJECTED_PROVIDER));
-
-  const key = window;
-  const cached = signerProviderCache.get(key);
-  if (cached) return cached;
-
-  const pending = findSignerProvider();
-  signerProviderCache.set(key, pending);
-  // A failed discovery is not cached: the next publish may retry.
-  pending.catch(() => signerProviderCache.delete(key));
-  return pending;
-}
-
 export class SafeIntegration {
   private safeSdk: SafeAppsSDK | null = null;
   public recordsModule: EthersContract | null = null;
@@ -851,10 +768,44 @@ export class SafeIntegration {
     return await contract[method](...args);
   }
 
-  async signWithSigner(message: string): Promise<string> {
-    const provider = new window.ethers.BrowserProvider(await signerProvider());
-    const signer = await provider.getSigner();
-    console.log('signer address', await signer.getAddress());
-    return await signer.signMessage(message);
+  /**
+   * Sign `message` as the publication Safe itself, for the press's ERC-1271
+   * check. Returns the Safe's own signature over `hashMessage(message)` and the
+   * Safe address it speaks for; the app hashes nothing again.
+   *
+   * The Safe Apps SDK proposes the message off-chain and returns its
+   * `messageHash`; the collected owner signatures are read back with
+   * `getOffChainSignature`. A threshold above 1 yields a partial or empty
+   * signature until the other owners sign the same message, and that refusal is
+   * surfaced by the press — the app queues nothing and never falls back to an
+   * EOA. Without the SDK there is no Safe to sign as, so this throws.
+   */
+  async signAsSafe(message: string): Promise<{ signature: string; signer: string }> {
+    const sdk = this.safeSdk;
+    if (!sdk) {
+      throw new Error(
+        'Safe Apps SDK not initialized: sign as the Safe from inside Safe{Wallet}, not with a '
+          + 'browser wallet.',
+      );
+    }
+
+    // Off-chain signing is what makes the Safe hand back a collected signature
+    // instead of only proposing an on-chain message. Request it before signing;
+    // the setting is idempotent.
+    await sdk.eth.setSafeSettings([{ offChainSigning: true }]);
+
+    const answer = (await sdk.txs.signMessage(message)) as unknown as
+      | string
+      | { signature?: unknown; messageHash?: unknown };
+    const signature =
+      typeof answer === 'string'
+        ? answer
+        : typeof answer.signature === 'string'
+          ? answer.signature
+          : typeof answer.messageHash === 'string'
+            ? await sdk.safe.getOffChainSignature(answer.messageHash)
+            : '';
+
+    return { signature, signer: this.safeInfo.safeAddress };
   }
 }

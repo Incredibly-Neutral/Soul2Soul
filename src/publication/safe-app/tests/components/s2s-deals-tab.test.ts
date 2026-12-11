@@ -122,7 +122,7 @@ const m = vi.hoisted(() => {
     hasAgreement: vi.fn(async () => true),
     admit: vi.fn(async () => {}),
     reject: vi.fn(async () => {}),
-    signWithSigner: vi.fn(async () => 'sig'),
+    signAsSafe: vi.fn(async () => ({ signature: '0xSafeSig', signer: '0xPublicationSafe' })),
     getSafeInfo: vi.fn(() => ({ safeAddress: '0xSafe', s2sPublication: '0xPub', chainId: 8453 })),
   };
 
@@ -816,7 +816,10 @@ describe('s2s-deals-tab', () => {
       expect(renderwithLitActions).toHaveBeenCalledTimes(1);
       const args = lastRenderCall();
       expect(args[0]).toBe('publish');
-      expect(args[6]).toBe('0xSafe');
+      // The Safe's own signature and address reach the Lit input; the press verifies ERC-1271.
+      expect(args[2]).toBe('0xSafeSig');
+      expect(args[6]).toBe('0xPublicationSafe');
+      expect(args[16]).toBe('erc1271');
       expect(args[8]).toEqual(['0xOffer1']);
       // Done offers no action of its own: the row simply stops, and says
       // nothing it has not already said in a notice.

@@ -563,7 +563,7 @@ export class S2SWebsiteTreeTab extends LitElement {
   }
 
   /** Run the reset through the existing write pipeline (same as
-   *  s2s-deals-tab.ts bulkRender): `signWithSigner('lit actions auth')` then
+   *  s2s-deals-tab.ts bulkRender): `signAsSafe('lit actions auth')` then
    *  `renderwithLitActions(..., reset: true)`. For "Reset only" contentIds is
    *  empty (reset-only path — skips prep/render and drives the update action
    *  directly with jobs:[] + reset:true). For "Reset & rebuild" all deal genesis
@@ -592,7 +592,7 @@ export class S2SWebsiteTreeTab extends LitElement {
         return;
       }
 
-      const signature = await this.safeIntegration.signWithSigner('lit actions auth');
+      const { signature, signer } = await this.safeIntegration.signAsSafe('lit actions auth');
 
       const contentIds = rebuild ? store.deals.map((d) => d.genesis) : [];
 
@@ -612,7 +612,7 @@ export class S2SWebsiteTreeTab extends LitElement {
         import.meta.env.VITE_LIT_USAGE_KEY as string,
         protocolInfo,
         undefined, // notice
-        store.safeInfo?.safeAddress ?? '',
+        signer,
         publication,
         contentIds,
         configCid,
@@ -623,6 +623,8 @@ export class S2SWebsiteTreeTab extends LitElement {
         // ipfsGatewayAuth — 15th positional arg: FULL header (`Bearer <token>`),
         // passed straight through to the update action's setRpcAuth.
         import.meta.env.VITE_KUBO_TOKEN ? `Bearer ${import.meta.env.VITE_KUBO_TOKEN}` : undefined,
+        undefined, // revokeIds — 16th positional arg
+        'erc1271', // signatureScheme — 17th positional arg: the press reads 1271
       );
 
       if (!res.success) {

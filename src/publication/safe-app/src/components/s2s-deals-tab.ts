@@ -1121,7 +1121,7 @@ export class S2SDealsTab extends LitElement {
     const safeInfo = store.safeInfo;
     if (safeInfo == undefined) throw new Error('no safe info');
 
-    const signature = await this.safeIntegration.signWithSigner('lit actions auth');
+    const { signature, signer } = await this.safeIntegration.signAsSafe('lit actions auth');
 
     // DRPC endpoints, one URL per chain (L1 = Ethereum, L2 = Base).
     // Single source of truth is getRpcUrl in lib/evm.ts — no hardcoded keys
@@ -1140,7 +1140,7 @@ export class S2SDealsTab extends LitElement {
         import.meta.env.VITE_LIT_USAGE_KEY,
         protocolInfo,
         undefined,
-        store.safeInfo?.safeAddress || '',
+        signer,
         publication,
         genesisIds,
         configCid,
@@ -1151,6 +1151,8 @@ export class S2SDealsTab extends LitElement {
         // ipfsGatewayAuth — 15th positional arg: FULL header (`Bearer <token>`),
         // so the render action's writes (add/dag/put to compute CIDs) pass the gate.
         import.meta.env.VITE_KUBO_TOKEN ? `Bearer ${import.meta.env.VITE_KUBO_TOKEN}` : undefined,
+        undefined, // revokeIds — 16th positional arg
+        'erc1271', // signatureScheme — 17th positional arg: the press reads 1271
       );
       // Publish only: both the site root and the archive the maintain-cache
       // action produced get the same three providers (Filebase, Pinata,
