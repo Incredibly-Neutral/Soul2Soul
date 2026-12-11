@@ -20,6 +20,20 @@ reads it, and the next release is judged against the last release rather than ag
 
 ## 0.1.5 — unreleased
 
+Group `s2s@0.1.5`, id `32`. Batch
+`0xd0e6b8981fc3dceeaf82a43d2b63fdd83911d775b77eff03598ef8d0fbacebbc`, proposed and unfiled: a
+protocol Safe owner approves it, then `pnpm update-protocol 0.1.5` proposes the document. All seven
+action CIDs differ from 0.1.4, so the group is fresh and the build needs a release. Tag: the commit
+that records the filed pin in `config/0.1.5.json`.
+
+- `prep`: `QmTuaaDjDWKNRi5L9MEvJopm2TC37oe7E57giu3FTzsVgA`
+- `render`: `Qmdyva6YtBujwzV5QbauHJ6FSoDEKDiRmoNcWQnEgb5sUa`
+- `update`: `QmUWynbLixKS8Q1m45Fq17fd2tM6bSqiSXrQdhX3GPJhYJ`
+- `maintain-cache`: `QmRid7MVsbeLYKJQXtUTtmTGffAsrNvgmRKnFRX5qgH6oS`
+- `repoint-archive`: `QmS3TKnZwGqC1rSh9As9ATYNMpViAe5Euyk3YSGV5vnBG5`
+- `encrypt`: `QmdUH4RKG8rTGibZDtHdtFA5wAMtUqDZiz5QiensfkTLaL`
+- `decrypt`: `QmRCxHXqDtF1x3vFiBbQyqVYcXsQBRFEkzUfmiXWpPC2dW`
+
 ### press
 
 - Every action admits its caller by a signature, a Safe with its own ERC-1271 proof and an EOA by
