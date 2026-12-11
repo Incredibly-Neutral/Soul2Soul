@@ -76,13 +76,17 @@ Promise.all(
         // cannot tell a comment from `//` inside a string or a regex literal.
         // minifyWhitespace drops every comment and collapses whitespace through
         // esbuild's parser, so it either emits valid code or fails here.
+        //
+        // Syntax and identifier minification are not cosmetic: Lit's
+        // `/get_lit_action_ipfs_id` refuses a body over 1 MiB with HTTP 413, and
+        // whitespace-only output left render and render-dev at 1.2–1.3 MB.
         code = (
           await transform(code, {
             loader: 'js',
             target: 'es2020',
             minifyWhitespace: true,
-            minifySyntax: false,
-            minifyIdentifiers: false,
+            minifySyntax: true,
+            minifyIdentifiers: true,
             legalComments: 'none',
           })
         ).code;

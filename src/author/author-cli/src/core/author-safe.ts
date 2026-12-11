@@ -36,6 +36,7 @@ import {
   givenSafeOf,
   readAuthors,
   safeProblem,
+  storedSafeOf,
   type AuthorSafeSource,
 } from './authors';
 import type { CliContext } from './context';
@@ -260,12 +261,37 @@ export function givenSafeInUse(config: CliConfig): Address | undefined {
 }
 
 /**
- * The `given` Safe stored for `privateKey`, whoever resolved that key. Every
- * caller that is about to derive a Safe asks this first: a key filed as one
- * owner of an existing Safe must never be handed a derived one to deploy.
+ * The Safe this run's key already names, whoever resolved that key: the stored
+ * address, `derived` or `given` alike, or undefined when the row stores none
+ * and the address has to be predicted.
+ *
+ * The stored address is the authority for a derived row too. The prediction is
+ * a function of the Safe version, singleton and proxy factory this build pins,
+ * and a Safe created under an older pair keeps the address it was created at;
+ * re-deriving it would name an address that never existed while `author switch`
+ * kept printing the stored one.
  *
  * A row that cannot say which Safe it names is refused here, not guessed at —
  * this is the point where the answer decides an author id.
+ */
+export function storedSafeInUse(
+  config: CliConfig,
+): { address: Address; source: AuthorSafeSource } | undefined {
+  const key = config.privateKey;
+  if (!key) return undefined;
+  const row = authorRowForKey(readAuthors(), key as `0x${string}`);
+  if (!row) return undefined;
+  const problem = safeProblem(row.name, row);
+  if (problem) throw new UsageError(problem);
+  const address = storedSafeOf(row);
+  if (address === undefined) return undefined;
+  return { address, source: row.safeSource === 'given' ? 'given' : 'derived' };
+}
+
+/**
+ * The `given` Safe stored for `privateKey`, whoever resolved that key. Callers
+ * that would deploy a Safe ask `storedSafeInUse` first; this narrow form stays
+ * for the commands that only mean a Safe the key was filed into.
  */
 function givenSafeForKey(privateKey: `0x${string}`): Address | undefined {
   const row = authorRowForKey(readAuthors(), privateKey);
@@ -460,9 +486,10 @@ export async function predictAuthorSafe(target: AuthorSafeTarget): Promise<Autho
 }
 
 /**
- * Predict the author Safe: its counterfactual address plus whether it has been
- * deployed yet. Reads one RPC (the Safe proxy creation code + bytecode check),
- * so this is not the offline `config get` path.
+ * The author Safe this run signs as: the address its row stores, or the
+ * prediction for a row that stores none, plus whether it is deployed. Reads one
+ * RPC (the Safe proxy creation code + bytecode check) for the prediction, or
+ * the Safe's own state for a stored one, so this is not the offline path.
  */
 export async function authorSafeState(
   ctx: CliContext,
@@ -472,10 +499,11 @@ export async function authorSafeState(
   if (!rpcUrl) {
     throw new UsageError('no L2 RPC endpoint configured — set S2S_RPC_L2 (or BASE_RPC_URL)');
   }
-  // A given Safe is taken as stored: predicting from the key would name a Safe
-  // this key does not own, which is a different author id.
-  const given = givenSafeInUse(ctx.config);
-  if (given) {
+  // A stored address is taken as stored, derived or given: the row names the
+  // Safe this key already has, and the prediction is only for a row that has
+  // never named one.
+  const stored = storedSafeInUse(ctx.config);
+  if (stored) {
     const read =
       readSafe ??
       ((safe: Address) =>
@@ -485,17 +513,27 @@ export async function authorSafeState(
           eoa: ctx.eoaAddress,
           rpcUrl,
         }));
-    const state = await read(given);
+    const state = await read(stored.address);
+    if (stored.source === 'given') {
+      return {
+        address: stored.address,
+        eoa: ctx.eoaAddress,
+        salt: null,
+        safeSource: 'given',
+        chain: 'base',
+        deployed: state.deployed,
+        signerIsOwner: state.owners?.some(
+          (owner) => owner.toLowerCase() === ctx.eoaAddress.toLowerCase(),
+        ),
+      };
+    }
     return {
-      address: given,
+      address: stored.address,
       eoa: ctx.eoaAddress,
-      salt: null,
-      safeSource: 'given',
+      salt: authorSafeSalt(ctx.eoaAddress),
+      safeSource: 'derived',
       chain: 'base',
       deployed: state.deployed,
-      signerIsOwner: state.owners?.some(
-        (owner) => owner.toLowerCase() === ctx.eoaAddress.toLowerCase(),
-      ),
     };
   }
   const prediction = await predictAuthorSafe({
@@ -632,19 +670,22 @@ export async function initAuthorSafe(
   if (!rpcUrl) {
     throw new UsageError('no L2 RPC endpoint configured — set S2S_RPC_L2 (or BASE_RPC_URL)');
   }
-  const given = givenSafeInUse(ctx.config);
+  // A stored address is deployed as it stands or not at all: the factory this
+  // build pins would create a different address than the one the row names.
+  const stored = storedSafeInUse(ctx.config);
+  const given = stored?.source === 'given' ? stored.address : undefined;
   const ensured = await ensureAuthorSafe({
     config: ctx.config,
     privateKey: ctx.config.privateKey as `0x${string}`,
     rpcUrl,
     out: ctx.out,
-    ...(given ? { safe: given } : {}),
+    ...(stored ? { safe: stored.address } : {}),
     ...(readSafe ? { readSafe } : {}),
   });
-  if (given && !ensured.deployed) {
+  if (stored && !ensured.deployed) {
     // Chain state, not a usage error: the command was spelled correctly.
     throw new CliError(
-      `author Safe ${given} is not deployed — this CLI never deploys a Safe it did not derive; its owners have to deploy it on Base first`,
+      `author Safe ${stored.address} is not deployed — this CLI never deploys a Safe it did not derive at this build's factory; deploy it on Base first`,
       1,
       'author_safe',
     );

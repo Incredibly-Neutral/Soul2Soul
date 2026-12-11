@@ -260,9 +260,18 @@ export function validatePrepOutput(output: unknown): PrepActionOutput {
 // Single Action I/O
 // ============================================================================
 
+/**
+ * How the caller signed: `eoa` (absent) by recovery, `erc1271` by the Safe
+ * itself. In the schema, not only in the interface: the validator strips keys
+ * it does not know, so a field the action reads but the schema omits reaches
+ * the gate as `eoa` and an ERC-1271 proof fails the signature check.
+ */
+const signatureSchemeSchema = z.enum(['eoa', 'erc1271']);
+
 export const SingleActionInputSchema = z.object({
   job: jobSchema,
   signature: z.string().min(1, 'signature is required'),
+  signatureScheme: signatureSchemeSchema.optional(),
   authorSafeAddress: z.string().min(1, 'authorSafeAddress is required'),
   publication: z.string().min(1, 'publication ENS name is required'),
   configCid: z.string().optional(),
@@ -361,6 +370,7 @@ export const EvmUpdateActionInputSchema = z
     // invariant.
     jobs: z.array(jobSchema),
     signature: z.string().min(1, 'signature is required'),
+    signatureScheme: signatureSchemeSchema.optional(),
     authorSafeAddress: z.string().min(1, 'authorSafeAddress is required'),
     preview: z.boolean().optional(),
     // The CID a batch expects the published record to name before it writes.
@@ -450,6 +460,7 @@ export function validateEvmUpdateOutput(output: unknown): EvmUpdateActionOutput 
 export const MaintainCacheActionInputSchema = z.object({
   publication: z.string().min(1, 'publication ENS name is required'),
   signature: z.string().min(1, 'signature is required'),
+  signatureScheme: signatureSchemeSchema.optional(),
   authorSafeAddress: z.string().min(1, 'authorSafeAddress is required'),
   preview: z.boolean().optional(),
   endpoints: z.object({

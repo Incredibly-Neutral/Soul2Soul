@@ -122320,9 +122320,11 @@ ${issues}`);
       }
       return result.data;
     }
+    var signatureSchemeSchema = zod_1.z.enum(["eoa", "erc1271"]);
     exports2.SingleActionInputSchema = zod_1.z.object({
       job: schemas_1.jobSchema,
       signature: zod_1.z.string().min(1, "signature is required"),
+      signatureScheme: signatureSchemeSchema.optional(),
       authorSafeAddress: zod_1.z.string().min(1, "authorSafeAddress is required"),
       publication: zod_1.z.string().min(1, "publication ENS name is required"),
       configCid: zod_1.z.string().optional(),
@@ -122393,6 +122395,7 @@ ${issues}`);
       // invariant.
       jobs: zod_1.z.array(schemas_1.jobSchema),
       signature: zod_1.z.string().min(1, "signature is required"),
+      signatureScheme: signatureSchemeSchema.optional(),
       authorSafeAddress: zod_1.z.string().min(1, "authorSafeAddress is required"),
       preview: zod_1.z.boolean().optional(),
       // The CID a batch expects the published record to name before it writes.
@@ -122444,6 +122447,7 @@ ${issues}`);
     exports2.MaintainCacheActionInputSchema = zod_1.z.object({
       publication: zod_1.z.string().min(1, "publication ENS name is required"),
       signature: zod_1.z.string().min(1, "signature is required"),
+      signatureScheme: signatureSchemeSchema.optional(),
       authorSafeAddress: zod_1.z.string().min(1, "authorSafeAddress is required"),
       preview: zod_1.z.boolean().optional(),
       endpoints: zod_1.z.object({
@@ -122697,7 +122701,8 @@ var require_sequence = __commonJS({
             authorSafeAddress,
             publication,
             preview,
-            endpoints
+            endpoints,
+            ...signatureScheme === void 0 ? {} : { signatureScheme }
           });
           result = await (0, helpers_1.runAction)("lit", lit, protocolInfo.litActions.maintainCache, maintainInputs, litUsageKey, "maintain-cache");
         } catch (err) {
@@ -122747,6 +122752,7 @@ var require_sequence = __commonJS({
             const validated2 = (0, action_io_1.validateSingleInput)({
               signature: signature2,
               authorSafeAddress,
+              ...signatureScheme === void 0 ? {} : { signatureScheme },
               configCid,
               publication,
               job,
@@ -122764,8 +122770,7 @@ var require_sequence = __commonJS({
               triggeredContentIds: contentIds,
               endpoints
             });
-            const singleInputs = signatureScheme === void 0 ? validated2 : { ...validated2, signatureScheme };
-            const actionResult = await runRenderActionWithRetry(mode, lit, protocolInfo.litActions.render, job, singleInputs, litUsageKey);
+            const actionResult = await runRenderActionWithRetry(mode, lit, protocolInfo.litActions.render, job, validated2, litUsageKey);
             return { success: true, index: index3, data: actionResult };
           } catch (err) {
             return { success: false, index: index3, error: err?.message ?? String(err) };
@@ -122879,6 +122884,7 @@ var require_sequence = __commonJS({
         const evmInputs = (0, action_io_1.validateEvmUpdateInput)({
           signature: signature2,
           authorSafeAddress,
+          ...signatureScheme === void 0 ? {} : { signatureScheme },
           publication,
           jobs: resetOnly ? [] : batchJobs,
           preview,

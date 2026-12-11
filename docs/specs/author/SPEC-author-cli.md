@@ -556,9 +556,12 @@ value falls back to `~/.config`) is written mode `0600`, atomically (tmp + renam
   `buildRpcEndpoints(config).L2[0]` — the same public → Alchemy → Infura fallback chain every other
   author path uses, *not* the explicit `rpc.custom.l2` list, which is usually empty. A failed read (or the
   genuinely empty list) leaves `safe: null` and warns instead of failing: the key is the
-  irreplaceable part, the Safe is re-derivable. `author info` and `author init` write the Safe back when the
-  signing key came from the store and the stored value is missing or different, so `author list`
-  and `author switch` can report the identity offline (no RPC, no bundler).
+  irreplaceable part, the Safe is re-derivable. `author info` and `author init` write the Safe back
+  when the signing key came from the store and the stored value is missing, so `author list` and
+  `author switch` can report the identity offline (no RPC, no bundler). A stored address is never
+  replaced: the prediction depends on the Safe version, singleton and proxy factory this build
+  pins, so re-deriving a row created under an older pair would move the author to an address that
+  never existed — and, unguarded, deploy a second Safe for one key.
 - **`supported`** — optional, per author: `true` once the user asked for paymaster support
   (`s2s support request`, or `s2s author new --supported`). Absent means never asked, and the
   background refresh does nothing without it. `s2s support logout` clears it, so the refresh
@@ -912,21 +915,26 @@ naming the genesis and the publication.
 
 The write is one incremental render through the press action, not a userOp from the publication
 Safe. It calls `republishManuscript` in `core/author.ts`: `renderwithLitActions` in `publish` mode
-with the agreement's genesis as the only content id, no reset, the author Safe as
+with the agreement's genesis as the only content id, no reset, the publication Safe as
 `authorSafeAddress`, the Lit signature and usage key, the protocol manifest, the gateway's kubo URL
 and bearer when one is configured, and both RPCs. Prep resolves the body from chain and IPFS, so no
 local note is needed, and derives the page job from the publication config plus the ripple jobs
 (index and listing pages) that the same config names. The action renders those and writes the new
 root CID to the name on both chains; the rest of the tree is left as it stands.
 
-The page ADD is gated by `canPublish(author Safe)`. The CLI signs `lit actions auth` as the author
-Safe: `SafeAuthorSigner` reads the Safe's owners and threshold, signs the `SafeMessage`, and packs
-the owner signatures, and the render call passes `signatureScheme: 'erc1271'`. The action hands the
-proof to the verifier, which asks the Safe's `isValidSignature`; the Safe's threshold decides. A
-publication Safe owned by the author Safe needs no EOA on its owner list. A page
-already at its destination is a refresh and asks nothing. A genesis whose author Safe refuses,
-because the proof does not verify or the Safe is over threshold, fails as `publish_failed` with the
-action's words.
+The identity is the publication Safe, the same one the Safe App signs as, so the operator publishes
+on the publication's behalf and an agreement outlives the key that made it. The page ADD is gated
+by `canPublish(publication Safe)`, which the module answers true for the publication itself. The CLI
+signs `lit actions auth` as that Safe: `SafeAuthorSigner` reads the Safe's owners and threshold. When
+this machine's key is a direct owner it signs the `SafeMessage` and packs the owner signatures. When
+the publication Safe is owned by a contract Safe — the usual shape, the author Safe — it nests: the
+key signs the author Safe's `SafeMessage` of the publication Safe's `SafeMessage` hash, and that
+signature rides as the author Safe's contract signature, the same encoding `safe-nested.ts` packs for
+a userOp. Either way the render call passes `signatureScheme: 'erc1271'` and the action hands the
+proof to the verifier, which asks the publication Safe's `isValidSignature`. A page already at its
+destination is a refresh and asks nothing. A proof that does not verify, or a Safe that is over
+threshold at either level, fails as `publish_failed` with the action's words. The agreement row's
+author is reported, never signed for.
 
 A render that throws or reports failure is `publish_failed` with the action's own words. A root-CID
 write the trace does not report, or reports as failed, is one warning and never fails the command.
@@ -982,6 +990,12 @@ Safe      = SafeL2 v1.5.0, owners [eoa], threshold 1, EntryPoint v0.7
             singleton 0xEdd160fEBBD92E350D4D398fb636302fccd67C7e
             factory   0x14F2982D601c9458F93bd70B218933A6f8165e7b
 ```
+
+Those four values are what a **new** Safe is created with. An author row that
+already stores an address keeps it: a Safe lives at the address its creation
+inputs produced, and this build pinning different ones must not move an author
+(`0x8a5F…801E` for `test03`, created at 1.4.1, stays there after #309). The
+stored address is the authority; the derivation only fills a row that has none.
 
 Because the salt excludes the chain, the same author has one address on L1 and
 L2. The Safe is deployed on Base on first use (`s2s author init`) and left

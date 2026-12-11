@@ -250,6 +250,7 @@ export const renderwithLitActions = async (
         publication,
         preview,
         endpoints,
+        ...(signatureScheme === undefined ? {} : { signatureScheme }),
       });
       result = await runAction(
         'lit',
@@ -331,6 +332,7 @@ export const renderwithLitActions = async (
           const validated = validateSingleInput({
             signature,
             authorSafeAddress,
+            ...(signatureScheme === undefined ? {} : { signatureScheme }),
             configCid,
             publication,
             job,
@@ -348,18 +350,12 @@ export const renderwithLitActions = async (
             triggeredContentIds: contentIds,
             endpoints,
           });
-          // The validator strips keys it does not know, so the scheme rides on
-          // the validated object rather than through the schema.
-          const singleInputs =
-            signatureScheme === undefined
-              ? validated
-              : { ...validated, signatureScheme };
           const actionResult = await runRenderActionWithRetry(
             mode,
             lit,
             protocolInfo.litActions.render,
             job,
-            singleInputs,
+            validated,
             litUsageKey,
           );
           return { success: true, index, data: actionResult };
@@ -565,6 +561,7 @@ export const renderwithLitActions = async (
     const evmInputs = validateEvmUpdateInput({
       signature,
       authorSafeAddress,
+      ...(signatureScheme === undefined ? {} : { signatureScheme }),
       publication,
       jobs: resetOnly ? [] : batchJobs,
       preview,

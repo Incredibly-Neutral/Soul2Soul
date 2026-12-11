@@ -1258,13 +1258,13 @@ export const defaultRepublishSeams: RepublishSeams = { render: renderwithLitActi
  * that the same config names. No note is uploaded and no offer is made. Nothing
  * is reset, so the rest of the tree is left as it stands.
  *
- * `authorSafeAddress` is the agreement's author, which is the author Safe. The
- * per-page gate for an ADD is `canPublish(authorSafeAddress, …)` — the module's
- * `canPublish` plus `isOwnerAt(authorSafe, signerAddress)`, where
- * `signerAddress` is recovered from the Lit signature. So the author Safe's own
- * EOA signs and a publication Safe owned by that author Safe never needs to
- * carry the EOA in its owner list. A page already at its destination is a
- * refresh and asks nothing.
+ * `authorSafeAddress` is the identity the proof names, passed through to the
+ * action as its gate identity. `s2s publish` names the agreement's author Safe;
+ * `s2s publication publish` names the publication Safe, the same identity the
+ * Safe App signs as, and asks the module `canPublish(publicationSafe)` — true
+ * for the publication itself. When that Safe is owned by a contract Safe, the
+ * proof nests through the author Safe, which lists the key. A page already at
+ * its destination is a refresh and asks nothing.
  */
 export async function republishManuscript(
   ctx: CliContext,
@@ -1273,8 +1273,9 @@ export async function republishManuscript(
   contentId: string,
   authorSafe: Address,
   seams: RepublishSeams = defaultRepublishSeams,
+  nestedOwner?: Address,
 ): Promise<RepublishOutcome> {
-  const authorSigner = ctx.safeAuthorSigner(authorSafe);
+  const authorSigner = ctx.safeAuthorSigner(authorSafe, nestedOwner);
   await authorSigner.assertCanSign();
   const signature = await authorSigner.signAuth();
   const litUsageKey = requireSetting(ctx.config.lit.usageKey, 'LIT_USAGE_KEY');

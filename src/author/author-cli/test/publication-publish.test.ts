@@ -187,6 +187,7 @@ function harness(
       resolveModules: () =>
         Promise.resolve({ configModule: RECORDS, publicationModule: PUBLICATION_MODULE }),
       openService,
+      readAuthorSafe: () => Promise.resolve(AUTHOR),
       render,
     } as unknown as PublicationPublishSeams,
     readContract,
@@ -237,7 +238,8 @@ describe('publication publish', () => {
     const call = h.render.mock.calls[0] as unknown[];
     const row = state.agreements[1] as Agreement;
     expect(call[0]).toBe('publish');
-    expect(call[6]).toBe(getAddress(AUTHOR));
+    expect(call[6]).toBe(getAddress(SAFE));
+    expect(call[6]).not.toBe(getAddress(AUTHOR));
     expect(call[7]).toBe(NAME);
     expect(call[8]).toEqual([row.genesis]);
     expect(call[12]).toBeUndefined();
@@ -412,7 +414,7 @@ describe('publication publish', () => {
     expect(h.render).not.toHaveBeenCalled();
   });
 
-  it('gates the page on the agreement author, not the publication Safe', async () => {
+  it('gates the page on the publication Safe, matching the Safe App, and not on the agreement author', async () => {
     upsertPublication(record());
     const author = '0xab5801a7d398351b8be18c531525c0465e64e72f';
     const row = { ...agreement(1700000000, 0), author };
@@ -423,8 +425,8 @@ describe('publication publish', () => {
     await run(['1'], context(sink, { readContract: h.readContract }), h.seams);
 
     const call = h.render.mock.calls[0] as unknown[];
-    expect(call[6]).toBe(getAddress(author));
-    expect(call[6]).not.toBe(SAFE);
+    expect(call[6]).toBe(getAddress(SAFE));
+    expect(call[6]).not.toBe(getAddress(author));
     expect(call[8]).toEqual([row.genesis]);
   });
 

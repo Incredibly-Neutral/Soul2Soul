@@ -17,7 +17,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import type { TxRunner } from '@s2s/soul2soul-shared';
 
 import { createEoaRunner } from '../adapters/tx-runner';
-import { createAuthorWriteRunner, givenSafeInUse } from './author-safe';
+import { createAuthorWriteRunner, storedSafeInUse } from './author-safe';
 import { activeAuthorRecord, readAuthors } from './authors';
 import { createLitService } from '../adapters/lit';
 import { createIpfs } from '../adapters/ipfs';
@@ -57,10 +57,12 @@ export interface CliContext {
    */
   signer: ViemTypedDataSigner;
   /**
-   * The author Safe's signer for one Safe address, memoised per run. `sign`
-   * produces packed ERC-1271 bytes, `signAuth` the `lit actions auth` proof.
+   * The Safe's signer for one Safe address, memoised per run. `sign` produces
+   * packed ERC-1271 bytes, `signAuth` the `lit actions auth` proof. A second
+   * argument names the contract Safe that owns it, for the proofs that sign as
+   * the publication Safe rather than as the author Safe.
    */
-  safeAuthorSigner: (safe: Address) => SafeAuthorSigner;
+  safeAuthorSigner: (safe: Address, nestedOwner?: Address) => SafeAuthorSigner;
   eoaAddress: Address;
   /**
    * EOA runner for L2. Reads and non-identity work ONLY — it is never used for
@@ -224,13 +226,14 @@ export async function buildContext(
     throw new Error('the L2 client has no chain — the author Safe signature needs one');
   }
   const safeSigners = new Map<string, SafeAuthorSigner>();
-  const safeAuthorSigner = (safe: Address): SafeAuthorSigner => {
-    const key = safe.toLowerCase();
+  const safeAuthorSigner = (safe: Address, nestedOwner?: Address): SafeAuthorSigner => {
+    const key = `${safe.toLowerCase()}|${nestedOwner?.toLowerCase() ?? ''}`;
     let safeSigner = safeSigners.get(key);
     if (safeSigner === undefined) {
       safeSigner = new SafeAuthorSigner({
         account,
         safe,
+        ...(nestedOwner === undefined ? {} : { nestedOwner }),
         chainId,
         // The two viem copies share a shape; the cast crosses the copy boundary
         // the same way the `l1`/`l2` casts above do.
@@ -251,14 +254,15 @@ export async function buildContext(
 
   let authorRunnerPromise: Promise<TxRunner> | undefined;
   const authorRunner = (): Promise<TxRunner> => {
-    // A `given` Safe is the author id instead of a derived one, so the runner
-    // connects to it; undefined keeps the derived path.
-    const given = givenSafeInUse(config);
+    // A stored Safe is the author id instead of a derived one, so the runner
+    // connects to it; undefined keeps the derived path for a row that has
+    // never named one.
+    const stored = storedSafeInUse(config);
     authorRunnerPromise ??= createAuthorWriteRunner({
       config,
       eoa: account.address,
       rpcUrl: l2Rpc,
-      ...(given ? { safe: given } : {}),
+      ...(stored ? { safe: stored.address } : {}),
     });
     return authorRunnerPromise;
   };

@@ -290,6 +290,21 @@ export function givenSafeOf(record: AuthorRecord | undefined): Address | undefin
   return record.safe as Address;
 }
 
+/**
+ * The address a record names, when it holds one this build can read.
+ *
+ * This is the authority for every row, `derived` included: the counterfactual
+ * address is a function of the Safe version, singleton and proxy factory this
+ * build pins, and a Safe created under an older pair stays at the address it
+ * was created at. Re-deriving a deployed row would name an address that never
+ * existed and could deploy a second Safe for the same key.
+ */
+export function storedSafeOf(record: AuthorRecord | undefined): Address | undefined {
+  if (!record) return undefined;
+  const safe = recordSafe(record);
+  return safe === undefined ? undefined : (safe as Address);
+}
+
 /** The address a record names, when it holds one this build can read. */
 function recordSafe(record: AuthorRecord): string | undefined {
   const value = record.safe;
@@ -1331,9 +1346,15 @@ export function authorEoa(privateKey: string): Address | undefined {
 }
 
 /**
- * Record a Safe derived for `name` (write-back from `author address` / `init`).
- * Returns true when the file changed; a no-op when the stored Safe already
- * matches, so the idempotent paths stay idempotent.
+ * Record a Safe derived for `name` (write-back from `author address` / `init`),
+ * and only when the row names none. Returns true when the file changed.
+ *
+ * A stored address is the identity, not a cache: the prediction is a function
+ * of the Safe version, singleton and proxy factory this build pins, so writing
+ * a fresh prediction over a stored address moves an author created under an
+ * older pair to an address that never existed. A `given` Safe is the same fact
+ * with a different provenance, and a row whose provenance cannot be read is
+ * refused for the same reason.
  */
 export function writeBackAuthorSafe(
   name: string,
@@ -1342,11 +1363,9 @@ export function writeBackAuthorSafe(
 ): boolean {
   const store = readAuthors(path);
   const record = store.authors[name];
-  if (!record || record.safe === safe) return false;
-  // A given Safe is the fact the record exists to name. A derived address for
-  // the same key is a different Safe, one the key was never an owner of, so a
-  // write-back would replace the identity rather than refresh it. A row whose
-  // provenance cannot be read gets the same treatment for the same reason.
+  if (!record) return false;
+  if (record.safe === safe) return false;
+  if (typeof record.safe === 'string' && record.safe.length > 0) return false;
   if (isGivenSafe(record) || record.unreadableSafeSource !== undefined) return false;
   writeAuthors({ ...store, authors: { ...store.authors, [name]: { ...record, safe } } }, path);
   return true;

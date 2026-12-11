@@ -21,16 +21,18 @@
 // failure is `publish_failed`; a root-CID write that the trace does not report,
 // or reports as failed, is a warning rather than a failed command.
 //
-// The page is added under the author Safe the agreement names, so the gate is
-// `canPublish(author Safe)` signed by that Safe's own EOA: a publication Safe
-// owned by the author Safe does not need the EOA on its owner list. A page
-// already at its destination is a refresh and asks nothing.
+// The page is added as the publication Safe, the identity the Safe App signs
+// as: `canPublish` admits the publication itself, and a publication Safe owned
+// by the author Safe needs no EOA on its owner list. The proof nests through
+// the active author Safe when the publication Safe's owner is that contract.
+// The agreement's author is reported, never signed for: an agreement outlives
+// the key that made it.
 //
 // The new root can be identical to the old one. The command reports the root it
 // produced and the write that carried it, never a difference.
 // ============================================================================
 
-import { getAddress, type Hex } from 'viem';
+import { getAddress, type Address, type Hex } from 'viem';
 
 import { toBytes32Id } from '@s2s/soul2soul-shared';
 import { S2SPublicationModuleV0_1 } from '@s2s/publication-contracts';
@@ -39,6 +41,7 @@ import type { ParsedArgs } from '../lib/args';
 import type { CommandSpec } from '../lib/command';
 import { CliError, UsageError } from '../lib/errors';
 import type { CliContext } from '../core/context';
+import { authorSafeState } from '../core/author-safe';
 import {
   defaultRepublishSeams,
   republishManuscript,
@@ -64,11 +67,14 @@ export interface PublicationPublishSeams extends PublicationAgreementSeams, Repu
     ctx: CliContext,
     target: ResolvedAgreementTarget,
   ) => Promise<PublicationService>;
+  /** This machine's author Safe: the contract owner the proof nests through. */
+  readAuthorSafe: (ctx: CliContext) => Promise<Address>;
 }
 
 const defaultSeams: PublicationPublishSeams = {
   ...defaultPublicationAgreementSeams,
   ...defaultRepublishSeams,
+  readAuthorSafe: async (ctx) => (await authorSafeState(ctx)).address,
   openService: (ctx, target) =>
     PublicationService.init(
       {
@@ -163,13 +169,18 @@ export async function runPublicationPublish(
   if (inForce !== true) throw notInForce(target, genesis);
 
   const service = await seams.openService(ctx, target);
+  // The proof signs as the publication Safe, nested through this machine's
+  // author Safe: the Safe App's shape, so the operator's key needs no entry on
+  // the publication Safe's owner list.
+  const owner = await seams.readAuthorSafe(ctx);
   const outcome: RepublishOutcome = await republishManuscript(
     ctx,
     service,
     target.name,
     genesis,
-    getAddress(row.author),
+    getAddress(target.safe),
     { render: seams.render },
+    owner,
   );
 
   const txHash =

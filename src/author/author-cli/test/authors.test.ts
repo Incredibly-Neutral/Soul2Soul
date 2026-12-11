@@ -220,6 +220,17 @@ describe('author store file', () => {
     expect(readAuthors(path).authors.zomi?.safe).toBe('0xSafe');
     expect(writeBackAuthorSafe('zomi', '0xSafe', path)).toBe(false);
   });
+
+  it('never replaces an address the row already stores', () => {
+    // The prediction follows the Safe version, singleton and factory this
+    // build pins. A row written under an older pair names a Safe that exists at
+    // its own address, so a write-back would move the author to one that never
+    // did — and, unguarded, deploy a second Safe for the same key.
+    const path = localPath('write-back-stored');
+    writeAuthors(store('zomi', { zomi: { privateKey: KEY_A, safe: '0xCreated' } }), path);
+    expect(writeBackAuthorSafe('zomi', '0xPredicted', path)).toBe(false);
+    expect(readAuthors(path).authors.zomi?.safe).toBe('0xCreated');
+  });
 });
 
 describe('pet names', () => {

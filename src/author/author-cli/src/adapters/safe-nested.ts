@@ -2,14 +2,19 @@
 // The nested userOp signer: a publication Safe whose owners include one
 // contract, the author Safe, and whose signing EOA is not itself an owner.
 //
-// A Safe4337Module validates a SafeOp by calling the Safe's `checkSignatures`
-// with the hash and its pre-image, because Safe rejects a contract signature
-// unless `keccak256(data) == dataHash` (GS027). It calls
-// `isValidSignature(data, signature)` on the contract owner. The author Safe's
-// handler wraps those bytes into its own SafeMessage, so the EOA that owns the
-// author Safe signs `SafeMessage(bytes message)` with `message` = the EIP-712
-// pre-image of the SafeOp hash, and that 65-byte ECDSA signature is the payload
-// of the outer contract signature.
+// A Safe4337Module validates a SafeOp by calling the Safe's `checkSignatures`.
+// The author Safe is a contract owner, so that call ends in
+// `isValidSignature` on the author Safe, whose handler wraps the argument into
+// its own SafeMessage. Which argument it receives is fixed by the *outer*
+// Safe's version:
+//
+//   Safe 1.4.1  passes the SafeOp EIP-712 pre-image (it requires
+//               keccak256(pre-image) == safeOpHash, GS027);
+//   Safe 1.5.0  passes the SafeOp hash itself (`isValidSignature(bytes32,bytes)`).
+//
+// So the EOA that owns the author Safe signs `SafeMessage` over the pre-image on
+// a 1.4.1 outer Safe, and over the 32-byte hash on a 1.5.0 one. Both are
+// 65-byte ECDSA signatures over a SafeMessage; only the message differs.
 //
 // The outer encoding is Safe v1.4.1's dynamic signature, the same shape
 // permissionless' `concatSignatures` writes for a WebAuthn owner:
@@ -119,17 +124,28 @@ export function safeOpMessageData(definition: TypedDataDefinition): Hex {
 
 /**
  * The complete SafeOp signature for a Safe owned by one contract: the EOA's
- * SafeMessage signature over the pre-image, packed as that contract's dynamic
- * signature.
+ * SafeMessage signature over the message that version of Safe hands to
+ * `isValidSignature`, packed as that contract's dynamic signature.
  */
 export async function nestedUserOpSignature(input: {
   chainId: number;
   authorSafe: Address;
   safeOp: TypedDataDefinition;
   privateKey: Hex;
+  /**
+   * The Safe that reads this signature. 1.4.1 passes the pre-image to the
+   * contract owner, 1.5.0 passes the SafeOp hash. Defaulting to 1.4.1 keeps the
+   * one existing byte vector unchanged; callers that know the deployed version
+   * must pass it.
+   */
+  outerSafeVersion?: '1.4.1' | '1.5.0';
 }): Promise<Hex> {
+  const message =
+    input.outerSafeVersion === '1.5.0'
+      ? hashTypedData(input.safeOp)
+      : safeOpMessageData(input.safeOp);
   const inner = await signSafeMessage(
-    { chainId: input.chainId, safe: input.authorSafe, message: safeOpMessageData(input.safeOp) },
+    { chainId: input.chainId, safe: input.authorSafe, message },
     input.privateKey,
   );
   return packContractSignature(input.authorSafe, inner);

@@ -324,12 +324,19 @@ drops individually through `decryptCollectionItem`. A preview also skips the per
 
 | field               | type                                       | source                          | notes                                                                                                                                                                             |
 | ------------------- | ------------------------------------------ | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `signature`         | hex sig                                    | caller                          | INV-1                                                                                                                                                                             |
+| `signature`         | hex sig                                    | caller                          | INV-1; recovery for an EOA, ERC-1271 for a Safe                                                                                                                                   |
+| `signatureScheme`   | `'eoa' \| 'erc1271'`                      | caller                          | which verifier answers; absent means `'eoa'`                                                                                                                                      |
 | `authorSafeAddress` | `address`                                  | caller                          |                                                                                                                                                                                   |
 | `publication`       | ENS name                                   | caller                          |                                                                                                                                                                                   |
 | `jobs`              | `S2SJob[]`                                 | single outputs (`renderedJobs`) | each has `path` + `html` (CID)                                                                                                                                                    |
 | `preview`           | `boolean`                                  | caller                          | true for `dev` and `preview` ⇒ skip the on-chain write; false for `publish`                                                                                                                                                        |
 | `remove`            | `{ path: string; replacedBy?: string }[]?` | caller (orchestrator)           | MFS paths to delete — slug **renames** (`replacedBy` = superseding job genesis, validated against `jobs`) or **revocations** (no `replacedBy`). See Sequence + trust model below. |
+
+Every action that gates reads `signatureScheme` from its input, and every action input that
+carries it declares it in the shared zod schema (`rendering/action-io.ts`). The validator strips
+keys it does not know, so a field the action reads but the schema omits arrives as `'eoa'` and an
+ERC-1271 proof fails the signature check — the failure was silent until the maintain-cache gate
+reported `cannot publish` on a run whose update had already landed.
 
 **Produces** `{ success, cid?, response?, logz }` — `cid` = new site root.
 

@@ -1,10 +1,11 @@
 // ============================================================================
 // The author Safe: derived from the key, or given to the store.
 //
-// A derived row is predicted from `s2s_${eoa}`. A `given` row is a Safe the
-// key was filed into as one owner, so the address is read from the store and
-// never re-derived: no salt, no deployment by this CLI, one signature only when
-// the Safe needs one. The chain reads are passed in as a seam, so this file
+// A derived row is predicted from `s2s_${eoa}` when it stores no address, and
+// read from the store once it does: the prediction depends on the pinned Safe
+// contracts, so a re-derivation would move an existing author. A `given` row is
+// a Safe the key was filed into as one owner, never deployed by this CLI, one
+// signature only when the Safe needs one. The chain reads are passed in as a seam, so this file
 // touches no RPC.
 // ============================================================================
 
@@ -12,7 +13,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { keccak256, toBytes } from 'viem';
+import { keccak256, toBytes, type Address } from 'viem';
 import { safeAbi } from '@s2s/soul2soul-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -162,6 +163,26 @@ describe('a given author Safe', () => {
     expect(
       givenSafeInUse(config({ privateKey: `0x${'00'.repeat(31)}02` as `0x${string}` })),
     ).toBeUndefined();
+  });
+
+  it('keeps a derived row at the address it stores, not the one this build predicts', async () => {
+    // The prediction is a function of the pinned singleton, factory and Safe
+    // version. A Safe created under an older pair keeps the address it was
+    // created at, so the stored one is the authority: re-deriving would name an
+    // address that never existed and could deploy a second Safe for one key.
+    seed({ privateKey: KEY, safe: SAFE });
+    const fetchStub = vi.fn(() => {
+      throw new Error('no network in this test');
+    });
+    vi.stubGlobal('fetch', fetchStub);
+
+    const state = await authorSafeState(ctx(), vi.fn(oneOfOne()));
+
+    expect(state.address).toBe(SAFE);
+    expect(state.safeSource).toBe('derived');
+    expect(state.salt).toBe(authorSafeSalt(authorEoa(KEY) as Address));
+    // The factory was never asked: only the stored Safe was read.
+    expect(fetchStub).not.toHaveBeenCalled();
   });
 
   it('reports the signing key as not an owner when the owners omit it', async () => {

@@ -50,8 +50,19 @@ import {
 import { safeAbi, type TxCall, type TxRunner } from '@s2s/soul2soul-shared';
 
 import { nestedUserOpSignature, signingContractOwner } from './safe-nested';
+import { addressFromWord, SAFE_FALLBACK_HANDLER_SLOT } from '../core/author-contracts';
 import type { EntryPointVersion } from '../core/config';
 import { CliError, errorText } from '../lib/errors';
+
+/**
+ * The Safe4337Module each EntryPoint version installs as a Safe's fallback
+ * handler. `validateUserOp` reaches the module through the fallback, so this is
+ * the handler a Safe must carry to be an ERC-4337 account at all.
+ */
+const SAFE_4337_MODULE_BY_ENTRY_POINT: Record<EntryPointVersion, Address> = {
+  '0.6': '0xa581c4A4DB7175302464Ff3C06380BC3270b4037',
+  '0.7': '0x75cf11467937ce3F2f357CE24ffc3DBF8fD5c226',
+};
 
 /**
  * An ABI as either shape the seams already carry it: JSON (a compiled ABI, what
@@ -503,6 +514,24 @@ export async function createSafeRunner<TChain extends Chain, TEntry extends Entr
       );
     }
 
+    // The outer Safe decides which message it hands to the author Safe's
+    // `isValidSignature`: 1.4.1 the SafeOp pre-image, 1.5.0 the SafeOp hash.
+    // Read the deployed version instead of trusting the runner's assumption —
+    // publication Safes created before the 1.5 deploy are still 1.4.1.
+    let outerSafeVersion: SafeVersion = safeVersion;
+    try {
+      const deployed = (await publicClient.readContract({
+        address: account.address,
+        abi: parseAbi('function VERSION() view returns (string)'),
+        functionName: 'VERSION',
+      })) as string;
+      if (deployed.startsWith('1.5')) outerSafeVersion = '1.5.0';
+      else if (deployed.startsWith('1.4')) outerSafeVersion = '1.4.1';
+    } catch {
+      // A counterfactual Safe has no code yet: the version it is about to be
+      // deployed at is the one that will read the signature.
+    }
+
     type NestedUserOperation = UnionPartialBy<UserOperation, 'sender'>;
 
     const signAsNested = async (
@@ -554,6 +583,7 @@ export async function createSafeRunner<TChain extends Chain, TEntry extends Entr
         authorSafe,
         safeOp: captured,
         privateKey: signerKey,
+        outerSafeVersion,
       });
       return concatHex([wrapper, packed]);
     };
@@ -612,6 +642,75 @@ export async function createSafeRunner<TChain extends Chain, TEntry extends Entr
     };
   };
 
+  /** The 0.6 Safe4337Module, which a 1.4.1 Safe created under EntryPoint 0.6 enabled. */
+  const LEGACY_4337_MODULE: Address = '0xa581c4A4DB7175302464Ff3C06380BC3270b4037';
+
+  /**
+   * Refuse a target Safe that cannot receive `validateUserOp` before anything
+   * is sent. The module is the Safe's fallback handler; when another handler is
+   * installed (a Safe that was upgraded without reinstalling it, for example)
+   * the fallback answers nothing, the EntryPoint cannot decode `validationData`
+   * and the bundler reports the opaque `AA23 reverted 0x`. The storage read
+   * turns that into the installed handler and the module the version needs.
+   *
+   * Being the handler is not enough: `executeUserOp` runs the call through
+   * `execTransactionFromModule`, which refuses a caller that is not an enabled
+   * module (GS104). A Safe created under EntryPoint 0.6 enabled the 0.6 module,
+   * so an upgrade to the 0.7 module must enable that one too.
+   *
+   * A counterfactual Safe has no code and its initializer installs and enables
+   * the module, so it is skipped; a read the endpoint refuses is a warning, not
+   * a verdict.
+   */
+  const assert4337Handler = async (safe: Address): Promise<void> => {
+    const code = await publicClient.getBytecode({ address: safe });
+    if (code === undefined || code === '0x') return;
+    let word: Hex | undefined;
+    try {
+      word = await publicClient.getStorageAt({ address: safe, slot: SAFE_FALLBACK_HANDLER_SLOT });
+    } catch {
+      return;
+    }
+    const installed = addressFromWord(word);
+    const expected = SAFE_4337_MODULE_BY_ENTRY_POINT[opts.entryPointVersion];
+    if (installed === null || installed.toLowerCase() !== expected.toLowerCase()) {
+      throw new CliError(
+        `Safe ${safe} cannot validate a userOp: its fallback handler is ${installed ?? 'not set'}, not the Safe4337Module ${expected} for EntryPoint ${opts.entryPointVersion} — the EntryPoint calls into nothing and the bundler reports only \`AA23 reverted 0x\``,
+        1,
+        'safe_no_4337_handler',
+      );
+    }
+    let enabled: boolean;
+    try {
+      enabled = (await publicClient.readContract({
+        address: safe,
+        abi: safeAbi,
+        functionName: 'isModuleEnabled',
+        args: [expected],
+      })) as boolean;
+    } catch {
+      return;
+    }
+    if (enabled) return;
+    let legacyNote = '';
+    try {
+      const legacy = (await publicClient.readContract({
+        address: safe,
+        abi: safeAbi,
+        functionName: 'isModuleEnabled',
+        args: [LEGACY_4337_MODULE],
+      })) as boolean;
+      if (legacy) legacyNote = ` (the 0.6 module ${LEGACY_4337_MODULE} is still enabled instead)`;
+    } catch {
+      // The note is a courtesy; the refusal stands without it.
+    }
+    throw new CliError(
+      `Safe ${safe} has the Safe4337Module ${expected} as its fallback handler but has not enabled it as a module, so executeUserOp reverts GS104${legacyNote} — call enableModule(${expected}) on the Safe`,
+      1,
+      'safe_4337_not_enabled',
+    );
+  };
+
   return {
     address: (): Address => smartAccount.address,
     setAuthorization: (token: string): void => {
@@ -645,8 +744,11 @@ export async function createSafeRunner<TChain extends Chain, TEntry extends Entr
     },
     connectToFreshSafe: async (salt: string): Promise<string> =>
       rebuild(undefined, saltNonceFor(salt)),
-    connectToExistingSafe: async (safeAddress: `0x${string}`): Promise<string> =>
-      rebuild(safeAddress),
+    connectToExistingSafe: async (safeAddress: `0x${string}`): Promise<string> => {
+      const address = (await rebuild(safeAddress)) as Address;
+      await assert4337Handler(address);
+      return address;
+    },
     genericRead: async (
       address: `0x${string}`,
       abi: string,

@@ -146,6 +146,25 @@ describe('nestedUserOpSignature', () => {
       '0x00000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000000000000000041000000000000000000000000000000000000000000000000000000000000000041c27517bcdc91bfdabc6803d56c380ac63c2b17bfa89e2770bdcc124e44a8599a0264ee1aa24798a8053b80176c94bf5edcb9dc4bbfaad8b3511b70a86c37697b1c',
     );
   });
+
+  it('signs the SafeOp hash when the outer Safe is 1.5.0', async () => {
+    // Safe 1.5.0 hands `isValidSignature` the hash, not the pre-image, so the
+    // author Safe wraps the hash in its SafeMessage. Pinned with the key above.
+    expect(hashTypedData(SAFE_OP)).toBe(
+      '0xd32187f6778aadeb28867caa8378fa51e09121499ed7351b7aa4daecb645b91a',
+    );
+    expect(
+      await nestedUserOpSignature({
+        chainId: CHAIN_ID,
+        authorSafe: AUTHOR_SAFE,
+        safeOp: SAFE_OP,
+        privateKey: KEY,
+        outerSafeVersion: '1.5.0',
+      }),
+    ).toBe(
+      '0x000000000000000000000000333333333333333333333333333333333333333300000000000000000000000000000000000000000000000000000000000000410000000000000000000000000000000000000000000000000000000000000000415e4453e0123258111813648ade21345a032c1659b76fc2c27c671db730907d9e6a881e1f02964ea897367ed9877e19c61e8edc4aa6d4ef392200ac995a4828f11c',
+    );
+  });
 });
 
 describe('signingContractOwner', () => {
