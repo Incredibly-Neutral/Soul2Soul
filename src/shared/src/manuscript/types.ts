@@ -77,8 +77,10 @@ export interface S2SPublicContentV2 {
 /** EIP-712 author signature over S2SPublicContent */
 export interface S2SProof {
   type: 'eip712';
-  signer: `0x${string}`; // recovered address (EOA); verified as a Safe owner of the author's Safe
-  signature: `0x${string}`; // author EOA signature over the EIP-712 digest
+  signer: `0x${string}`; // eoa: the recovered EOA; erc1271: the Safe address
+  signature: `0x${string}`; // eoa: the EIP-712 signature; erc1271: the packed Safe signature
+  /** Absent means 'eoa' (items written before Safe signatures existed). */
+  scheme?: 'eoa' | 'erc1271';
 }
 
 /** The stored object — one flat shape, no discriminated union */

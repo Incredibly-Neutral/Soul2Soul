@@ -32,6 +32,16 @@ export interface TypedDataSigner {
 }
 
 /**
+ * Signs an S2S digest through a Safe instead of an EOA. `sign` receives the
+ * digest (the objectId) and returns the packed ERC-1271 Safe signature — see
+ * `signSafeMessage` in `../../signature`.
+ */
+export interface SafeSignatureSigner {
+  safe: string;
+  sign: (digest: string) => Promise<string>;
+}
+
+/**
  * Build a fully signed S2SContentItem.
  *
  * The order is load-bearing: hash → digest(=objectId) → sign → encrypt
@@ -59,8 +69,12 @@ export interface TypedDataSigner {
  * @param author - the author Safe's address. Used exactly as given when supplied:
  *                 the objectId is the digest of these bytes, so normalising one
  *                 here would change what the author signed. Omitted, it is
- *                 signer.getAddress(). The proof.signer always records the actual
- *                 signing key (EOA).
+ *                 safeSigner.safe when signing through a Safe, otherwise
+ *                 signer.getAddress().
+ * @param safeSigner - optional ERC-1271 path. When given, the objectId is passed
+ *                 to its `sign` and `proof` records the Safe with
+ *                 `scheme: 'erc1271'`; without it the EOA path is unchanged and
+ *                 `scheme` is left absent (readers treat absent as `'eoa'`).
  */
 export type PublicInputV1 = Omit<S2SPublicContent, 'author' | 'plaintextHash' | 'specVersion'> & {
   specVersion: '1';
@@ -76,6 +90,7 @@ export async function buildSignedContentItem(
   signer: TypedDataSigner,
   encryptFn: (plaintext: string) => Promise<string> | string,
   author?: string,
+  safeSigner?: SafeSignatureSigner,
 ): Promise<S2SContentItemV3>;
 export async function buildSignedContentItem(
   pub: PublicInputV1,
@@ -83,6 +98,7 @@ export async function buildSignedContentItem(
   signer: TypedDataSigner,
   encryptFn: (plaintext: string) => Promise<string> | string,
   author?: string,
+  safeSigner?: SafeSignatureSigner,
 ): Promise<S2SContentItem>;
 export async function buildSignedContentItem(
   pub: PublicInputV1 | PublicInputV2,
@@ -90,6 +106,7 @@ export async function buildSignedContentItem(
   signer: TypedDataSigner,
   encryptFn: (plaintext: string) => Promise<string> | string,
   author?: string,
+  safeSigner?: SafeSignatureSigner,
 ): Promise<AnyS2SContentItem> {
   const utils = ethersUtils();
   // 1. Canonicalize the body and compute plaintextHash
@@ -99,7 +116,9 @@ export async function buildSignedContentItem(
   // 2. Assemble the public metadata for the envelope version in play.
   //    v1 keeps createdAt and the exact field set it always had.
   // The signed field is a bare address; a caller's string is taken as given.
-  const authorAddr = (author ?? signer.getAddress()) as Address;
+  // With a Safe signer the Safe is the author, so an omitted `author` defaults
+  // to it rather than to the EOA that no longer signs.
+  const authorAddr = (author ?? safeSigner?.safe ?? signer.getAddress()) as Address;
   const shared = {
     specVersion: pub.specVersion,
     author: authorAddr,
@@ -137,18 +156,31 @@ export async function buildSignedContentItem(
     signingView,
   );
 
-  // 4. Sign the typed data
-  const signature = await signer.signTypedData(
-    S2S_DOMAIN as unknown as Record<string, unknown>,
-    types,
-    signingView,
-  );
-
-  const proof: S2SProof = {
-    type: 'eip712',
-    signer: `0x${signer.getAddress().replace('0x', '')}` as `0x${string}`,
-    signature: signature as `0x${string}`,
-  };
+  // 4. Sign the typed data. The EOA path signs the EIP-712 struct exactly as
+  //    before; the Safe path signs the same digest through the Safe and records
+  //    the Safe as the signer.
+  let signature: string;
+  let proof: S2SProof;
+  if (safeSigner) {
+    signature = await safeSigner.sign(objectId);
+    proof = {
+      type: 'eip712',
+      signer: safeSigner.safe as `0x${string}`,
+      signature: signature as `0x${string}`,
+      scheme: 'erc1271',
+    };
+  } else {
+    signature = await signer.signTypedData(
+      S2S_DOMAIN as unknown as Record<string, unknown>,
+      types,
+      signingView,
+    );
+    proof = {
+      type: 'eip712',
+      signer: `0x${signer.getAddress().replace('0x', '')}` as `0x${string}`,
+      signature: signature as `0x${string}`,
+    };
+  }
 
   // 5. Encrypt (or pass through). A v2 envelope stores the result in the
   //    per-key body map under the protocol key's name; a v1 envelope keeps its
