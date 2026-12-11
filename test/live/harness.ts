@@ -366,12 +366,6 @@ export async function openLiveContext(): Promise<LiveContext> {
           functionName: 'isWhitelistedAuthor',
           args: [author.safe],
         }),
-        devWhitelisted: await l2.readContract({
-          address: publicationModule,
-          abi: contracts.S2SPublicationModuleV0_1,
-          functionName: 'isWhitelistedDev',
-          args: [author.safe],
-        }),
       })),
     );
     const listed = flags.filter((entry) => entry.authorWhitelisted).map((entry) => entry.author);
@@ -380,7 +374,7 @@ export async function openLiveContext(): Promise<LiveContext> {
     if (listed.length !== 1) {
       throw new Error(
         `${publication} (${resolvedSafe}) whitelists ${String(listed.length)} of the suite authors as authors: ` +
-          `${listedPairs}. Whitelist exactly one as an author and the other as a developer from the publication Safe ` +
+          `${listedPairs}. Whitelist exactly one of them as an author from the publication Safe ` +
           '(safe-app → Whitelists tab) before running the paid suite.',
       );
     }
@@ -393,25 +387,23 @@ export async function openLiveContext(): Promise<LiveContext> {
     if (!unlistedEntry) {
       throw new Error('could not split the two suite authors into listed/unlisted');
     }
+    // The unlisted author needs no further role. Their leg is: a publish refused by the
+    // publication module, an offer on their own genesis, the Safe's accept, a republish
+    // through the Safe, and a revoke of their own genesis. The developer list plays no part
+    // in any of those paths; requiring one here demanded a role the flow never reads.
     const unlistedAuthor = unlistedEntry.author;
-    if (!unlistedEntry.devWhitelisted) {
-      throw new Error(
-        `${unlistedAuthor.name} ${unlistedAuthor.safe} is neither a whitelisted author nor a whitelisted ` +
-          `developer for ${publication} (${resolvedSafe}); the press gate refuses a page for a Safe that is ` +
-          'neither the publication Safe, an author, nor a dev. Add that Safe under Developers on the safe-app ' +
-          'Whitelists tab before running the paid suite.',
-      );
-    }
 
-    const acceptName = env.S2S_LIVE_ACCEPT_AUTHOR?.trim() ?? listedAuthor.name;
+    const explicitAccept = env.S2S_LIVE_ACCEPT_AUTHOR?.trim();
+    const acceptName = explicitAccept ?? listedAuthor.name;
     const storedAuthors = readStoredAuthors(configDir);
-    const acceptAuthor = storedAuthors.find((author) => author.name === acceptName);
-    if (!acceptAuthor) {
+    const requestedAccept = storedAuthors.find((author) => author.name === acceptName);
+    if (!requestedAccept) {
       throw new Error(
         `S2S_LIVE_ACCEPT_AUTHOR '${acceptName}' is not a stored author in authors.json; ` +
           `expected one of ${storedAuthors.map((author) => author.name).join(', ')}`,
       );
     }
+    let acceptAuthor = requestedAccept;
 
     const owners = (await l2.readContract({
       address: resolvedSafe,
@@ -419,9 +411,14 @@ export async function openLiveContext(): Promise<LiveContext> {
       functionName: 'getOwners',
     })) as readonly Address[];
     const ownerSet = new Set(owners.map((owner) => owner.toLowerCase()));
-    let acceptCanSign =
-      ownerSet.has(acceptAuthor.eoa.toLowerCase()) || ownerSet.has(acceptAuthor.safe.toLowerCase());
-    if (!acceptCanSign) {
+
+    // `publication accept` is signed by a stored author that owns the publication Safe:
+    // directly, or through a contract owner that answers `isOwner(eoa)`. Asked once per
+    // candidate, so the pick below costs one read per owner in the worst case.
+    const canAccept = async (author: LiveAuthor): Promise<boolean> => {
+      if (ownerSet.has(author.eoa.toLowerCase()) || ownerSet.has(author.safe.toLowerCase())) {
+        return true;
+      }
       for (const owner of owners) {
         const code = await l2.getCode({ address: owner });
         if (!code || code === '0x') continue;
@@ -430,24 +427,38 @@ export async function openLiveContext(): Promise<LiveContext> {
             address: owner,
             abi: shared.safeAbi,
             functionName: 'isOwner',
-            args: [acceptAuthor.eoa],
+            args: [author.eoa],
           });
-          if (answers) {
-            acceptCanSign = true;
-            break;
-          }
+          if (answers) return true;
         } catch {
           // An owner that does not answer isOwner is not a signing surface for this EOA.
         }
       }
-    }
-    if (!acceptCanSign) {
-      throw new Error(
-        `publication accept cannot sign for ${publication} (${resolvedSafe}): accept author ` +
-          `'${acceptAuthor.name}' safe ${acceptAuthor.safe} eoa ${acceptAuthor.eoa} is not a direct owner ` +
-          'and no contract owner reports it as an owner. Add that Safe as an owner, pick ' +
-          'S2S_LIVE_ACCEPT_AUTHOR=<owner>, or accept manually.',
-      );
+      return false;
+    };
+
+    if (!(await canAccept(acceptAuthor))) {
+      // The listed author is only the default; the accept has to be an owner. Pick a stored
+      // owner before failing, so a store that holds one does not need the env var at all.
+      let ownerAuthor: LiveAuthor | undefined;
+      if (!explicitAccept) {
+        for (const candidate of storedAuthors) {
+          if (candidate.name === acceptAuthor.name) continue;
+          if (await canAccept(candidate)) {
+            ownerAuthor = candidate;
+            break;
+          }
+        }
+      }
+      if (!ownerAuthor) {
+        throw new Error(
+          `publication accept cannot sign for ${publication} (${resolvedSafe}): accept author ` +
+            `'${acceptAuthor.name}' safe ${acceptAuthor.safe} eoa ${acceptAuthor.eoa} is not a direct owner ` +
+            'and no contract owner reports it as an owner, and no other stored author does either. ' +
+            'Add that Safe as an owner, store an owner in authors.json, or accept manually.',
+        );
+      }
+      acceptAuthor = ownerAuthor;
     }
 
     let manifestVersion: string | null = null;
@@ -589,7 +600,8 @@ function copyStoreFiles(configDir: string, env: NodeJS.ProcessEnv): void {
   }
   if (!existsSync(join(configDir, 'authors.json'))) {
     throw new Error(
-      `no authors.json at ${join(source, 'authors.json')}; store the suite authors with 's2s author new' first`,
+      `no authors.json at ${join(source, 'authors.json')}; store the suite authors with 's2s author new', ` +
+        'or copy test/live/fixtures/authors.json there and fill each privateKey',
     );
   }
 }

@@ -270,7 +270,7 @@ export const renderwithLitActions = async (
     // nothing rather than print an empty write.
     if (result?.ok) {
       const cacheCid = result?.data?.cid;
-      if (cacheCid) console.log(`✓ cache updated ${cacheCid}`);
+      if (cacheCid) console.error(`✓ cache updated ${cacheCid}`);
     } else {
       console.error(`✗ cache update failed: ${result?.error ?? 'unknown error'}`);
     }
@@ -297,10 +297,22 @@ export const renderwithLitActions = async (
       'prep',
     );
     const validatedPrep = validatePrepOutput(prepAction);
-    if (!validatedPrep.ok) console.log(JSON.stringify(validatedPrep, null, 2));
+    if (!validatedPrep.ok) console.error(JSON.stringify(validatedPrep, null, 2));
     if (validatedPrep.ok) {
       jobs = (validatedPrep as any).data?.jobs;
-      console.log('Jobs dispatched:', jobs.length, jobs);
+      console.error('Jobs dispatched:', jobs.length, jobs);
+    }
+
+    // Zero jobs is an ANSWER, not a no-op. Prep returns no job for a content id
+    // it refuses (today: the stored item failed integrity — most often a proof
+    // the reader could not check), and the stage below would then fail with
+    // 'no render jobs succeeded', which names nothing. Say why, here, while the
+    // refusal reasons are still in hand.
+    if (validatedPrep.ok && contentIds.length > 0 && jobs.length === 0) {
+      const refusals = prepRefusalReasons((validatedPrep as any).trace);
+      if (refusals.length > 0) {
+        throw new Error(`nothing to render: prep refused every content id — ${refusals.join('; ')}`);
+      }
     }
 
     // Read auto-detected slug-change removals from prep output
@@ -313,7 +325,7 @@ export const renderwithLitActions = async (
       const prepTrace = ((validatedPrep as any)?.trace ?? []).filter(
         (line: unknown) => typeof line === 'string' && line.startsWith('revoke'),
       );
-      if (prepTrace.length > 0) prepTrace.forEach((line: string) => console.log(line));
+      if (prepTrace.length > 0) prepTrace.forEach((line: string) => console.error(line));
       else
         console.warn(
           'prep answered no revoke path: the prep action at ' +
@@ -324,7 +336,7 @@ export const renderwithLitActions = async (
     // ---------------- Single Actions Stage ----------------------------------
 
     if (notice) notice.setMessage('ispatching render actions ...');
-    else console.log('dispatching render actions...');
+    else console.error('dispatching render actions...');
 
     const allResults = await Promise.all(
       jobs.map(async (job: any, index: number) => {
@@ -386,13 +398,13 @@ export const renderwithLitActions = async (
       const avail = (r.data?.data as any)?.availability;
       if (avail && avail.length > 0) {
         const index = (r as any).index;
-        console.log(
+        console.error(
           `[single ${index}] data-availability: ${avail.map((a: any) => `${a.kind} ${a.genesis ? a.genesis.slice(0, 12) + '…' : ''}${a.cid ? ' cid=' + a.cid.slice(0, 10) + '…' : ''}: ${a.reason}`).join('; ')}`,
         );
       }
     }
 
-    console.log({ 'rendered jobs': successful });
+    console.error({ 'rendered jobs': successful });
 
     // Any successful render that surfaced cache drift flags the parallel
     // maintain-cache action for firing (see the EVM update stage below).
@@ -473,7 +485,7 @@ export const renderwithLitActions = async (
   // ---------------- EVM Root Update Stage ---------------------------------
 
   if (notice) notice.setMessage('merging EVM update ...');
-  else console.log('preparing evm update...');
+  else console.error('preparing evm update...');
 
   // One update run costs 23 requests in the worst case: 17 measured, plus 6 for a run whose
   // assets tree and both root txt files all change. A page adds six: read the destination, cat
@@ -576,7 +588,7 @@ export const renderwithLitActions = async (
     if (notice && batches.length > 1) {
       notice.setMessage(`merging EVM update ${i + 1}/${batches.length} ...`);
     } else if (batches.length > 1) {
-      console.log(`update batch ${i + 1}/${batches.length}: ${batchJobs.length} page(s)`);
+      console.error(`update batch ${i + 1}/${batches.length}: ${batchJobs.length} page(s)`);
     }
     lastEvmAction = await runAction(
       mode === 'publish' ? 'lit' : 'runner',
@@ -589,7 +601,7 @@ export const renderwithLitActions = async (
     validated = validateEvmUpdateOutput(lastEvmAction);
     updateTrace.push(...((lastEvmAction as any)?.trace ?? []));
     if (!validated.ok) {
-      console.log(JSON.stringify(validated, null, 2));
+      console.error(JSON.stringify(validated, null, 2));
       // Earlier batches landed and the domain serves the root the last of them
       // wrote, so report that address rather than losing it. The failing batch's
       // error travels on the envelope; the trace carries each batch's write.
@@ -630,4 +642,33 @@ export const renderwithLitActions = async (
     // on the envelope so callers/observers can see the cache write outcome.
     maintainCache: maintainCacheResult,
   };
+};
+
+/**
+ * The per-content refusals prep recorded in its trace.
+ *
+ * Prep's trace entry for a refusal is `{ skipped: [{ genesis, cid, reason }] }`
+ * (a refusal is contained, not fatal — a collection member that fails
+ * integrity must not take the page down). Older prep actions appended prose
+ * lines instead, which carry no genesis and are ignored here: this helper
+ * exists to explain an EMPTY job list, and only structured skips can.
+ */
+const prepRefusalReasons = (trace: unknown): string[] => {
+  const out: string[] = [];
+  for (const entry of Array.isArray(trace) ? trace : []) {
+    if (!entry || typeof entry !== 'object') continue;
+    const skipped = (entry as { skipped?: unknown }).skipped;
+    if (!Array.isArray(skipped)) continue;
+    for (const item of skipped) {
+      const reason = (item as { reason?: unknown })?.reason;
+      const genesis = (item as { genesis?: unknown })?.genesis;
+      if (typeof reason !== 'string' || reason === '') continue;
+      out.push(
+        typeof genesis === 'string' && genesis !== ''
+          ? `${genesis.slice(0, 12)}…: ${reason}`
+          : reason,
+      );
+    }
+  }
+  return out;
 };

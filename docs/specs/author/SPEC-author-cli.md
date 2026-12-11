@@ -2553,10 +2553,17 @@ identity.
 `S2S_LIVE_GATEWAY` is a comma-separated gateway list (default `https://ipfs.io/ipfs`).
 `S2S_LIVE_ACCEPT_AUTHOR` names any author stored in `authors.json` that runs `publication accept`
 (default: the listed author), and `S2S_LIVE_KEEP=1` keeps the temp tree for inspection. Before the
-first write the suite resolves the publication Safe and its modules, reads `isWhitelistedAuthor` and
-`isWhitelistedDev` for both suite identities, and requires exactly one to be a whitelisted author
-and the other a whitelisted developer; otherwise it stops without spending and names both Safes,
-asking for one author and one developer from the publication Safe (safe-app Whitelists tab). The
+first write the suite resolves the publication Safe and its modules, reads `isWhitelistedAuthor` for
+both suite identities and requires exactly one to be a whitelisted author; otherwise it stops
+without spending and names both Safes, asking for one author from the publication Safe (safe-app
+Whitelists tab). The unlisted identity needs no other role: it is refused a publish, offers on its
+own genesis, is accepted through the Safe, republishes and revokes, and none of those paths reads
+the developer list. `test/live/fixtures/` carries what a fresh machine needs: `authors.json` (the
+three suite identities, with their Safes and contracts but no keys), `publications.json`, and
+`example.custom.json`, whose RPCs, Lit usage key, gateway token, pinning key and GitHub token are
+placeholders. Copy them into `$XDG_CONFIG_HOME/s2s`, rename `example.custom.json` to `custom.json`,
+fill the secrets, and add each author's `privateKey`; the suite signs with those keys and reads
+roles from chain. The
 accept identity must be able to sign for the publication Safe: its EOA or Safe must be a direct
 owner, or a contract owner must answer `isOwner(eoa)` true. It also logs the resolved modules and
 the publication's `manifest_version` record, but does not gate on the version.

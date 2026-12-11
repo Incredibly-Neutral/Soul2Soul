@@ -1,0 +1,32 @@
+{
+  "active": "test01",
+  "authors": {
+    "test01": {
+      "safe": "0x44d5c2797c6608c00878Bf4d36965f9d5BFade60",
+      "contracts": {
+        "drafts": "0x5Df1358C77Ef66133aC36379F9b69D44850B3803",
+        "ownerHistory": "0xc28d806118b840826091FA130e598AeC8844C752",
+        "guard": "0x39D013E6A67B15cb929d3FAa5d3F2e6D45FbA18E"
+      },
+      "supported": true
+    },
+    "test02": {
+      "safe": "0xAaa001a04592b74Ac3f64Ed845b32904836e77E0",
+      "contracts": {
+        "drafts": "0xd59b8CDeED642Da6c7346BeA94c2403Dc72adbc1",
+        "ownerHistory": "0x25C15b8e563335C32c0B0Fdcd4f3b8869bf8b4d0",
+        "guard": "0x86cB65f2D0195148389b5F7b3BB037c02b62B0fe"
+      },
+      "supported": true
+    },
+    "test03": {
+      "safe": "0x8a5F273b6cd51b87ABDDdEe82bcDf0Adbe88801E",
+      "contracts": {
+        "drafts": "0x4208534494BD6EB6b36652006414F803B090613a",
+        "ownerHistory": "0x1090856a2AC7A752aF256F7c7B17504cf5AaBd10",
+        "guard": "0xd818e02CA9f55D9fc82f90cC1Fdd7CFaa73Ce923"
+      },
+      "supported": true
+    }
+  }
+}

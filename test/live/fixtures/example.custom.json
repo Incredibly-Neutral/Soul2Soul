@@ -1,0 +1,34 @@
+{
+  "gateway": {
+    "url": "https://pimlico.transport-union.dev",
+    "token": "<gateway token>",
+    "expiresAt": "2026-12-12T12:56:00.000Z",
+    "safe": "0x8a5F273b6cd51b87ABDDdEe82bcDf0Adbe88801E",
+    "chainId": 8453
+  },
+  "pinning": {
+    "pinata": {
+      "provider": "pinata",
+      "url": "neutralpress.mypinata.cloud"
+    },
+    "filebase": {
+      "provider": "filebase",
+      "key": "<filebase key>"
+    }
+  },
+  "rpc": {
+    "custom": {
+      "l1": ["<L1 RPC URL>"],
+      "l2": ["<L2 RPC URL>"]
+    }
+  },
+  "lit": {
+    "usageKey": "<lit usage key>"
+  },
+  "github": {
+    "token": "<github token>"
+  },
+  "ens": {
+    "registry": "0x9aB0B1629fc094B1142F9fe9456cdc34A130c4e5"
+  }
+}

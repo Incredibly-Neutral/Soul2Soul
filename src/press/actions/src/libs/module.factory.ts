@@ -3,6 +3,7 @@ import { catFile } from './ipfs.factory';
 import {
   HASH32_RE as INTEGRITY_HASH32_RE,
   inspectItemIntegrity,
+  inspectItemIntegrityVerified,
   isValidContentItem,
   skipReason,
   storedBody,
@@ -260,9 +261,53 @@ const warnedWeakVerdicts = new Set<ItemIssueCode>();
  * 'mismatch' is never served: collections skip it (kind 'integrity'), and
  * fetchById/fetchItemById throw {@link ContentIntegrityError}.
  */
-export const checkItemIntegrity = (entry: Entry, item: StoredContentItem): ItemCheck => {
-  const verdict = inspectItemIntegrity(item, entry.author);
+export const checkItemIntegrity = (entry: Entry, item: StoredContentItem): ItemCheck =>
+  itemCheckFromVerdict(entry, inspectItemIntegrity(item, entry.author));
 
+/**
+ * The same check with the ERC-1271 proof settled on chain.
+ *
+ * A Safe-signed item's proof cannot be judged offline (see item-integrity.ts:
+ * 'signature-1271-unchecked'), and the direct read path is where the item is
+ * the SUBJECT of the job — publishing or rendering exactly this content — so
+ * it pays one `isValidSignature` read per item rather than serving it doubted.
+ * Collection paths keep the cheap verdict: they render many items inside the
+ * session's request budget, and their items are already bound by the author
+ * address on the chain.
+ */
+export const checkItemIntegrityOnChain = async (
+  entry: Entry,
+  item: StoredContentItem,
+  rpcs?: string[],
+): Promise<ItemCheck> =>
+  itemCheckFromVerdict(
+    entry,
+    await inspectItemIntegrityVerified(item, entry.author, async (proof) => {
+      // One eth_call to the signing wallet, through the cached read path (so a
+      // repeated check of the same (wallet, digest, signature) is free inside
+      // the invocation). A wallet answers with the ERC-1271 magic value only
+      // when it accepted this exact digest.
+      const magic = await evmRead(
+        'L2',
+        proof.signer,
+        ERC1271_ABI,
+        'isValidSignature',
+        [proof.digest, proof.signature],
+        rpcs,
+      );
+      return String(magic).toLowerCase() === ERC1271_MAGIC;
+    }),
+  );
+
+/** The one method an ERC-1271 wallet must answer for a stored item's proof. */
+const ERC1271_ABI = ['function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)'];
+/** Safe's magic return value; the only answer that counts as acceptance. */
+const ERC1271_MAGIC = '0x1626ba7e';
+
+const itemCheckFromVerdict = (
+  entry: Entry,
+  verdict: ReturnType<typeof inspectItemIntegrity>,
+): ItemCheck => {
   if (verdict.level === 'mismatch') {
     return {
       ok: false,
@@ -301,7 +346,11 @@ export const resetIntegrityWarningLatch = (): void => warnedWeakVerdicts.clear()
  * into an {@link ItemSkip}; the direct path turns `integrity` into a
  * {@link ContentIntegrityError}.
  */
-export const readItemByEntry = async (entry: Entry, gateway?: string): Promise<ItemRead> => {
+export const readItemByEntry = async (
+  entry: Entry,
+  gateway?: string,
+  rpcs?: string[],
+): Promise<ItemRead> => {
   let parsed: unknown;
   try {
     // `gateway ?? ''` rather than `gateway!`: a missing gateway must fail the
@@ -338,7 +387,7 @@ export const readItemByEntry = async (entry: Entry, gateway?: string): Promise<I
   }
   const item = parsed;
 
-  const check = checkItemIntegrity(entry, item);
+  const check = await checkItemIntegrityOnChain(entry, item, rpcs);
   if (!check.ok) {
     // Same taxonomy as the archive path (data.ctrlr causeOf): an item that
     // cannot be read (malformed) is 'unavailable'; an item that arrived and is
@@ -508,7 +557,7 @@ export const fetchItemById = async (
   const entry = await getLatestEntry(genesis, publicationModule, rpcs);
   if (!entry.cid) return undefined;
 
-  const read = await readItemByEntry(entry, gateway);
+  const read = await readItemByEntry(entry, gateway, rpcs);
   if (!read.ok) {
     if (read.kind === 'integrity') {
       throw new ContentIntegrityError(read.reason, entry.genesis, entry.cid);

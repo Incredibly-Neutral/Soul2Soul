@@ -1,0 +1,25 @@
+{
+  "v": 1,
+  "publications": {
+    "demo.soul2soul.eth": {
+      "name": "demo.soul2soul.eth",
+      "safe": "0xa2A7F3403f3CD299E38b2687763CD2BeFa6CE503",
+      "recordsModule": "0xCFAec759d1B09E1811b1e74c448301B5AE9Cb309",
+      "publicationModule": "0xF243D7CefCc2A373649c77B170310283E666A69d",
+      "authors": ["0x7907cB38776936B90002057d7feF3a9662ED9A55"],
+      "owners": {
+        "l1": ["0x934E20411C9E8E92946BD8786D7c3E5bC4DB1387"],
+        "l2": [
+          "0x212A59Eb8956aD5dAf2A4eAE8ee6b91e51423cF8",
+          "0x7907cB38776936B90002057d7feF3a9662ED9A55",
+          "0x934E20411C9E8E92946BD8786D7c3E5bC4DB1387"
+        ]
+      },
+      "repo": "https://github.com/Joera/website-starter",
+      "branch": "demo",
+      "configCid": "QmQPPD6qSkZa1yHLQQxrB1ipqJ8Tx2UhS1YAHKQZfk3XhN",
+      "feed": "0x0000000000000000000000000000000000000000",
+      "createdAt": "2026-12-08T16:54:22.065Z"
+    }
+  }
+}

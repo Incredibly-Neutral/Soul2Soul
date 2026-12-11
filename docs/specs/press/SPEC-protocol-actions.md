@@ -709,6 +709,19 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
 
 ## Local gotchas (component-specific, beyond SPEC-00 gaps)
 
+- **A stored item's proof is checked by scheme.** `inspectItemIntegrity` (`libs/item-integrity.ts`)
+  binds the body to the author, the hash, the objectId and the proof. The proof's `scheme` decides
+  the last step: an EOA signature is recovered and must equal `proof.signer`; an `erc1271` proof
+  (a Safe, which is what an author signs with) has no recoverable EOA, so the pure verdict says
+  `signature-1271-unchecked` and the DIRECT read path asks the wallet itself —
+  `isValidSignature(digest, signature)` through `evmRead`, accepting only `0x1626ba7e`. A refusal
+  is `signature-1271-invalid` (never served); a failed read keeps the item served as a doubt. The
+  wallet must be `public.author`; an item signed by a different wallet is refused before any read.
+  Collection readers keep the cheap verdict on purpose: they render many items inside the Lit
+  session's 50-request budget, and those items are still bound by the on-chain deal author.
+  ecrecover on a contract signature yields an unrelated address on every item, so a scheme-blind
+  check refuses every Safe-signed manuscript — the failure this rule replaced.
+
 - **Root txt mirror (update action, not an invariant).** The owner-controlled `assetsCid` may carry a
   `txt/` directory; every FILE in it is mirrored to the tree root, so the site answers both
   `/assets/txt/<name>` and `/<name>`. The directory is the opt-in, not an extension: `robots.txt` and

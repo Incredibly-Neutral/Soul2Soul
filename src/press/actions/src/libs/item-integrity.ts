@@ -132,7 +132,13 @@ export type ItemIssueCode =
   | 'objectid-malformed'
   | 'proof-signer-mismatch'
   | 'signature-unrecoverable'
-  | 'signature-not-author';
+  | 'signature-not-author'
+  // A contract-wallet proof (Safe/ERC-1271): the signature cannot be checked
+  // by ecrecover at all, and the on-chain `isValidSignature` call is the only
+  // thing that can settle it. 'unchecked' is the live verdict whenever the
+  // read edge did not pass a verifier; 'invalid' is a refusal from the wallet.
+  | 'signature-1271-unchecked'
+  | 'signature-1271-invalid';
 
 export interface ItemIntegrity {
   level: ItemIntegrityLevel;
@@ -230,6 +236,23 @@ const signingDigest = (pub: Record<string, unknown>): string | null => {
     return null;
   }
 };
+
+/** The proof scheme an ERC-1271 item carries. */
+export const ERC1271_SCHEME = 'erc1271';
+
+/** Safe's `isValidSignature` magic return value. */
+export const ERC1271_MAGIC = '0x1626ba7e';
+
+/**
+ * How a caller at the I/O edge settles an ERC-1271 proof: ask the signing
+ * contract whether it accepted the signature over the digest. Must resolve
+ * true only for the magic value; a throw is treated as 'cannot check'.
+ */
+export type ContractProofVerifier = (proof: {
+  signer: string;
+  digest: string;
+  signature: string;
+}) => Promise<boolean>;
 
 const mismatch = (code: ItemIssueCode, reason: string): ItemIntegrity => ({
   level: 'mismatch',
@@ -366,6 +389,41 @@ export const inspectItemIntegrity = (item: unknown, dealAuthor?: string | null):
     flag('objectid-malformed', 'objectId is not a 32-byte hex digest: unverifiable');
   }
 
+  // ── 4a. ERC-1271: a contract wallet signs for itself ──
+  //
+  // A Safe (or any ERC-1271 wallet) signs with a 65-byte blob that ecrecover
+  // turns into a DIFFERENT address on every item: there is no EOA to recover.
+  // Treating that as a forged signature refused every Safe-signed manuscript,
+  // which is now the normal case, so the scheme decides the check: the signer
+  // is the wallet, and only the wallet's own `isValidSignature` can accept the
+  // proof. This function is pure, so it reports 'unchecked' and the read edge
+  // (which has RPC) settles it via {@link inspectItemIntegrityVerified}.
+  const scheme = typeof (proof as { scheme?: unknown }).scheme === 'string'
+    ? String((proof as { scheme?: unknown }).scheme)
+    : '';
+  if (scheme === ERC1271_SCHEME) {
+    const wallet = addressOf(proof.signer);
+    if (wallet === null) {
+      return mismatch(
+        'proof-signer-mismatch',
+        `ERC-1271 proof carries an unparseable signer: ${String(proof.signer)}`,
+      );
+    }
+    // The wallet must BE the author: an item can only be served under the
+    // address whose wallet signed it.
+    if (wallet !== itemAuthor) {
+      return mismatch(
+        'proof-signer-mismatch',
+        `ERC-1271 signer ${wallet} is not public.author ${itemAuthor}`,
+      );
+    }
+    flag(
+      'signature-1271-unchecked',
+      `ERC-1271 proof by ${wallet}: isValidSignature is settled at the read edge`,
+    );
+    return { level, code, reason };
+  }
+
   let recovered: string | null = null;
   try {
     const rec = ambientEthersUtils()?.recoverAddress?.(digest, proof.signature);
@@ -401,6 +459,77 @@ export const inspectItemIntegrity = (item: unknown, dealAuthor?: string | null):
   }
 
   return { level, code, reason };
+};
+
+/**
+ * The EIP-712 digest an item's proof signs (null when it cannot be built here).
+ * Exported so the read edge's ERC-1271 verifier asks the wallet about exactly
+ * the digest the item was signed under.
+ */
+export const itemProofDigest = (item: unknown): string | null => {
+  const pub = (item as { public?: unknown } | null)?.public;
+  if (!pub || typeof pub !== 'object' || Array.isArray(pub)) return null;
+  return signingDigest(pub as Record<string, unknown>);
+};
+
+/** The scheme an item's proof declares, lower-cased, or '' when absent. */
+export const itemProofScheme = (item: unknown): string => {
+  const scheme = (item as { proof?: { scheme?: unknown } } | null)?.proof?.scheme;
+  return typeof scheme === 'string' ? scheme.toLowerCase() : '';
+};
+
+/**
+ * Settle a stored item's ERC-1271 proof at the I/O edge.
+ *
+ * {@link inspectItemIntegrity} can only say 'signature-1271-unchecked': the
+ * wallet that signed the item is a contract, and no pure function can ask it.
+ * This wrapper runs the same verdict, then, when the proof declares the
+ * `erc1271` scheme, asks the SIGNER (which must already be `public.author`, see
+ * below) whether it accepted the digest. Only the wallet's own answer counts;
+ * there is no EOA fallback, because a Safe-signed item has no EOA signature to
+ * fall back to.
+ *
+ * Failure shapes, deliberately different:
+ *   - the wallet REFUSED the signature   → 'mismatch' / 'signature-1271-invalid'
+ *                                          (never served);
+ *   - the check could not run (no verifier, no digest, RPC throw) → the base
+ *     verdict, unchanged (served as a doubt, never silently upgraded).
+ * A wallet that accepts upgrades the verdict to 'verified' only when the base
+ * verdict's ONLY doubt was the unchecked proof — an encrypted body still needs
+ * its plaintext checked after decryption, and stays 'unverifiable' either way.
+ */
+export const inspectItemIntegrityVerified = async (
+  item: unknown,
+  dealAuthor?: string | null,
+  verify?: ContractProofVerifier,
+): Promise<ItemIntegrity> => {
+  const base = inspectItemIntegrity(item, dealAuthor);
+  if (base.level === 'mismatch') return base;
+  if (itemProofScheme(item) !== ERC1271_SCHEME) return base;
+
+  const proof = (item as { proof?: { signer?: unknown; signature?: unknown } }).proof;
+  const signer = addressOf(proof?.signer);
+  const signature = typeof proof?.signature === 'string' ? proof.signature : '';
+  const digest = itemProofDigest(item);
+  if (!verify || signer === null || signature === '' || !digest) return base;
+
+  let accepted: boolean;
+  try {
+    accepted = await verify({ signer, digest, signature });
+  } catch {
+    // RPC down is not a verdict: keep the item served-and-doubted, exactly as
+    // before the 1271 check existed.
+    return base;
+  }
+  if (!accepted) {
+    return mismatch(
+      'signature-1271-invalid',
+      `ERC-1271 wallet ${signer} refused the signature for this item (digest ${digest})`,
+    );
+  }
+  return base.code === 'signature-1271-unchecked'
+    ? { level: 'verified', code: 'verified', reason: '' }
+    : base;
 };
 
 /** Convenience: just the level (see inspectItemIntegrity for the reason). */
