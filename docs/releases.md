@@ -18,6 +18,129 @@ A build under test is pinned as `d.<major>.<minor>` (`d.0.1`) and gets no sectio
 module keeps that lane out of the release order: it is never the live document, so nothing unpinned
 reads it, and the next release is judged against the last release rather than against the test.
 
+## 0.1.5 — unreleased
+
+### press
+
+- Every action admits its caller by a signature, a Safe with its own ERC-1271 proof and an EOA by
+  recovery, instead of an owner lookup
+  ([35fd30f1](https://github.com/Incredibly-Neutral/Soul2Soul/commit/35fd30f1)).
+- A manuscript proof from a contract wallet is settled by asking that wallet, so a page signed by a
+  Safe is no longer read as forged
+  ([3567b5c1](https://github.com/Incredibly-Neutral/Soul2Soul/commit/3567b5c1)).
+- The render admits its caller once before it fetches anything, and opens a preview through the deal
+  in force: an agreed manuscript lists for everyone, an offer only for its author
+  ([141ee7a7](https://github.com/Incredibly-Neutral/Soul2Soul/commit/141ee7a7)).
+- A mainnet write prices gas from the live base fee, so it no longer sits unmined
+  ([f368cb1f](https://github.com/Incredibly-Neutral/Soul2Soul/commit/f368cb1f),
+  [31fe9529](https://github.com/Incredibly-Neutral/Soul2Soul/commit/31fe9529)).
+
+### publication
+
+- A publish, and a website-tree reset, back up the new site root and its archive to Filebase, Pinata
+  and Filecoin
+  ([f7af8755](https://github.com/Incredibly-Neutral/Soul2Soul/commit/f7af8755),
+  [dc14b1c3](https://github.com/Incredibly-Neutral/Soul2Soul/commit/dc14b1c3),
+  [b534e263](https://github.com/Incredibly-Neutral/Soul2Soul/commit/b534e263),
+  [4dfa3823](https://github.com/Incredibly-Neutral/Soul2Soul/commit/4dfa3823),
+  [1f73cd2a](https://github.com/Incredibly-Neutral/Soul2Soul/commit/1f73cd2a)).
+- A publication's records live on mainnet behind a direct L1 resolver, not on an L2 behind a CCIP
+  read gateway, so a browser that supports ENS resolves the name itself, and mainnet fees are low
+  enough, most of the time, to keep the records there
+  ([31fe9529](https://github.com/Incredibly-Neutral/Soul2Soul/commit/31fe9529)).
+- A config build reads assets, templates and the mapping at one commit, so a push mid-build cannot
+  mix two revisions
+  ([fa82b46a](https://github.com/Incredibly-Neutral/Soul2Soul/commit/fa82b46a)).
+- A deal's dates survive a reload, and a date that does not parse renders as a dash instead of
+  throwing
+  ([fa82b46a](https://github.com/Incredibly-Neutral/Soul2Soul/commit/fa82b46a)).
+- The app signs press auth as the Safe through the Safe Apps SDK, and a wallet that only announces
+  itself over EIP-6963 can sign publish and sync
+  ([35fd30f1](https://github.com/Incredibly-Neutral/Soul2Soul/commit/35fd30f1),
+  [e94f2763](https://github.com/Incredibly-Neutral/Soul2Soul/commit/e94f2763)).
+
+### author (cli)
+
+- `s2s publication new` creates the publication Safe through the factory in under 30 seconds, asks
+  for the repository and branch, and files the row in the local store; `s2s pub` is shorthand for the
+  group
+  ([7faf128c](https://github.com/Incredibly-Neutral/Soul2Soul/commit/7faf128c),
+  [80f0cedf](https://github.com/Incredibly-Neutral/Soul2Soul/commit/80f0cedf),
+  [b65e5899](https://github.com/Incredibly-Neutral/Soul2Soul/commit/b65e5899)).
+- `s2s publication pending` lists the offers with their position, label and author, `accept` takes a
+  row or a genesis, `agreed` lists the agreements in force, and `publish` republishes from an
+  agreement row
+  ([382ef436](https://github.com/Incredibly-Neutral/Soul2Soul/commit/382ef436),
+  [24af4fcd](https://github.com/Incredibly-Neutral/Soul2Soul/commit/24af4fcd),
+  [054f3f25](https://github.com/Incredibly-Neutral/Soul2Soul/commit/054f3f25),
+  [24fb36b7](https://github.com/Incredibly-Neutral/Soul2Soul/commit/24fb36b7)).
+- `s2s publication owners add` adds an owner to the Base Safe and reads the list back, and
+  `s2s publication manifest get|set` reads and pins the manifest version on the publication's
+  records module; when the active author is also a publication owner, the owner and manifest writes
+  are sent from the publication Safe itself
+  ([79bb09bc](https://github.com/Incredibly-Neutral/Soul2Soul/commit/79bb09bc),
+  [f629b751](https://github.com/Incredibly-Neutral/Soul2Soul/commit/f629b751)).
+- `s2s author bio` reads and writes the bio, `author new` and `author init` install the records
+  module, and `author rename` moves a handle in the registry, which holds one handle for one
+  address
+  ([0541aaee](https://github.com/Incredibly-Neutral/Soul2Soul/commit/0541aaee),
+  [0c7c2af2](https://github.com/Incredibly-Neutral/Soul2Soul/commit/0c7c2af2),
+  [60c74bd9](https://github.com/Incredibly-Neutral/Soul2Soul/commit/60c74bd9),
+  [31f6d839](https://github.com/Incredibly-Neutral/Soul2Soul/commit/31f6d839),
+  [18655b8d](https://github.com/Incredibly-Neutral/Soul2Soul/commit/18655b8d)).
+- `s2s works` keeps a curated list of works across publications as one record on the author Safe:
+  it lists, appends from a preview, and removes by note or genesis; anyone reads the whole
+  portable byline with one call, and a publication can show it in a widget when a reader clicks the
+  author's name
+  ([ff3c4be1](https://github.com/Incredibly-Neutral/Soul2Soul/commit/ff3c4be1),
+  [3a128d72](https://github.com/Incredibly-Neutral/Soul2Soul/commit/3a128d72),
+  [f2f4c35c](https://github.com/Incredibly-Neutral/Soul2Soul/commit/f2f4c35c),
+  [dbe883d6](https://github.com/Incredibly-Neutral/Soul2Soul/commit/dbe883d6)).
+- The drafts list shows the manuscript's own label, `s2s drafts label` backfills one, and the drafts
+  module carries it
+  ([4df138ab](https://github.com/Incredibly-Neutral/Soul2Soul/commit/4df138ab),
+  [f6f79764](https://github.com/Incredibly-Neutral/Soul2Soul/commit/f6f79764),
+  [de346b57](https://github.com/Incredibly-Neutral/Soul2Soul/commit/de346b57),
+  [defed437](https://github.com/Incredibly-Neutral/Soul2Soul/commit/defed437)).
+- `s2s author upgrade` upgrades an author's modules in place
+  ([e6f932d5](https://github.com/Incredibly-Neutral/Soul2Soul/commit/e6f932d5)).
+- `s2s author new --supported` requests a session from the gateway application, which holds the
+  paymaster, RPC, Filecoin and pinning secrets, so those calls carry only the session token;
+  `s2s support request|status|logout` manages the session, a live one refreshes in the background,
+  and the sign-up runs before the Safe deploys
+  ([a7cf23d2](https://github.com/Incredibly-Neutral/Soul2Soul/commit/a7cf23d2),
+  [a1b92167](https://github.com/Incredibly-Neutral/Soul2Soul/commit/a1b92167),
+  [8ad0ba34](https://github.com/Incredibly-Neutral/Soul2Soul/commit/8ad0ba34),
+  [7fabc37d](https://github.com/Incredibly-Neutral/Soul2Soul/commit/7fabc37d),
+  [42ab7b6c](https://github.com/Incredibly-Neutral/Soul2Soul/commit/42ab7b6c),
+  [13d7a040](https://github.com/Incredibly-Neutral/Soul2Soul/commit/13d7a040)).
+- Everything signs as the author Safe: authorship, render auth, drafts and publication writes are
+  the Safe's ERC-1271 signature, a publication Safe owned by the author Safe signs through it, and
+  new Safes deploy at 1.5.0
+  ([35fd30f1](https://github.com/Incredibly-Neutral/Soul2Soul/commit/35fd30f1),
+  [69cae300](https://github.com/Incredibly-Neutral/Soul2Soul/commit/69cae300),
+  [30e80c8e](https://github.com/Incredibly-Neutral/Soul2Soul/commit/30e80c8e),
+  [79bb09bc](https://github.com/Incredibly-Neutral/Soul2Soul/commit/79bb09bc),
+  [dc8cb79c](https://github.com/Incredibly-Neutral/Soul2Soul/commit/dc8cb79c),
+  [2d96c321](https://github.com/Incredibly-Neutral/Soul2Soul/commit/2d96c321),
+  [8acb61ef](https://github.com/Incredibly-Neutral/Soul2Soul/commit/8acb61ef)).
+- `-v/--manifest-version` forces the action document, a note's `publications` frontmatter names its
+  publication, `post_type` is written back on publish, the preview link uses the preview gateway,
+  and the legacy `config.json` layer is gone
+  ([27972c3e](https://github.com/Incredibly-Neutral/Soul2Soul/commit/27972c3e),
+  [77802224](https://github.com/Incredibly-Neutral/Soul2Soul/commit/77802224),
+  [5662c940](https://github.com/Incredibly-Neutral/Soul2Soul/commit/5662c940),
+  [9eb05ba3](https://github.com/Incredibly-Neutral/Soul2Soul/commit/9eb05ba3),
+  [769d3c15](https://github.com/Incredibly-Neutral/Soul2Soul/commit/769d3c15)).
+
+### repo
+
+- A paid live suite runs from the repo root with `pnpm test:live`, drives the listed and unlisted
+  publish and revoke flows, and refuses to start when a key would outrank the stored author
+  ([86282f7f](https://github.com/Incredibly-Neutral/Soul2Soul/commit/86282f7f)).
+- Root scripts resolve the shared package from its build again
+  ([66430522](https://github.com/Incredibly-Neutral/Soul2Soul/commit/66430522)).
+
 ## 0.1.4 — unreleased
 
 Group `s2s@0.1.4`, id `24`. Document
