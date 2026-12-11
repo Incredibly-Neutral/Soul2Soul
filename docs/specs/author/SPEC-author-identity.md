@@ -281,11 +281,9 @@ the plugin bundle — part of this package's code.
   is false, the `PlaintextKeystore` is used with an explicit logged warning on every
   use (no silent fallback). Install `gnome-keyring` or `keepassxc` and restart
   Obsidian to enable encryption.
-- **The plugin still signs as its owner EOA.** `PermissionlessSafeService.signMessage` returns the
-  owner key's `signMessage`, and neutralpress passes that as the Lit `signature`. The proof gates
-  verify that only when the EOA is the identity the gate was asked about; the author path wants the
-  Safe. The ERC-1271 signer exists in the CLI (`safe-author-signer.ts`) and is not wired into
-  `0xobsidian`/`neutralpress` in this tree.
+- **A Safe above threshold 1 refuses in the plugin.** `PermissionlessSafeService.signMessage` packs
+  one owner signature and throws when the Safe's `getThreshold()` is above 1, naming the Safe app;
+  the remaining owners sign there. `asSafeSigner()` is the same path for manuscripts.
 
 ## Safe-to-change vs do-not-touch
 
