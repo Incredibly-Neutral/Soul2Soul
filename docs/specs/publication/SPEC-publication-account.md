@@ -34,7 +34,7 @@ or a CID. This spec covers:
 | ------------------- | ------------------------------------------------------------------------------------------- |
 | salt                | `'publication_safe_' + name`                                                                |
 | saltNonce           | `keccak256(salt)`                                                                           |
-| Safe implementation | SafeL2 v1.4.1                                                                               |
+| Safe implementation | SafeL2 v1.5.0                                                                               |
 | EntryPoint          | v0.7 (part of the address, via the 4337 module)                                             |
 | consequence         | `publicationAddress1 === publicationAddress2` — asserted in `shared/src/publication/new.ts` |
 

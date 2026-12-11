@@ -1,4 +1,5 @@
 import { toBytes32Id } from '@s2s/soul2soul-shared/lit-actions';
+import type { GateProof, ProofVerifier } from '@s2s/soul2soul-shared/gates';
 import { canPreview, hasAgreement } from './gates';
 
 /**
@@ -36,11 +37,23 @@ export interface DecryptedPlaintext {
  * collection. Only when no agreement covers the genesis does it ask the shared
  * `canPreview(genesis, signer)` — an open offer needs the caller's own preview
  * right (GATES-2), so a preview shows an author their agreed posts but never
- * another author's offer. Asking the agreement first keeps the common listing
- * at one read; `canPreview` is paid only for offers.
+ * another author's offer. The caller proves the identity it names with its own
+ * signature; there is no recovered address here. Asking the agreement first
+ * keeps the common listing at one read; `canPreview` is paid only for offers.
  */
 export interface DecryptOptions {
   preview?: boolean;
+}
+
+/**
+ * The caller's proof, the digest it signs and the verifier that answers it.
+ * Passed together because the preview gate needs all three and none of them
+ * means anything alone.
+ */
+export interface DecryptAuth {
+  proof: GateProof;
+  digest: string;
+  verifyProof: ProofVerifier;
 }
 
 /**
@@ -80,7 +93,7 @@ export const decryptRaw = async (
   body: any,
   authorSafeAddress: string,
   publicationModule: string,
-  signerAddress: string,
+  auth: DecryptAuth,
   rpcs?: string[],
   options: DecryptOptions = {},
 ): Promise<DecryptedPlaintext | undefined> => {
@@ -93,7 +106,14 @@ export const decryptRaw = async (
     // another author's offered body.
     admitted =
       (await renderAdmits(body.id, publicationModule, rpcs ?? [])) ||
-      (await canPreview(body.id, publicationModule, signerAddress, rpcs ?? []));
+      (await canPreview(
+        body.id,
+        publicationModule,
+        auth.proof,
+        auth.digest,
+        auth.verifyProof,
+        rpcs ?? [],
+      ));
   } else {
     admitted = await renderAdmits(body.id, publicationModule, rpcs ?? []);
   }
@@ -135,7 +155,7 @@ export const decrypt = async (
   body: any,
   authorSafeAddress: string,
   publicationModule: string,
-  signerAddress: string,
+  auth: DecryptAuth,
   rpcs?: string[],
   options: DecryptOptions = {},
 ): Promise<any> => {
@@ -144,7 +164,7 @@ export const decrypt = async (
     body,
     authorSafeAddress,
     publicationModule,
-    signerAddress,
+    auth,
     rpcs,
     options,
   );

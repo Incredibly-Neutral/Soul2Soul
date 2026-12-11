@@ -44,19 +44,21 @@ import type { CliContext } from './context';
 export const AUTHOR_SAFE_SALT_PREFIX = 's2s_';
 
 /**
- * Safe contracts 0xobsidian pins (SafeL2 v1.4.1). Both are part of the
- * counterfactual address; permissionless' 1.4.1 defaults are the L1 singleton
- * and a different module set, which yields a different address.
+ * Safe contracts 0xobsidian pins (SafeL2 v1.5.0). Both are part of the
+ * counterfactual address; permissionless' 1.5.0 defaults are the L1 singleton
+ * and the v1.5.0 proxy factory below, which is still a different counterfactual.
+ * Base 8453 is one of the networks @safe-global/safe-deployments lists for the
+ * canonical v1.5.0 SafeL2.
  */
-export const SAFE_L2_SINGLETON: Address = '0x29fcB43b46531BcA003ddC8FCB67FFE91900C762';
-export const SAFE_PROXY_FACTORY: Address = '0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67';
-export const AUTHOR_SAFE_VERSION = '1.4.1' as const;
+export const SAFE_L2_SINGLETON: Address = '0xEdd160fEBBD92E350D4D398fb636302fccd67C7e';
+export const SAFE_PROXY_FACTORY: Address = '0x14F2982D601c9458F93bd70B218933A6f8165e7b';
+export const AUTHOR_SAFE_VERSION = '1.5.0' as const;
 export const AUTHOR_SAFE_ENTRY_POINT = '0.7' as const;
 
 /**
  * The Safe4337Module the pinned pair above installs: permissionless'
- * `getDefaultAddresses('1.4.1', '0.7')` answer, enabled as a module and set as
- * the Safe's fallback handler by its initializer. Part of that initializer and
+ * `SAFE_VERSION_TO_ADDRESSES_MAP['1.5.0']['0.7']` answer, enabled as a module
+ * and set as the Safe's fallback handler by its initializer. Part of that initializer and
  * therefore of the address, so it is pinned with the rest rather than
  * configured — the same address `src/press/actions/src/libs/ens.factory.ts`
  * lists as the canonical one for this module version.

@@ -10,8 +10,9 @@
 > account** layer. Read **SPEC-00** first; types from **SPEC-shared**. It is the runtime dependency
 > of **SPEC-author-publishing** (which reads the active user/accounts from it). Follows SPEC-00 §7.
 >
-> Invariants touched: INV-1 (the author key produces the `"lit actions auth"` signature the gates
-> check) and the cross-chain **same-address** Safe requirement (SPEC-contracts-ens).
+> Invariants touched: INV-1 (the author proves its identity to the gates by a signature over the
+> `"lit actions auth"` digest) and INV-10 (the Safe acts, a key signs), plus the cross-chain
+> **same-address** Safe requirement (SPEC-contracts-ens).
 
 ## Responsibility
 
@@ -241,12 +242,17 @@ the plugin bundle — part of this package's code.
 
 ## Invariants this component preserves
 
-- **INV-1 origin:** the author's `private_key`/EOA signs `hashMessage("lit actions auth")`; that
-  signature is what the gates recover and check (`canRead`/`canPublish`). The signer must be an
-  **owner of the author Safe** the publication whitelists/licenses — read *now*, which is all a
-  signature made today needs. For an artifact signed before a signer rotation, "is an owner" is the
-  wrong question and [SPEC-author-owner-history](SPEC-author-owner-history.md) is the record that
-  answers the right one ("was an owner at that block").
+- **INV-1 origin:** authority is the author Safe's, and the proof says so. A manuscript's `proof` is
+  `{ signer: <author Safe>, signature, scheme: 'erc1271' }`: `signer` is the Safe, and `signature`
+  is the packed owner signatures over the Safe's `SafeMessage` of the EIP-712 digest. The
+  `"lit actions auth"` proof has the same shape over `hashMessage("lit actions auth")`, and every
+  Lit input carries `signatureScheme: 'erc1271'`. A gate hands the proof and the digest to the
+  host's verifier, which asks the Safe's own `isValidSignature`; the Safe's threshold decides, so no
+  owner set is read at a block. A reviewer, or any other EOA identity the publication admitted,
+  signs for itself with `scheme` absent or `'eoa'`.
+- **INV-10 (the actor split):** the Safe acts and a key signs. The author's key signs the Safe's
+  message; the Safe is `public.author`, the identity the gate checks, and `msg.sender` for its
+  writes. A proof that names the key instead of the Safe is refused for the author path.
 - **Cross-chain same-address (SPEC-contracts-ens):** the author Safe address must be consistent so
   it can be the ENS subnode owner (L1) and the gated identity (L2). Safe-address determinism is owned
   here (4337 Safe deployment) — do not change derivation casually.
@@ -275,6 +281,9 @@ the plugin bundle — part of this package's code.
   is false, the `PlaintextKeystore` is used with an explicit logged warning on every
   use (no silent fallback). Install `gnome-keyring` or `keepassxc` and restart
   Obsidian to enable encryption.
+- **A Safe above threshold 1 refuses in the plugin.** `PermissionlessSafeService.signMessage` packs
+  one owner signature and throws when the Safe's `getThreshold()` is above 1, naming the Safe app;
+  the remaining owners sign there. `asSafeSigner()` is the same path for manuscripts.
 
 ## Safe-to-change vs do-not-touch
 
@@ -288,5 +297,6 @@ the plugin bundle — part of this package's code.
 - `OXOUser`: keypair gen + EOA/Safe address derivation are pure → unit-test determinism.
 - `PermissionlessSafeService`: existing `test/integration/safe.service.test.ts` is the seed; assert
   the Safe address is stable across chains for the same owner.
-- Auth: assert the EOA signs `"lit actions auth"` and recovers to an owner the publication module's
-  `canPublish` accepts (cross-check with publication/SPEC-publication-account gate fixtures).
+- Auth: assert the Safe's `isValidSignature` answers the magic value for a packed owner signature
+  over the `SafeMessage` of `hashMessage("lit actions auth")`, and that a proof naming the Safe is
+  admitted while one naming its owner key is not.

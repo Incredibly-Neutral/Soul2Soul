@@ -58,6 +58,7 @@ import { authorSafeState } from '../src/core/author-safe';
 import type { DraftsSeam } from '../src/core/drafts';
 import type { CliContext } from '../src/core/context';
 import type { CliError } from '../src/lib/errors';
+import { fakeSafeAuthorSigner } from './helpers/safe-author';
 
 const SAFE = '0x934E20411C9E8E92946BD8786D7c3E5bC4DB1387' as Address;
 const MODULE = '0x0000000000000000000000000000000000000011' as Address;
@@ -120,8 +121,8 @@ function fakeCtx(): Fakes {
     signer: {
       getAddress: () => EOA,
       signTypedData: async () => '0x' + '55'.repeat(65),
-      signMessage: async () => '0x' + '66'.repeat(65),
     },
+    safeAuthorSigner: (safe: string) => fakeSafeAuthorSigner(safe),
     authorRunner: () => Promise.resolve({ genericTx }),
   } as unknown as CliContext;
 

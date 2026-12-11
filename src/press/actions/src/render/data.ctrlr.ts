@@ -1,4 +1,4 @@
-import { decryptRaw, type DecryptedPlaintext } from '../libs/decrypt';
+import { decryptRaw, type DecryptAuth, type DecryptedPlaintext } from '../libs/decrypt';
 import {
   fetchByPublication,
   fetchByPublicationWithSkips,
@@ -288,7 +288,7 @@ export const buildTemplateData = (
 export const initTemplateData = async (
   protocolInfo: any,
   authorSafeAddress: string,
-  signerAddress: string,
+  auth: DecryptAuth,
   templateConfig: S2STemplateConfig,
   body: S2SBody,
   publicationModule: string,
@@ -302,7 +302,7 @@ export const initTemplateData = async (
       body,
       authorSafeAddress,
       publicationModule,
-      signerAddress,
+      auth,
       rpcs,
       options,
     );

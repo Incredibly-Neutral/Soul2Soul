@@ -176,9 +176,10 @@ admitted because nothing is recorded to gate, while a held one needs `canPreview
 each item through `hasAgreement`, so an agreed item is public to every author, and falls through to
 `canPreview` for an offer. `canPreview` requires the genesis to sit under an
 agreement or an offer on every path: a
-listed reviewer; an owner of the publication Safe; or the manuscript's author, whom the module's
-`authorOf` records and whose drafts log names the same Safe, with `canAuthor` admitting the signer at
-the append block. Every read is fail-closed. Details in
+listed reviewer; the publication Safe itself; or the manuscript's author, whom the module's
+`authorOf` records and whose drafts log names the same Safe. Each path is a proven identity: a Safe
+answers ERC-1271 over its own threshold, an EOA by recovery, and the append block is reported as
+provenance. Every read is fail-closed. Details in
 [gates](gates/SPEC-gates.md) and [publication review](publication/SPEC-publication-review.md).
 
 **I/O contract (every action returns one shape):** `ActionResult<T> = { ok:true, action, data, trace } |
@@ -289,9 +290,9 @@ bare expression, no trailing `;`, pure functions) only; helper failures are sile
 - Drafts (appended before any offer): `specs/author/SPEC-author-drafts.md` — `DraftsModuleV1` and
   `DraftsModuleV2` (V1 plus a per-genesis label), their append
   log, and why an offer is a copy of a CID rather than a reference into it.
-- Owner history (who was an owner, and when): `specs/author/SPEC-author-owner-history.md` —
+- Owner history (who was an owner, and when — provenance, not admission): `specs/author/SPEC-author-owner-history.md` —
   `OwnerHistoryModuleV1` and `OwnerHistoryGuard`, the era model and its boundary rule, and why the Safe
-  offers no hook on owner rotation.
+  offers no hook on owner rotation. No gate reads it; admission is a proof over the Safe's threshold.
 - Modules and the Safe (ADR-004): `adr/ADR-004-modules-are-enabled-and-found-by-interface.md` — why an
   enabled module costs the Safe no authority here, and why a reader finds the author-side roles and the
   records module by interface id, with publication's `NAME()` fallback recorded as debt.

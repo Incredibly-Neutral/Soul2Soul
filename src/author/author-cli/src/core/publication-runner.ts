@@ -39,7 +39,7 @@ export interface PublicationRunnerSeams {
     bundlerUrl: string;
     paymasterUrl: string | undefined;
     entryPointVersion: '0.6' | '0.7';
-    safeVersion: '1.4.1';
+    safeVersion: '1.5.0';
     authToken?: string;
   }) => Promise<SafeRunnerHandle>;
   requestSupport: (input: SupportSignupInput) => Promise<{ token: string }>;
@@ -168,7 +168,7 @@ export async function openPublicationRunner(
     bundlerUrl,
     paymasterUrl,
     entryPointVersion: ctx.config.entryPoint,
-    safeVersion: '1.4.1',
+    safeVersion: '1.5.0',
     ...(authToken === undefined ? {} : { authToken }),
   });
   await runner.connectToExistingSafe(safe);

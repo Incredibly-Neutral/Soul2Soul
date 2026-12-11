@@ -96,6 +96,27 @@ current implementation until that Safe sends its own `upgradeTo(<V2 address>)` â
 `upgradeToAndCall`. `s2s author upgrade` sends exactly that. A drafts proxy created after this run
 is V2 from its constructor.
 
+## Migrating a 1.4.1 Safe to 1.5.0
+
+New Safes are created at Safe 1.5.0 (SafeL2 singleton
+`0xEdd160fEBBD92E350D4D398fb636302fccd67C7e`, proxy factory
+`0x14F2982D601c9458F93bd70B218933A6f8165e7b`, CompatibilityFallbackHandler
+`0x3EfCBb83A4A7AfcB4F68D501E2c2203a38be77f4`). A Safe already deployed at 1.4.1 keeps its
+address; the version is a storage slot, not part of the proxy.
+
+`scripts/migrate-safes.ts` is the one-off operator script for the existing ones. It sends the Safe
+a DELEGATECALL to Safe's canonical `SafeMigration` at
+`0x6439e7ABD8Bb915A5263094784C5CF561c4172AC`, calling `migrateL2WithFallbackHandler()`, which
+writes slot 0 and the handler slot. Before building a transaction it reads `SAFE_L2_SINGLETON()`,
+`SAFE_FALLBACK_HANDLER()` and `SAFE_SINGLETON()` on that contract and refuses unless the first two
+are the pinned 1.5.0 pair, the Safe answers `VERSION() == "1.4.1"`, and slot 0 is not already the
+1.5.0 singleton. After a broadcast it requires `VERSION() == "1.5.0"` and the fallback handler to
+be `0x3EfCBb83A4A7AfcB4F68D501E2c2203a38be77f4`.
+
+It prints the Safe transaction and its `safeTxHash` by default; `--broadcast --private-key` sends
+it for a 1-of-N Safe. It is not a CLI command and not a package script, and it is deleted once no
+1.4.1 Safe remains.
+
 ## Handles: `S2SRegistry`
 
 The handle is the unique name. `.s2s` is display only: no ENS, no DNS, no suffix onchain. The

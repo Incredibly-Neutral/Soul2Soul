@@ -17,10 +17,14 @@ author has any.
 
 ## Decision
 
-The account behind a byline is a Safe on Base. Ownership of the Safe is the set of
-keys that sign manuscripts; the author's address is the Safe's address. Gates check
-authorship against the Safe, never against `msg.sender`. Gas is paid through an
-ERC-4337 paymaster, so an author can publish before holding any token.
+The account behind a byline is a Safe on Base. The author's address is the Safe's
+address, and the Safe is the identity every artifact names. A caller proves that
+identity by signature: an EOA by recovery, a Safe by its own ERC-1271
+`isValidSignature` over the Safe's threshold. Ownership is the set of keys that
+can make the Safe sign, and it is the Safe's threshold that answers, so rotation
+is an owner change the protocol never sees. Gates check the proof against the
+Safe, never `msg.sender`. Gas is paid through an ERC-4337 paymaster, so an author
+can publish before holding any token.
 
 ## Alternatives rejected
 
@@ -43,3 +47,8 @@ ERC-4337 paymaster, so an author can publish before holding any token.
 - 4337 means the payer is a policy, not a fact of the account: an author can
   publish with no token, and whoever pays can be a sponsor or a publication
   (see `monetization-and-costs.md`).
+- New author and publication Safes are created at Safe 1.5.0: SafeL2 singleton
+  `0xEdd160fEBBD92E350D4D398fb636302fccd67C7e`, proxy factory
+  `0x14F2982D601c9458F93bd70B218933A6f8165e7b`, EntryPoint v0.7. A Safe deployed
+  at 1.4.1 keeps its address and is moved by a one-off DELEGATECALL that writes
+  slot 0; the account is still the Safe, and rotation is still an owner change.

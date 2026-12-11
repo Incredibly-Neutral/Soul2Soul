@@ -91,6 +91,7 @@ vi.mock('../render/config.ctrl', () => ({
 }));
 
 vi.mock('../libs/evm', () => ({
+  evmChainId: vi.fn(async () => 8453),
   enableReadCache: vi.fn(),
   evmRead: vi.fn(async (chain: string, addr: string, abi: unknown, method: string, args: any[]) => {
     if (method === 'getText' && args?.[1] === 'aliases') {

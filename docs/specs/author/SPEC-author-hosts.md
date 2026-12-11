@@ -30,9 +30,22 @@ runtime-specific; no host imports another host's internals.
 
 | Host | Runtime | ETH actor | Tx model | Owns |
 |---|---|---|---|---|
-| `neutralpress` / `0xobsidian` | obsidian plugin — **left as-is** | deployer EOA via oxo (`PermissionlessSafeService`) | execute (private key) | in-plugin authoring + fresh creation |
+| `neutralpress` / `0xobsidian` | obsidian plugin | the author Safe (4337 userOp via oxo `PermissionlessSafeService`) | one userOp from the Safe (`smartAccountClient.sendTransaction`); the owner key signs it | in-plugin authoring + fresh creation |
 | `safe-app` | browser iframe (Vite/Lit) | **the Safe itself** | SafeAppsSDK propose-to-queue, batched | "make this existing Safe a publication" (module install) + all author flows from the Safe |
 | **binary** (future) | node CLI — **blank slate** | funded key via `permissionless` (`toSafeSmartAccount` + Pimlico, all HTTP) | execute (private key) | fresh full creation (twin L1+L2 Safes + L1 ENS registration) + headless authoring |
+
+**The actor column is `msg.sender`; proof is separate.** The gates admit a caller by a signature,
+so each host also says who signed, and every host that exists today signs as the Safe. The CLI:
+`SafeAuthorSigner` reads the Safe's owners and threshold, signs the `SafeMessage`, packs the owner
+signatures, and every Lit input carries `signatureScheme: 'erc1271'`. The obsidian plugins:
+`PermissionlessSafeService.signMessage` hashes the message and signs that digest through
+`signSafeMessage`, so the render call passes the Safe's packed signature, the Safe address and
+`'erc1271'`, and manuscripts sign through `asSafeSigner()`. One key is held, so a Safe above
+threshold 1 refuses before signing and names the Safe app. `safe-app`: `signAsSafe` turns on
+off-chain signing, has the SDK sign the message, and reads the collected signature back with
+`getOffChainSignature`; the render call passes `'erc1271'`, and there is no EOA fallback. The
+verifier asks the Safe's `isValidSignature`, so the Safe's threshold is the rule and no owner is
+looked up at a block.
 
 **Consequences / rules:**
 

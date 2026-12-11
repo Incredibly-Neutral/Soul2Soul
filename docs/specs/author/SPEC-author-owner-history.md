@@ -9,7 +9,7 @@
 > `test/MockSafe.t.sol` and 75 passing tests in the package;
 > `scripts/deploy-author-contracts.ts` is the deploy path and `src/author/contracts/README.md`
 > carries the guard's gas-headroom rule. The ABI under `generated/abis/` is the frozen
-> surface: a signature change there is a breaking change for every gate and reader. Deployed on
+> surface: a signature change there is a breaking change for every reader. Deployed on
 > Base: `OwnerHistoryModuleV1` implementation `0x72AEa9722fe3d615F36c2b28dd77117459078Bd0` behind
 > `AuthorFactory` `0xeE0edDB23909f38eA39bb441aA95ed06e63e147c`; the per-Safe proxy and
 > guard are installed by `s2s author new` / `s2s author init` (see *The install*).
@@ -30,11 +30,14 @@ it.
   only thing in this design that can be skipped, and the spec says exactly how often and how
   visibly.
 
-Neither contract gates anything on its own. `canPublish` stays in
-[`SPEC-gates.md`](../gates/SPEC-gates.md); this package supplies one more read a gate may
-compose with. The gap this closes is stated in
-[`SPEC-author-identity.md`](SPEC-author-identity.md): “the signer must be an owner of the
-author Safe” is present tense, and content outlives the key that signed it.
+Neither contract gates anything. `canPublish` stays in
+[`SPEC-gates.md`](../gates/SPEC-gates.md); nothing there calls this module. The gap it was built to
+close — “the signer must be an owner of the author Safe” is present tense, and content outlives the
+key that signed it — is now closed by the proof itself: the author Safe answers ERC-1271 over its
+current threshold, so the Safe's identity does not move when its owners do. The module and guard stay
+installed and keep recording eras; a gate reports the module's address when it finds one and decides
+nothing from it. The history is read by `s2s signer history` and by anyone asking who held a Safe at a
+block, not by admission.
 
 ## Does the Safe offer a hook on owner rotation?
 
@@ -455,9 +458,12 @@ at 13, i.e. about 6.2k more per owner, paid on every proposal, deal and upgrade.
   receiver. A genuine Safe never sends either — a policy guard that is safe for a real Safe
   is the standard here, and it is not the same as a guard that is safe for arbitrary callers.
 
-## What the gate does with it
+## What read it (historical)
 
-This package supplies the read; using it is a change to the gates package, described below.
+This is the design that preceded ERC-1271 proofs, kept so the module's shape is not mistaken for a
+live admission rule. No gate reads it any more.
+
+The old gate composed three reads:
 
 ```ts
 // The module is found by role on the Safe's own enabled-module list.
@@ -471,26 +477,18 @@ return (
 )
 ```
 
-`isOwnerAt(signer, blockOfTheArtifact)` is *the* call. The block is the one the version was
-recorded in — for a manuscript, the block its draft version was appended at, read from the drafts
-log's `blocksOf`. It is not the block of the query and not the block of the signature.
-`isOwnerAt(signer, block.number)` is “is an owner now” — the same function, answered live — and is
-not what a gate wants for content older than the current block. The three reads are independent:
-none feeds another.
+`isOwnerAt(signer, blockOfTheArtifact)` was the call: the block was the one the version was recorded
+in, read from the drafts log's `blocksOf`. A block of 0 — a version older than the field, or carried
+in by `absorb()` — fell back to the Safe's live owner set, because there was no height to judge at.
 
-One block value is special: `blockNumber == 0` means the version predates the field, or was carried
-in by `absorb()`. There is no block to judge, so the gate answers with the Safe's live owner set
-instead and reports that it did: the height that would make this a historical question was never
-recorded, and the present tense is the only one left to ask. Such a version opens for a current
-owner, not for the owner it was written under.
+That rule is gone, and so are `isOwnerAt` and the owner-set read from the gates. A gate now takes the
+caller's `GateProof` and the host's verifier, and asks the Safe itself through ERC-1271. The signer
+is the Safe, not an owner of it, and the Safe's threshold at ask time is the rule; no block is
+consulted. `canAuthorVerdict` still reports the append block, as provenance, and reports the
+owner-history module when the Safe runs one, but neither changes the answer.
 
-`canAuthor` in `src/shared/src/gates` is that gate, and the author is one of the two ways into
-`canRead`: it takes the height from the drafts log's `blocksOf` and puts `isOwnerAt` in place of the
-live read on the append-block path, so a signer who has since been removed still reads what they
-wrote. The other way is live ownership of the reader Safe, for the publication Safe and reviewers,
-which run no drafts log. The
-write gates keep the live read, because a write is admitted now: `canPublish` and `canReset` ask
-who owns the Safe today, which is why an old version is readable but not rewritable.
+The module's own semantics below (eras, sync, the guard) are live: the contracts still record
+history, and the tests still pin it. Only the admission rule has moved.
 
 **The trust anchor is the Safe's enabled-module list, not the factory.** `createOwnerHistoryModule` is
 permissionless: anyone can create a history proxy *claiming* any Safe, and `NAME()` (“S2S Owner
@@ -508,8 +506,9 @@ whoever made the proxy named that Safe. The rules:
    low 20 bytes) → `guard` → `guard.module() → the module`, and require that address to be the one
    the enabled list gave. Two records that must agree are stronger than either alone. Neither is
    required to find the other.
-3. A failed comparison is `false` for the gate, never a fallback to a live `isOwner` — the present
-   tense is reached only where the log records no height to compare at.
+3. A failed comparison is `false` for a reader asking this module, never a fallback to a live
+   `isOwner` — the present tense is reached only where the log records no height to compare at.
+   Admission is no longer this module's question; see *What read it (historical)*.
 
 ## Invariants
 
@@ -560,10 +559,11 @@ whoever made the proxy named that Safe. The rules:
 
 ## Open questions
 
-1. **The gate's shape.** Settled: `canAuthor` in `src/shared/src/gates` takes the author Safe,
-   the signer and no block, reads the height from the drafts log itself, and is the author half
-   of `canRead`; the other half is live ownership of the reader Safe the publication admitted.
-   `canPublish` and `canReset` keep the live `isOwner`, because a write is admitted now.
+1. **The gate's shape.** Settled differently since the proof change: `canAuthor` in
+   `src/shared/src/gates` takes the author Safe, a `GateProof`, the digest and the host's verifier,
+   reads the drafts log itself, and is the author half of `canRead`. Ownership at a block is no
+   longer asked by any gate; the module is reported, not consulted. `canPublish` and `canReset`
+   verify the proof the same way.
 2. **Which package owns the read helper?** Settled: the gate is in `@s2s/soul2soul-shared`
    (`src/shared/src/gates`), beside the other gates, which is where the trust-anchor rule above
    belongs. This package owns the ABI, the module and the deploy script.

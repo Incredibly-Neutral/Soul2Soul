@@ -20,8 +20,8 @@
 
 `safe-app/` is a Safe{Wallet} app: a Vite build of vanilla Web Components, loaded in the Safe UI iframe,
 holding **no key and no server**. It reads chain state directly over RPC and **proposes** every mutation
-as a Safe transaction. It renders nothing, signs nothing on the publication's behalf, and never writes
-the site root.
+as a Safe transaction. It renders nothing and never writes the site root; the only thing it signs is
+the press's auth message, off-chain and as the Safe itself, when it runs a preview or publish.
 
 Five tabs: **Agreements · Whitelists · Records · Storage · Website Tree**. The tab is named
 Agreements; its ids keep the older word (`deals-tab`, `s2s-deals-tab`, `currentTab: 'deals'`) because
@@ -32,7 +32,10 @@ links, tests and the e2e helper key off them.
 - Web Components (Custom Elements + Shadow DOM + `adoptedStyleSheets`), no framework.
 - Embedded via `@safe-global/safe-apps-sdk` (+ `safe-apps-provider`), `allowedDomains: [/app\.safe\.global$/]`.
 - `window.ethers` is **ethers v6**, set in `main.ts`.
-- The message-signing provider is the injected EIP-1193 one: `window.ethereum` when present, otherwise the first provider announced over EIP-6963.
+- Messages are signed by the Safe itself: `signAsSafe` requests off-chain signing,
+  `sdk.txs.signMessage`, then `sdk.safe.getOffChainSignature`; the render call passes that
+  signature, the Safe address, and `signatureScheme: 'erc1271'`. Without the SDK the app throws
+  rather than fall back to a browser wallet.
 - Imports the lean shared entry `@s2s/soul2soul-shared/safe-app`; types and cid-view machinery compile
   into the bundle and are, for practical purposes, this package's code.
 - Two-phase render everywhere: paint from the localStorage cache, then fetch, update the store, and

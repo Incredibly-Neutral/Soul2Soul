@@ -32,7 +32,7 @@ Most browsers can't open a .eth name, and whether they ever will is out of our h
 
 ## Page: the colophon
 
-Each page carries its colophon, signed with the press's key (see [the press](/press)). A reader checks it in four steps: recover the signer and compare it with the press's address in the protocol's records; hash the page and compare it with the digest in the colophon; recover the signer of the author's signature the page carries, and check that it is the author or an owner of the author's Safe; and ask the publication module whether an agreement is in force for the manuscript's genesis id.
+Each page carries its colophon, signed with the press's key (see [the press](/press)). A reader checks it in four steps: recover the signer and compare it with the press's address in the protocol's records; hash the page and compare it with the digest in the colophon; check the author's proof the page carries, which names the author Safe, by asking that Safe's own signature check whether it signed the page's digest; and ask the publication module whether an agreement is in force for the manuscript's genesis id.
 
 ## Roadmap
 

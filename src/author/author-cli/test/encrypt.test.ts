@@ -81,6 +81,7 @@ import { authorWrite, offerContent } from '../src/core/author';
 import type { CliContext } from '../src/core/context';
 import { assertCiphertext, buildEncryptFn, fetchStoredItem } from '../src/core/encrypt';
 import { CliError, UsageError } from '../src/lib/errors';
+import { fakeSafeAuthorSigner } from './helpers/safe-author';
 
 const PKP = '0x' + '11'.repeat(20);
 const AUTHOR_ADDR = '0x2222222222222222222222222222222222222222';
@@ -555,6 +556,7 @@ describe('authorWrite honors frontmatter encryption', () => {
       protocolInfo: { pkp: overrides.pkp },
       lit: { encrypt: overrides.encrypt ?? vi.fn() },
       signer: fakeSigner,
+      safeAuthorSigner: (safe: string) => fakeSafeAuthorSigner(safe),
       // only reached on the `offer: true` path (the service mock ignores it)
       authorRunner: () => Promise.resolve({}),
       ipfs: { addToKubo, fetchFromKubo },

@@ -6,14 +6,16 @@
 // The usage key (VITE_LIT_USAGE_KEY) is the app's Lit executor credential —
 // already in root .env.
 //
-// The repoint-archive action is gated by canReset: the signature over
-// 'lit actions auth' must recover to an OWNER of the PUBLICATION Safe
-// (0xaB16Bf896018f282Ea864810644f66df15980E6c for s3nl). You do NOT need to
-// share a private key: sign the literal string 'lit actions auth' with an owner
-// wallet and provide the SIGNATURE as PUBLICATION_OWNER_SIGNATURE (env or argv[2]).
-// (For local testing you may instead set PUBLICATION_OWNER_PRIVATE_KEY and the
-// script signs for you.) Either way it pre-flights isOwner and refuses to
-// proceed unless the recovered signer is an owner of the publication Safe.
+// The repoint-archive action is gated by canReset over the PUBLICATION Safe
+// (0xaB16Bf896018f282Ea864810644f66df15980E6c for s3nl). A Safe cannot prove
+// itself by ECDSA recovery: it answers ERC-1271, so the signature handed to the
+// action is the owners' safeMessageHash signatures packed in Safe's encoding.
+// You do NOT need to share a private key: sign the Safe's message with the
+// owners' wallets (or a Safe app) and provide the packed SIGNATURE as
+// PUBLICATION_OWNER_SIGNATURE (env or argv[2]). For local testing you may instead
+// set PUBLICATION_OWNER_PRIVATE_KEY and the script signs a 1-of-1 Safe for you.
+// Either way it pre-flights the Safe's own `isValidSignature` and refuses unless
+// the Safe answers the ERC-1271 magic value.
 //
 // Run:  (repo root) npx tsx src/press/scripts/lit/repoint-cache.ts [owner_signature]
 
@@ -21,10 +23,15 @@ import { config as loadEnv } from 'dotenv';
 import { fileURLToPath } from 'url';
 import { dirname, resolve } from 'path';
 import { readFileSync } from 'fs';
-import { createPublicClient, http, keccak256, toHex, recoverAddress } from 'viem';
+import { createPublicClient, http, keccak256, toHex, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { base } from 'viem/chains';
 import { LitService } from '@s2s/soul2soul-shared';
+import {
+  IS_VALID_SIGNATURE_ABI,
+  SAFE_1271_MAGIC,
+  signSafeMessage,
+} from '@s2s/soul2soul-shared/signature';
 
 const MESSAGE = 'lit actions auth';
 const MESSAGE_HASH = keccak256(toHex(`\x19Ethereum Signed Message:\n${MESSAGE.length}${MESSAGE}`));
@@ -68,40 +75,49 @@ async function main() {
       'No signer provided — the repoint-archive action is gated by canReset and\n' +
         'needs a signature from an OWNER of the publication Safe\n' +
         `  ${PUB_SAFE}\n` +
-        'Option 1 (recommended — no key leaves your wallet): sign the literal string\n' +
-        `  '${MESSAGE}'\n` +
-        'with an owner wallet (EIP-191 personal_sign) and provide the signature as\n' +
+        'Option 1 (recommended — no key leaves your wallet): sign the Safe message\n' +
+        'with the owners\' wallets and provide the packed signature as\n' +
         '  PUBLICATION_OWNER_SIGNATURE=<0x…> in .env, or as argv[2].\n' +
-        'Option 2 (local test only): set PUBLICATION_OWNER_PRIVATE_KEY and the script signs.',
+        'Option 2 (local test only): set PUBLICATION_OWNER_PRIVATE_KEY and the script\n' +
+        'signs a 1-of-1 Safe for you.',
     );
     process.exit(1);
   }
 
-  // ── Pre-flight: the recovered signer MUST be an owner of the publication Safe ──
-  let signer: string;
+  // ── The proof is the Safe's: pack owner signatures over its SafeMessage ──
   let signature: string;
   if (providedSig) {
     signature = providedSig;
-    signer = await recoverAddress({ hash: MESSAGE_HASH, signature: signature as `0x${string}` });
-    console.log(`signer (recovered from your signature): ${signer}`);
+    console.log(`signature:     provided (Safe encoding, ${signature.length / 2 - 1} bytes)`);
   } else {
     const owner = privateKeyToAccount(`0x${ownerPk.replace(/^0x/, '')}` as `0x${string}`);
-    signature = await owner.signMessage({ message: MESSAGE });
-    signer = owner.address;
-    console.log(`signer:        ${signer}  (signed locally from PUBLICATION_OWNER_PRIVATE_KEY)`);
+    signature = await signSafeMessage({
+      owners: [
+        {
+          address: owner.address,
+          sign: (hash) => owner.signMessage({ message: { raw: hash as Hex } }),
+        },
+      ],
+      chainId: base.id,
+      safe: PUB_SAFE,
+      digest: MESSAGE_HASH,
+      threshold: 1,
+    });
+    console.log(`signer:        ${owner.address}  (1-of-1 Safe, signed locally)`);
   }
   const pub = createPublicClient({ chain: base, transport: http(process.env.BASE_RPC_URL) });
-  const isOwner = await pub.readContract({
+  // ── Pre-flight: the Safe itself must answer the ERC-1271 magic value ──
+  const answer = await pub.readContract({
     address: PUB_SAFE,
-    abi: [{ name: 'isOwner', type: 'function', stateMutability: 'view', inputs: [{ name: 'owner', type: 'address' }], outputs: [{ name: '', type: 'bool' }] }] as const,
-    functionName: 'isOwner',
-    args: [signer as `0x${string}`],
+    abi: IS_VALID_SIGNATURE_ABI as any,
+    functionName: 'isValidSignature',
+    args: [MESSAGE_HASH as Hex, signature as Hex],
   });
-  if (!isOwner) {
-    console.error(`REFUSING: signer ${signer} is NOT an owner of the publication Safe ${PUB_SAFE}`);
+  if (String(answer).toLowerCase() !== SAFE_1271_MAGIC) {
+    console.error(`REFUSING: ${PUB_SAFE} did not validate the signature (answered ${String(answer)})`);
     process.exit(1);
   }
-  console.log(`publication Safe owner ✓`);
+  console.log(`publication Safe ERC-1271 ✓`);
 
   const cfgCid = actionCid('repoint-archive');
   const cid = REPOINT_ACTION_CID;
@@ -121,6 +137,7 @@ async function main() {
     publication: PUBLICATION,
     signature,
     authorSafeAddress: PUB_SAFE,
+    signatureScheme: 'erc1271',
     archiveCid: ARCHIVE_CID,
     preview: false,
     endpoints: {

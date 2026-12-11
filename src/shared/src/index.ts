@@ -38,3 +38,6 @@ export type {
 
 // manuscript — the authored thing: content-item types, canonical form, proof
 export * from './manuscript';
+
+// signature — ERC-1271 Safe signatures over an S2S digest
+export * from './signature';

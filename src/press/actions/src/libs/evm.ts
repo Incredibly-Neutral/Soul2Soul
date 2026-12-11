@@ -547,6 +547,47 @@ export const evmGetCode = async (
     });
 };
 
+/**
+ * The chain id the L2 RPC answers, read once per action invocation.
+ *
+ * A gate proof names the chain it was signed for; a Safe's ERC-1271 domain
+ * carries that chain id, so the verifier must be told the same one. The answer
+ * is cached for the invocation like every other read: one chain cannot change
+ * under a single session. Each RPC URL is tried once, and a total failure
+ * throws rather than inventing a chain.
+ */
+export const evmChainId = async (rpcs?: string[]): Promise<number> => {
+    const urls = rpcs || [];
+    if (urls.length === 0) throw "evmChainId: rpcs array is empty or missing";
+    return cached(`chainId|${urls.join("\n")}`, async () => {
+        const failures: string[] = [];
+        for (const url of urls) {
+            try {
+                const res = await fetchWithTimeout(
+                    url,
+                    {
+                        method: "POST",
+                        headers: { "content-type": "application/json" },
+                        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
+                    },
+                    READ_TIMEOUT_MS,
+                );
+                const body: any = await res.json();
+                if (typeof body?.result === "string") {
+                    const chainId = Number.parseInt(body.result, 16);
+                    if (Number.isFinite(chainId)) return chainId;
+                }
+                throw new Error(body?.error?.message ?? "no chain id in the answer");
+            } catch (error: any) {
+                const msg = `RPC eth_chainId to ${url} failed: ${error?.message || String(error)}`;
+                failures.push(msg);
+                console.log(msg);
+            }
+        }
+        throw new Error(failures.join(" | "));
+    });
+};
+
 export const toHexString = (_cid: string) => {
     // Parse the CID string (CIDv0 Qm... or CIDv1 bafy...) and wrap it in the
     // EIP-1577 ipfs-ns contenthash envelope (0xe3 0x01 + CID bytes).

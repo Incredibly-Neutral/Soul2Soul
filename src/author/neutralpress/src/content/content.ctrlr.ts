@@ -228,8 +228,10 @@ export class ContentController implements IContentController {
 	 * Build a signed S2SContentItem from an Obsidian note and publish it.
 	 * Replaces the old Lens-based storeNoteOnLens.
 	 *
-	 * Signing happens via the 0xobsidian BASE account's EOA (asTypedDataSigner).
-	 * The signed object is stored in frontmatter for later use by the render pipeline.
+	 * Signing happens as the author Safe through its owner EOA
+	 * (`asSafeSigner`): the proof is an ERC-1271 Safe signature, and the press
+	 * verifies it with `isValidSignature`. The signed object is stored in
+	 * frontmatter for later use by the render pipeline.
 	 */
 	async publishContent(file: TFile, subdomain: string): Promise<S2SContentItemV3 | null> {
 		// One sample for both signed dates: on a first publish `creationDate` and
@@ -238,11 +240,13 @@ export class ContentController implements IContentController {
 		const parsed = await this.parseNote(file, now);
 		const baseAccount = this.main.oxo.ctrlr.account['BASE'];
 
-		if (!baseAccount?.signTypedData) {
+		if (!baseAccount?.asSafeSigner) {
 			console.warn('No BASE account available for signing; content not signed');
 			return null;
 		}
 
+		// The builder still takes a TypedDataSigner argument; the Safe signer below
+		// is the one that produces the proof, so this EOA signer is never called.
 		const signer = baseAccount.asTypedDataSigner();
 
 		// Merge summary into custom bag if present
@@ -291,10 +295,12 @@ export class ContentController implements IContentController {
 				signer,
 				noOpEncrypt,
 				// Author is the author Safe's bare address (on-chain msg.sender).
-				// The EOA that signs is a Safe owner, verified off-chain. A note
-				// published before the change records a different spelling of the
-				// same address; the address is the identity.
+				// The proof is the Safe's ERC-1271 signature; the owner EOA that
+				// produces it is never named. A note published before the change
+				// records a different spelling of the same address; the address is
+				// the identity.
 				baseAccount.address,
+				baseAccount.asSafeSigner(),
 			);
 
 			console.log('publishing:', signedItem);

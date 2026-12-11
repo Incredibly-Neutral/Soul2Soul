@@ -48,6 +48,7 @@ import {
 import { authorWrite } from '../src/core/author';
 import { authorSafeState } from '../src/core/author-safe';
 import type { CliContext } from '../src/core/context';
+import { fakeSafeAuthorSigner } from './helpers/safe-author';
 
 const SAFE = '0x934E20411C9E8E92946BD8786D7c3E5bC4DB1387' as Address;
 const EOA = '0x1111111111111111111111111111111111111111' as Address;
@@ -55,7 +56,8 @@ const CID = 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi';
 const PUBLICATION = 'test.soul2soul.eth';
 
 interface CapturedItem {
-  public: { mediaType: string };
+  public: { mediaType: string; author: string };
+  proof: { signer: string; scheme?: string; signature: string };
   bodies: Record<string, string>;
 }
 
@@ -105,8 +107,8 @@ describe('authorWrite signs a folder as a collection', () => {
       signer: {
         getAddress: () => EOA,
         signTypedData: () => Promise.resolve('0x' + '55'.repeat(65)),
-        signMessage: () => Promise.resolve('0x' + '66'.repeat(65)),
       },
+      safeAuthorSigner: (safe: string) => fakeSafeAuthorSigner(safe),
     } as unknown as CliContext;
 
     await authorWrite(ctx, join(dir, COLLECTION_MANIFEST_FILENAME), PUBLICATION, {
@@ -118,6 +120,10 @@ describe('authorWrite signs a folder as a collection', () => {
     const payload = addToKubo.mock.calls[0]?.[0] ?? '';
     const item = JSON.parse(payload) as CapturedItem;
     expect(item.public.mediaType).toBe(COLLECTION_MEDIA_TYPE);
+    // The authorship proof is the author Safe's, not the EOA that owns it.
+    expect(item.public.author).toBe(SAFE);
+    expect(item.proof.scheme).toBe('erc1271');
+    expect(item.proof.signer).toBe(SAFE);
 
     const body = JSON.parse(item.bodies[S2S_BODIES_KEY] ?? '{}') as CapturedBody;
     expect(body.collection?.slug).toBe('book');

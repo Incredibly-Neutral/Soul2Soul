@@ -76,7 +76,7 @@ const m = vi.hoisted(() => {
   };
 
   const safeIntegration = {
-    signWithSigner: vi.fn(async () => 'sig'),
+    signAsSafe: vi.fn(async () => ({ signature: '0xSafeSig', signer: '0xPublicationSafe' })),
     getSafeInfo: vi.fn(() => ({ safeAddress: '0xSafe', s2sPublication: '0xPub' })),
   };
 
@@ -372,7 +372,7 @@ describe('s2s-website-tree-tab', () => {
     expect(root.querySelector('.modal-overlay')).toBeNull();
 
     // Cancel never triggers the reset pipeline.
-    expect(m.safeIntegration.signWithSigner).not.toHaveBeenCalled();
+    expect(m.safeIntegration.signAsSafe).not.toHaveBeenCalled();
   });
 
   it('executes a reset-only through the Lit pipeline and re-syncs to the fresh root', async () => {
@@ -407,12 +407,16 @@ describe('s2s-website-tree-tab', () => {
     resetBtn.click();
     root.querySelector<HTMLButtonElement>('#reset-only-btn')!.click();
 
-    // signWithSigner -> renderwithLitActions(reset: true) -> fresh root saved.
+    // signAsSafe -> renderwithLitActions(reset: true) -> fresh root saved.
     await vi.waitFor(() =>
-      expect(m.safeIntegration.signWithSigner).toHaveBeenCalledWith('lit actions auth'),
+      expect(m.safeIntegration.signAsSafe).toHaveBeenCalledWith('lit actions auth'),
     );
     expect(m.renderwithLitActions).toHaveBeenCalledTimes(1);
     const resetArgs = m.renderwithLitActions.mock.calls[0];
+    // The Safe signature and address reach the Lit input, and the press reads it as 1271.
+    expect(resetArgs[2]).toBe('0xSafeSig');
+    expect(resetArgs[6]).toBe('0xPublicationSafe');
+    expect(resetArgs[16]).toBe('erc1271');
     // 14th positional arg is the reset flag; reset-only passes an empty contentIds list.
     expect(resetArgs[13]).toBe(true);
     expect(resetArgs[8]).toEqual([]);

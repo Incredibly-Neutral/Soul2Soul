@@ -21,6 +21,8 @@ const FACTORY = '0x' + '77'.repeat(20);
 const PUBLICATION = 'alice.soul2soul.eth';
 
 vi.mock('../libs/gates', () => ({
+  authDigest: vi.fn(() => '0x' + 'dd'.repeat(32)),
+  bindVerifyProof: vi.fn(() => async () => true),
   extractSignerAddress: vi.fn(() => '0x' + 'aa'.repeat(20)),
   canReset: vi.fn(async () => true),
 }));
@@ -35,6 +37,7 @@ vi.mock('../libs/ens.factory', () => ({
 }));
 
 vi.mock('../libs/evm', () => ({
+  evmChainId: vi.fn(async () => 8453),
   evmRead: vi.fn(),
   evmWrite: vi.fn(),
   toHexString: (cid: string) => '0x' + cid,

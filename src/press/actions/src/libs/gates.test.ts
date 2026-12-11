@@ -116,3 +116,142 @@ describe('dealInForce', () => {
     await expect(dealInForce(GENESIS, PUBLICATION_MODULE, RPCS)).rejects.toThrow('transport');
   });
 });
+
+// ============================================================================
+// Proof verification — the host's answer to "did this identity sign this?"
+// ============================================================================
+
+import * as ethers from 'ethers5';
+import { IS_VALID_SIGNATURE_ABI, SAFE_1271_MAGIC } from '@s2s/soul2soul-shared/signature';
+import { bindVerifyProof, canPublish } from './gates';
+
+(globalThis as unknown as { ethers: unknown }).ethers = ethers;
+
+const SIGNER = '0x' + 'aa'.repeat(20);
+const OTHER = '0x' + 'bb'.repeat(20);
+const DIGEST = ethers.utils.hashMessage('lit actions auth');
+const CHAIN_ID = 8453;
+
+describe('bindVerifyProof — ERC-1271', () => {
+  beforeEach(() => {
+    vi.mocked(evmRead).mockReset();
+  });
+
+  it('asks the Safe itself, with the auth digest not a re-hash', async () => {
+    vi.mocked(evmRead).mockResolvedValue(SAFE_1271_MAGIC);
+    const verify = bindVerifyProof(RPCS, CHAIN_ID);
+
+    const ok = await verify(
+      { signer: SIGNER, signature: '0x' + '12'.repeat(65), scheme: 'erc1271', chainId: CHAIN_ID },
+      DIGEST,
+    );
+
+    expect(ok).toBe(true);
+    expect(evmRead).toHaveBeenCalledWith(
+      'L2',
+      SIGNER,
+      IS_VALID_SIGNATURE_ABI,
+      'isValidSignature',
+      [DIGEST, '0x' + '12'.repeat(65)],
+      RPCS,
+    );
+  });
+
+  it('refuses any answer that is not the magic value, without recovering an EOA', async () => {
+    vi.mocked(evmRead).mockResolvedValue('0xffffffff');
+    const verify = bindVerifyProof(RPCS, CHAIN_ID);
+
+    await expect(
+      verify(
+        {
+          signer: SIGNER,
+          signature: '0x' + '12'.repeat(65),
+          scheme: 'erc1271',
+          chainId: CHAIN_ID,
+        },
+        DIGEST,
+      ),
+    ).resolves.toBe(false);
+  });
+});
+
+describe('bindVerifyProof — EOA recovery', () => {
+  const key = new ethers.Wallet('0x' + '01'.repeat(32));
+  const signature = ethers.utils.joinSignature(
+    new ethers.utils.SigningKey(key.privateKey).signDigest(DIGEST),
+  );
+
+  it('admits a signature that recovers to the named signer', async () => {
+    const verify = bindVerifyProof(RPCS, CHAIN_ID);
+    await expect(
+      verify({ signer: key.address, signature, scheme: 'eoa', chainId: CHAIN_ID }, DIGEST),
+    ).resolves.toBe(true);
+  });
+
+  it('refuses a proof whose signature recovers to a different address', async () => {
+    const verify = bindVerifyProof(RPCS, CHAIN_ID);
+    await expect(
+      verify({ signer: OTHER, signature, scheme: 'eoa', chainId: CHAIN_ID }, DIGEST),
+    ).resolves.toBe(false);
+  });
+
+  it('refuses a malformed signature instead of throwing', async () => {
+    const verify = bindVerifyProof(RPCS, CHAIN_ID);
+    await expect(
+      verify({ signer: key.address, signature: '0xdead', scheme: 'eoa', chainId: CHAIN_ID }, DIGEST),
+    ).resolves.toBe(false);
+  });
+});
+
+describe('canPublish — identity is checked before the proof', () => {
+  beforeEach(() => {
+    vi.mocked(evmRead).mockReset();
+  });
+
+  it('refuses a proof for another signer before asking isValidSignature', async () => {
+    // The publication says this author Safe may publish; the proof names a
+    // different signer, so the gate refuses without spending the Safe read.
+    vi.mocked(evmRead).mockResolvedValue(true);
+    const verify = bindVerifyProof(RPCS, CHAIN_ID);
+
+    const admitted = await canPublish(
+      SIGNER,
+      PUBLICATION_MODULE,
+      { signer: OTHER, signature: '0x' + '12'.repeat(65), scheme: 'erc1271', chainId: CHAIN_ID },
+      DIGEST,
+      verify,
+      RPCS,
+    );
+
+    expect(admitted).toBe(false);
+    expect(evmRead).toHaveBeenCalledTimes(1);
+    expect(evmRead).toHaveBeenCalledWith(
+      'L2',
+      PUBLICATION_MODULE,
+      expect.any(Array),
+      'canPublish',
+      [SIGNER],
+      RPCS,
+    );
+  });
+
+  it('refuses when the publication admits the Safe but its proof does not verify', async () => {
+    vi.mocked(evmRead).mockResolvedValue(true);
+    const verify = vi.fn(async () => false);
+
+    const admitted = await canPublish(
+      SIGNER,
+      PUBLICATION_MODULE,
+      { signer: SIGNER, signature: '0x' + '12'.repeat(65), scheme: 'erc1271', chainId: CHAIN_ID },
+      DIGEST,
+      verify,
+      RPCS,
+    );
+
+    expect(admitted).toBe(false);
+    expect(verify).toHaveBeenCalledWith(
+      { signer: SIGNER, signature: '0x' + '12'.repeat(65), scheme: 'erc1271', chainId: CHAIN_ID },
+      DIGEST,
+    );
+  });
+});

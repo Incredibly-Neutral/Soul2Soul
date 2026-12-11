@@ -32,7 +32,11 @@ import { createSafeRunner } from '../adapters/tx-runner';
 import { flagBool, flagList, flagString, type ParsedArgs } from '../lib/args';
 import { CliError, UsageError, describeError } from '../lib/errors';
 import { isInteractive, prompt } from '../lib/prompt';
-import { resolveBranchAnswer, resolveRepoAnswer, validateRepoFlag } from '../lib/publication-prompt';
+import {
+  resolveBranchAnswer,
+  resolveRepoAnswer,
+  validateRepoFlag,
+} from '../lib/publication-prompt';
 import type { CommandSpec } from '../lib/command';
 import type { CliContext } from '../core/context';
 import { authorSafeState } from '../core/author-safe';
@@ -74,8 +78,7 @@ export const newPublication: CommandSpec = {
     },
     supported: {
       type: 'boolean',
-      summary:
-        'ask the gateway for a session for the new publication Safe, then create through it',
+      summary: 'ask the gateway for a session for the new publication Safe, then create through it',
     },
   },
   validate(args) {
@@ -99,12 +102,12 @@ export const newPublication: CommandSpec = {
     const authors = flagList(args.flags, 'author');
     const owners = flagList(args.flags, 'owner');
     // The EntryPoint version picks the Safe4337Module inside each Safe's
-    // initializer — i.e. it is part of the Safe's address. 0.6 is only sane
-    // for a bundler that cannot speak 0.7, and the plugin would then get a
-    // different publication Safe, so say so out loud.
+    // initializer — i.e. it is part of the Safe's address. Safe 1.5.0 ships a
+    // 0.7 module only, so a 0.6 bundler cannot host a new publication Safe at
+    // all: refuse before any address is predicted or sent.
     if (ctx.config.entryPoint !== '0.7') {
-      ctx.out.warn(
-        `entryPoint ${ctx.config.entryPoint} — the publication Safes will not match the plugin (which pins 0.7)`,
+      throw new UsageError(
+        `entryPoint ${ctx.config.entryPoint} cannot host a Safe 1.5.0 publication Safe (it has a 0.7 Safe4337Module only) — set entryPoint 0.7 [safe_version_entry_point]`,
       );
     }
 
@@ -138,7 +141,7 @@ export const newPublication: CommandSpec = {
     const author = await authorSafeState(ctx);
     ctx.out.log(`creating publication ${name} (author ${author.address})…`);
 
-    const safeVersion: '1.4.1' | '1.5.0' = '1.4.1';
+    const safeVersion: '1.5.0' = '1.5.0';
     const privateKey = requirePrivateKey(ctx);
     const l1Runner = await createSafeRunner({
       chain: mainnet,
@@ -252,7 +255,9 @@ export const newPublication: CommandSpec = {
       [
         `Created publication ${name}`,
         `  safe (L1=L2) : ${created.safe}`,
-        ...(supported ? [`  support      : session for ${created.safe} on chains ${mainnet.id}, ${base.id}`] : []),
+        ...(supported
+          ? [`  support      : session for ${created.safe} on chains ${mainnet.id}, ${base.id}`]
+          : []),
         `  config       : ${created.configCid}`,
         `  feed         : ${created.feed}`,
         `  store        : ${storePath}`,
@@ -294,7 +299,10 @@ function supportOrigin(ctx: CliContext): string {
 }
 
 /** Both ERC-4337 roles on the gateway, for one chain. */
-function pimlicoOnly(origin: string, chainId: number): {
+function pimlicoOnly(
+  origin: string,
+  chainId: number,
+): {
   bundlerUrl: string;
   paymasterUrl: string;
 } {

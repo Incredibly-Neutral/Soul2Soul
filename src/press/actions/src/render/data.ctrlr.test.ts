@@ -13,6 +13,7 @@ import {
   type CollectionsDrift,
 } from './data.ctrlr';
 import { decryptRaw } from '../libs/decrypt';
+import type { GateProof, ProofVerifier } from '@s2s/soul2soul-shared/gates';
 import { catFile } from '../libs/ipfs.factory';
 import {
   fetchByPublication,
@@ -753,11 +754,20 @@ const encBody = (overrides: Record<string, unknown> = {}) =>
 
 const renderTpl = { reference: 'post', file: 'post', path: '/{slug}/' } as any;
 
+const PROOF: GateProof = {
+  signer: AUTHOR.address,
+  signature: '0xsig',
+  scheme: 'eoa',
+  chainId: 8453,
+};
+const VERIFY_PROOF: ProofVerifier = async () => true;
+const AUTH = { proof: PROOF, digest: '0xdigest', verifyProof: VERIFY_PROOF };
+
 const runInit = (body: any) =>
   initTemplateData(
     { pkp: 'pkp', gateway: 'gateway' } as any,
     AUTHOR.address,
-    AUTHOR.address,
+    AUTH,
     renderTpl,
     body,
     'module',

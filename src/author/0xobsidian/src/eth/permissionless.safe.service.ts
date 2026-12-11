@@ -4,8 +4,9 @@ import {
 } from "permissionless/accounts";
 import { createSmartAccountClient } from "permissionless";
 import { createPimlicoClient } from "permissionless/clients/pimlico";
-import { createPublicClient, encodeFunctionData, http, keccak256, parseEther, toBytes, zeroAddress } from "viem";
+import { createPublicClient, encodeFunctionData, hashMessage, http, keccak256, parseAbi, parseEther, toBytes, zeroAddress } from "viem";
 import { privateKeyToAccount  } from "viem/accounts";
+import { signSafeMessage, type SafeSignatureSigner } from "@s2s/soul2soul-shared";
 import { IMainController } from "../main.ctrlr.js";
 import { getChainId, getNetwork, getRPCUrl, getScanApi, getViemChainById, getViemChainByName } from "./chains.factory.js";
 import { JsonRpcProvider } from "ethers";
@@ -20,10 +21,10 @@ const ENTRYPOINT_ADDRESS_V07 = "0x0000000071727De22E5E9d8BAf0edAc6f37da032";
 // address. Leaving them to permissionless' defaults lets a dependency bump
 // silently move every author's Safe (and invalidate stored `user.safe` values).
 // Same version/addresses as author-cli's `author-safe.ts`.
-const SAFE_VERSION = "1.4.1" as const;
+const SAFE_VERSION = "1.5.0" as const;
 const SAFE_ENTRY_POINT = { address: ENTRYPOINT_ADDRESS_V07, version: "0.7" } as const;
-const SAFE_SINGLETON_L2 = "0x29fcB43b46531BcA003ddC8FCB67FFE91900C762" as const; // SafeL2 v1.4.1
-const SAFE_PROXY_FACTORY = "0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67" as const;
+const SAFE_SINGLETON_L2 = "0xEdd160fEBBD92E350D4D398fb636302fccd67C7e" as const; // SafeL2 v1.5.0
+const SAFE_PROXY_FACTORY = "0x14F2982D601c9458F93bd70B218933A6f8165e7b" as const;
 
 interface InternalTransaction {
   contractAddress: `0x${string}`;
@@ -50,6 +51,7 @@ export interface IPermissionlessSafeService {
 
   updateSigner: (pk: string) => Promise<string>;
   signMessage: (message: string) => Promise<string>;
+  asSafeSigner: () => SafeSignatureSigner;
   connectToFreshSafe: (salt: string) => Promise<string>;
   connectToExistingSafe: (safe_address: `0x${string}`) => Promise<string>;
   genericRead: (address: `0x${string}`, abi: string, method: string, args: string[]) => Promise<any>;
@@ -121,8 +123,61 @@ export class PermissionlessSafeService implements IPermissionlessSafeService {
     return this.signer.address;
   }
 
+  /**
+   * Sign as the Safe, never as the owner EOA.
+   *
+   * The request message becomes an ERC-1271 Safe signature: the digest of
+   * `hashMessage(message)`, signed by this plugin's owner key and packed the
+   * way the Safe's fallback handler expects. The press verifies it with
+   * `isValidSignature`, so `msg.sender` and the proof name the same address.
+   */
   async signMessage(message: string): Promise<string> {
-      return await this.signer.signMessage({ message });
+    return this.signDigest(hashMessage(message));
+  }
+
+  /** The Safe as a `SafeSignatureSigner` — the manuscript proof path. */
+  asSafeSigner(): SafeSignatureSigner {
+    return {
+      safe: this.address,
+      sign: (digest) => this.signDigest(digest),
+    };
+  }
+
+  /**
+   * A packed ERC-1271 signature over `digest`, from the one owner key this
+   * plugin holds. Refuse a Safe that asks for more signatures than one, naming
+   * the threshold: the remaining signatures live in the Safe app.
+   */
+  private async signDigest(digest: string): Promise<string> {
+    const threshold = await this.safeThreshold();
+    if (threshold > 1) {
+      throw new Error(
+        `the author Safe ${this.address} requires ${threshold} signatures and this plugin holds one — collect the other signature${threshold === 2 ? "" : "s"} in the Safe app, then publish again`,
+      );
+    }
+    return signSafeMessage({
+      owners: [
+        {
+          address: this.signer.address,
+          // The eth_sign form: a personal signature over the SafeMessage hash.
+          // signSafeMessage applies Safe's +4 to `v`.
+          sign: (hash) => this.signer.signMessage({ message: { raw: hash as `0x${string}` } }),
+        },
+      ],
+      chainId: this.chainId,
+      safe: this.address,
+      digest,
+      threshold,
+    });
+  }
+
+  private async safeThreshold(): Promise<number> {
+    const threshold = await this.publicClient.readContract({
+      address: this.address,
+      abi: parseAbi(["function getThreshold() view returns (uint256)"]),
+      functionName: "getThreshold",
+    });
+    return Number(threshold);
   }
   
   async isDeployed(address?: string): Promise<boolean> {
@@ -187,7 +242,7 @@ export class PermissionlessSafeService implements IPermissionlessSafeService {
         version: SAFE_VERSION,
         entryPoint: SAFE_ENTRY_POINT,
         saltNonce: BigInt(keccak256(toBytes(salt))),
-        safeSingletonAddress: SAFE_SINGLETON_L2, // SafeL2 v1.4.1 on Base
+        safeSingletonAddress: SAFE_SINGLETON_L2, // SafeL2 v1.5.0 on Base
         safeProxyFactoryAddress: SAFE_PROXY_FACTORY
       });
 
@@ -204,7 +259,7 @@ export class PermissionlessSafeService implements IPermissionlessSafeService {
       version: SAFE_VERSION,
       entryPoint: SAFE_ENTRY_POINT,
       address: safe_address, 
-      safeSingletonAddress: SAFE_SINGLETON_L2, // SafeL2 v1.4.1 on Base
+      safeSingletonAddress: SAFE_SINGLETON_L2, // SafeL2 v1.5.0 on Base
       // safeProxyFactoryAddress: SAFE_PROXY_FACTORY
     });
 
@@ -232,7 +287,7 @@ export class PermissionlessSafeService implements IPermissionlessSafeService {
 
     // Predict the same address connectToFreshSafe would deploy: same pinned
     // version/entry point/singleton/factory (omitting any of them falls back to
-    // permissionless' defaults, which are the L1 singleton for 1.4.1 and thus a
+    // permissionless' defaults, which are the L1 singleton for 1.5.0 and thus a
     // different address).
     const tempAccount = await toSafeSmartAccount({
       client: this.publicClient,
@@ -547,7 +602,11 @@ export class PermissionlessSafeService implements IPermissionlessSafeService {
   //   return "";
   // }
 
-    // ── Typed data signing (delegates to EOA, needed by neutralpress) ──
+    // ── Typed data signing (EOA delegate) ──
+    //
+    // Neutralpress still passes a `TypedDataSigner` to buildSignedContentItem
+    // because that argument is required, but the manuscript proof goes through
+    // `asSafeSigner()` and this EOA signature is never used as one.
 
   signTypedData(
     domain: any,

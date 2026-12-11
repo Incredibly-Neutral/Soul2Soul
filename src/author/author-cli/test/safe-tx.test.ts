@@ -18,8 +18,8 @@ import {
   type Hex,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
+import assert from 'node:assert/strict';
 import { describe, expect, it } from 'vitest';
-
 import { safeAbi } from '@s2s/soul2soul-shared';
 
 import {
@@ -295,7 +295,10 @@ describe('swapOwnerData', () => {
   });
 
   it('carries no threshold, so the swap cannot move it', () => {
-    const decoded = decodeFunctionData({ abi: safeAbi, data: swapOwnerData(OWNER_A, OWNER_B, TARGET) });
+    const decoded = decodeFunctionData({
+      abi: safeAbi,
+      data: swapOwnerData(OWNER_A, OWNER_B, TARGET),
+    });
     expect(decoded.args).toHaveLength(3);
   });
 });
@@ -369,7 +372,11 @@ describe('packVerifiedSignatures', () => {
   it('refuses a signature that does not recover to the signer it is filed under', async () => {
     const wrong = await stranger.signMessage({ message: { raw: SAFE_TX_HASH } });
     try {
-      await packVerifiedSignatures([accountA.address], new Map([[accountA.address, wrong]]), SAFE_TX_HASH);
+      await packVerifiedSignatures(
+        [accountA.address],
+        new Map([[accountA.address, wrong]]),
+        SAFE_TX_HASH,
+      );
       expect.unreachable('should have thrown');
     } catch (err) {
       expect((err as CliError).code).toBe('signature_not_owner');
@@ -386,7 +393,11 @@ describe('packVerifiedSignatures', () => {
     const message = await accountA.signMessage({ message: { raw: SAFE_TX_HASH } });
     const flagged = withV(message, message.endsWith('1b') ? 0x1f : 0x20);
     expect(
-      await packVerifiedSignatures([accountA.address], new Map([[accountA.address, flagged]]), SAFE_TX_HASH),
+      await packVerifiedSignatures(
+        [accountA.address],
+        new Map([[accountA.address, flagged]]),
+        SAFE_TX_HASH,
+      ),
     ).toBe(flagged);
   });
 
@@ -446,7 +457,18 @@ describe('execTransactionArgs', () => {
       data: execTransactionArgs(record, '0xdead').data,
     });
     expect(decoded.functionName).toBe('execTransaction');
-    expect(decoded.args).toEqual([SAFE, 0n, ADD_OWNER_TX.data, 0, 0n, 0n, 0n, ZERO, ZERO, '0xdead']);
+    expect(decoded.args).toEqual([
+      SAFE,
+      0n,
+      ADD_OWNER_TX.data,
+      0,
+      0n,
+      0n,
+      0n,
+      ZERO,
+      ZERO,
+      '0xdead',
+    ]);
   });
 
   it("re-encodes the record's own gas fields, or the hash the owners signed changes", () => {
@@ -640,7 +662,9 @@ describe('makeSafeTxService', () => {
     // A page of exactly the size it asked for, with no `next`: the service may
     // have truncated it, so "nothing at that nonce" is not an answer yet.
     const { fetchImpl } = fakeFetch([
-      { body: { count: 100, next: null, results: Array.from({ length: 100 }, () => recordFor(7)) } },
+      {
+        body: { count: 100, next: null, results: Array.from({ length: 100 }, () => recordFor(7)) },
+      },
     ]);
 
     const { complete } = await makeSafeTxService({
@@ -718,12 +742,40 @@ describe('makeSafeTxService', () => {
       threshold: 2,
       singleton: SAFE_L2_SINGLETON,
       fallbackHandler: SAFE_FALLBACK_HANDLER,
-      implementationVersion: '1.4.1',
+      implementationVersion: '1.5.0',
       delegate: SAFE,
     });
     // No module claim: this caller did not state one, and the service serves
     // whatever it is told as the Safe's real module set.
     expect(calls[1]?.body).not.toHaveProperty('modules');
+  });
+
+  it('registers a 1.4.1 Safe with the pair that version deployed', async () => {
+    const { fetchImpl, calls } = fakeFetch([{ status: 404 }, { status: 201, body: {} }]);
+    await makeSafeTxService({ config: configWith({ url: BASE }), fetchImpl }).register(SAFE, {
+      owners: [OWNER_A],
+      threshold: 1,
+      version: '1.4.1',
+    });
+    expect(calls[1]?.body).toMatchObject({
+      singleton: '0x29fcB43b46531BcA003ddC8FCB67FFE91900C762',
+      fallbackHandler: '0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99',
+      implementationVersion: '1.4.1',
+    });
+  });
+
+  it('refuses a version it has no pinned singleton and handler for', async () => {
+    const { fetchImpl, calls } = fakeFetch([{ status: 404 }]);
+    await assert.rejects(
+      makeSafeTxService({ config: configWith({ url: BASE }), fetchImpl }).register(SAFE, {
+        owners: [OWNER_A],
+        threshold: 1,
+        version: '1.3.0',
+      }),
+      /no pinned singleton/,
+    );
+    // The GET found no entry; nothing was posted for a version it cannot describe.
+    expect(calls).toHaveLength(1);
   });
 
   it('declares the modules the caller names rather than asserting none', async () => {
@@ -1043,10 +1095,7 @@ describe('makeSafeTxService', () => {
   });
 
   it('refuses to confirm when the read answers a different proposal', async () => {
-    const { fetchImpl, calls } = fakeFetch([
-      { body: recordFor(8) },
-      { status: 201, body: {} },
-    ]);
+    const { fetchImpl, calls } = fakeFetch([{ body: recordFor(8) }, { status: 201, body: {} }]);
     try {
       await makeSafeTxService({ config: configWith({ url: BASE }), fetchImpl }).confirm({
         safe: SAFE,
