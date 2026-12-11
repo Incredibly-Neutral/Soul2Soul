@@ -919,11 +919,14 @@ local note is needed, and derives the page job from the publication config plus 
 (index and listing pages) that the same config names. The action renders those and writes the new
 root CID to the name on both chains; the rest of the tree is left as it stands.
 
-The page ADD is gated by `canPublish(author Safe)` — the module's `canPublish` plus
-`isOwnerAt(author Safe, the EOA recovered from the Lit signature)`. The author Safe's own EOA signs,
-so a publication Safe owned by the author Safe does not need that EOA on its owner list. A page
+The page ADD is gated by `canPublish(author Safe)`. The CLI signs `lit actions auth` as the author
+Safe: `SafeAuthorSigner` reads the Safe's owners and threshold, signs the `SafeMessage`, and packs
+the owner signatures, and the render call passes `signatureScheme: 'erc1271'`. The action hands the
+proof to the verifier, which asks the Safe's `isValidSignature`; the Safe's threshold decides. A
+publication Safe owned by the author Safe needs no EOA on its owner list. A page
 already at its destination is a refresh and asks nothing. A genesis whose author Safe refuses,
-because the signing EOA does not own it, fails as `publish_failed` with the action's words.
+because the proof does not verify or the Safe is over threshold, fails as `publish_failed` with the
+action's words.
 
 A render that throws or reports failure is `publish_failed` with the action's own words. A root-CID
 write the trace does not report, or reports as failed, is one warning and never fails the command.
@@ -986,7 +989,21 @@ undeployed on mainnet until a publication needs it — the plugin's asymmetry,
 reproduced deliberately. `author init` is idempotent, deploys the Safe when it is not live, and
 installs the author contracts on it
 ([below](#installing-the-author-contracts)); `author new` does the same inline, after the key is
-filed. Both steps need an L2 RPC; `init` also needs an ERC-4337 endpoint, and there is no local
+filed.
+
+A Safe already deployed at 1.4.1 keeps its address; the version is a storage slot, not part of the
+proxy. It is moved once to 1.5.0 by Safe's canonical `SafeMigration` at
+`0x6439e7ABD8Bb915A5263094784C5CF561c4172AC`, called through a DELEGATECALL to
+`migrateL2WithFallbackHandler()`, which writes slot 0 and the handler slot. The operator script
+(`src/author/contracts/scripts/migrate-safes.ts`) reads `SAFE_L2_SINGLETON()`,
+`SAFE_FALLBACK_HANDLER()` and `SAFE_SINGLETON()` on that contract, refuses unless the pinned 1.5.0
+pair is named and the Safe answers `VERSION() == "1.4.1"`, and verifies `VERSION() == "1.5.0"` and
+the handler `0x3EfCBb83A4A7AfcB4F68D501E2c2203a38be77f4` after execution. The 1.5.0 singleton is
+`0xEdd160fEBBD92E350D4D398fb636302fccd67C7e`. The move matters for the proof: ERC-1271 over a
+`SafeMessage` is answered by the CompatibilityFallbackHandler, and it binds the signature to the
+chain id and the Safe's address.
+
+Both steps need an L2 RPC; `init` also needs an ERC-4337 endpoint, and there is no local
 Pimlico key for one. A live support session is the endpoint: it supplies
 `<gateway>/pimlico/rpc/<chainId>` for both roles, which is how a fresh `author new -s` deploys with
 nothing stored locally. `S2S_BUNDLER_URL` / `S2S_PAYMASTER_URL` (or `config set bundler.url` /
@@ -1462,9 +1479,9 @@ The order is fixed, and the first write only happens once the slot guard is prov
    the previous-generation drafts module on the Safe's enabled list, and only on the run that
    moves the guard, so a repeat cannot copy the log twice. A module the Safe never enabled is not
    a source: the enabled list is what names it. Versions carried in this way hold block `0`, which
-   is no height to judge ownership at, so the draft gate answers with the Safe's live owner set and
-   reports that it did: an absorbed version is judged against who owns the Safe now, and opens for a
-   current owner — see [SPEC-author-drafts](SPEC-author-drafts.md).
+   is no block to judge ownership at; the draft gate verifies the Safe's proof and reports the
+   append block as provenance. An absorbed version is not a different kind of version — see
+   [SPEC-author-drafts](SPEC-author-drafts.md).
 4. **Move the guard, enable both modules, disable the old ones, in that order.** A Safe that is
    not solely owned by this key stops at `pending-safe` with the whole sequence in `safeTxs`: the
    absorb pages, `setGuard`, the enables, the disables. Absorb runs before `setGuard`, so the old
@@ -1879,11 +1896,11 @@ order past the end, and a genesis the log does not know — the module answers t
 messages name `s2s drafts list`, which prints the refs that do work.
 
 The read is the row, the item at its latest `cid`, and — when the item says `encryption: true` — the
-GATES-1 decrypt action. The signature is a **personal message**, `signMessage('lit actions auth')`,
-not a raw digest: the action recovers it with EIP-191, so a typed-data or digest signature would
-recover a different address. The parameters are the protocol PKP (`ctx.protocolInfo.pkp`), the row's
+GATES-1 decrypt action. The signature is a **SafeMessage**, packed from the Safe's owners (or the
+owner key's EIP-191 signature when the EOA is the identity the gate was asked about), and the action
+verifies it for the row's `author` Safe — ERC-1271 over the Safe's threshold. The parameters are the protocol PKP (`ctx.protocolInfo.pkp`), the row's
 `author` Safe, its genesis and the L2 endpoints. Nothing here is a new primitive: the action owns the
-gating (the genesis is in that Safe's log, the signer was an owner when the version landed) and the
+gating (the genesis is in that Safe's log, the proof verifies for that Safe) and the
 CLI only carries the request and the refusal. A plaintext item is copied as it stands and Lit is not
 asked: its bytes are public, and an action that refuses what was never closed answers a reason that
 is not a problem.
@@ -2078,7 +2095,7 @@ lists the env names; every one is also settable in a config file as a dotted pat
 
 | Env var | Required | Default | Purpose |
 |---|---|---|---|
-| `S2S_PRIVATE_KEY` | authoring | — | EOA signer key. Signs (EIP-712 content items, `lit actions auth`) and **owns the author Safe** — it is never the on-chain author identity (that is the Safe, INV-10). |
+| `S2S_PRIVATE_KEY` | authoring | — | EOA signer key. Signs the Safe's messages (EIP-712 content items, `lit actions auth`) and **owns the author Safe** — it is never the on-chain author identity (that is the Safe, INV-10); the proof names the Safe. |
 | `LIT_ACCOUNT_KEY` | authoring | — | Lit master/network key (LitService account). |
 | `LIT_USAGE_KEY` | render paths; `encryption: true` notes | — | Lit usage key passed to the action runs, and the key the encrypt seam (`core/encrypt.ts`) passes to `LitService.encrypt`. |
 | `GITHUB_TOKEN` / `S2S_GITHUB_TOKEN` | `new` | — | GitHub token for the assets/config build (`ConfigBuilder`). |
@@ -2147,9 +2164,10 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
 
 - **offer / publish / revoke** — the **author Safe** (`0x7907…`, derived from `s2s_${eoa}`,
   owned by the EOA) is the actor. `makeOffer`/`retract` are ERC-4337 userOps through the bundler,
-  so `msg.sender` — and therefore `genesisAuthor` — is the Safe. The EOA is the **signer only**:
-  it signs the EIP-712 content item (`proof.signer`), signs `lit actions auth` for the render
-  gates (which then check `isOwner(authorSafe, recovered)`), and owns the Safe. Sending an author
+  so `msg.sender` — and therefore `genesisAuthor` — is the Safe. The key is the **signer only**: it
+  signs the Safe's `SafeMessage` for the content item and for `lit actions auth`, and the proof the
+  gates see names the Safe (`scheme: 'erc1271'`), so the verifier asks the Safe and the Safe's
+  threshold answers. A Safe over threshold is refused before signing (`assertCanSign`). Sending an author
   write from the EOA reverts `OnlySafe()` on a genesis's first version and would permanently
   write `genesisAuthor = EOA`, locking the Safe and 0xobsidian out of that document.
   (`preview` writes nothing on chain and asks no gate: it reads the publication module's `getLatest`

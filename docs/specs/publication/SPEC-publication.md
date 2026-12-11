@@ -46,7 +46,8 @@ it. The right ends when the offer ends; nothing already read is recalled.
 
 Note (this implementation): the press admits a preview's caller once through `canPreview`, and
 decrypts each item while the module's `canRead(genesis, safe)` holds it. `canPreview` admits a
-listed reviewer through the module's `canReview` and an owner of the publication Safe, and it
+listed reviewer through the module's `canReview` and the publication Safe itself, each proving its
+identity by signature, and it
 requires an agreement or an offer, so the reviewer's right ends when the offer does. It also admits
 the manuscript's author, named by the publication's `authorOf` and proved by the drafts log and
 `canAuthor`, only while an agreement or an offer holds: a genesis the publication declined or never

@@ -21,17 +21,26 @@ GATES-6 are constraints on all of them: gates do not move, and ledger state is r
 The author MUST be able to decrypt their own manuscript at any time. No agreement, whitelist or
 gate result MAY be required for it.
 
-Note (this implementation): ownership is one primitive, `isOwnerAt`, in `src/shared/src/gates`:
-it takes the author Safe, the signer and an optional block, and asks the Safe's owner-history module
-at a block above 0, the Safe's live `isOwner` otherwise. `canPublish` and `canReset` ask the live
-question, because a write is being admitted now. The author's own read is `canAuthor`, which takes the
-author Safe, resolves its drafts log and owner-history module from the Safe's own enabled-module
-list, requires the drafts log to name that Safe for the genesis, and answers ownership. `canAuthor`
-is the author-side half of `canRead`: `canRead` asks the publication to admit the reader, then
-admits on either `canAuthor` or live ownership of the reader Safe it named, since the publication
-Safe and a reviewer Safe are holders, not authors, and a holder may ask for a build of manuscripts
-they do not own (GATES-4). `canAuthor` asks only the ownership question, since a draft was never
-offered and no agreement is involved.
+Note (this implementation): a caller proves its identity by a signature, not by an owner lookup.
+Every gate that admits an identity takes a `GateProof` — `{ signer, signature, scheme?, chainId }` —
+the digest that was signed, and the host's `ProofVerifier`. The verifier answers "did this identity
+sign this digest?": for a Safe (`scheme: 'erc1271'`) it asks the Safe's own `isValidSignature`, so
+the Safe's threshold is the ownership rule; for an EOA it recovers the signer and compares. A proof
+whose `signer` is not the identity the gate wanted is refused before the verifier is called. The
+gates in `src/shared/src/gates` never read a key and never ask who owns a Safe; `isOwnerAt`, the
+owner-set read and the append-block rule are gone.
+
+The author's own read is `canAuthor`, which takes the author Safe, resolves its drafts log from the
+Safe's own enabled-module list (reporting the owner-history module when the Safe runs one), requires
+the drafts log to name that Safe for the genesis, and requires the proof to verify over the digest.
+`canAuthor` is the author-side half of `canRead`: `canRead` asks the publication's own
+`canRead(genesis, proof.signer)`, then admits the proof when the drafts log names the signer and the
+proof verifies; a genesis the log names for that Safe but a proof that does not verify is a refusal,
+not a fall through to a generic proof. Every other admitted identity — the publication Safe and a
+reviewer — signs for itself, and the publication already admitted it. `canPublish` requires the
+proof's signer to be the author Safe and the proof to verify, because a write is being admitted now;
+`canReset` requires the publication Safe the same way. A holder may ask for a build of manuscripts they do not own
+(GATES-4).
 
 The preview gate is `canPreview`, beside `canRead` and `canReview`. Every path requires the genesis
 to sit under an agreement or an offer: `hasAgreement` and `hasOffer` are read first, and when neither
@@ -40,44 +49,39 @@ this order. A listed reviewer, by the contract's `canReview(genesis, who)`, whic
 agreement or an offer; a reviewer's yes is the admission on its own. The manuscript's author. The
 publication module's `authorOf(genesis)` is the publication's recorded author of the genesis, written
 by the first `makeOffer`, not the writer of any append; the author Safe's drafts log must then name
-that same Safe, which is what proves the writer, and `canAuthor` admits the signer as an owner at the
-append block. An owner of the publication Safe, taken from the module's own `safe()` getter and asked
-live through `isOwner`, under the same agreement-or-offer condition. The author path is reached
-before the owner path, and an `authorOf` that answers nothing usable, or a drafts log that names
-another Safe, refuses the author path alone. No failed read admits: a throw or a non-`true` answer
+that same Safe, which is what proves the writer, and the proof must verify for that Safe. The
+publication Safe itself, taken from the module's own `safe()` getter, must be the proof's signer and
+the proof must verify, under the same agreement-or-offer condition. The author path is reached
+before the publication-Safe path, and an `authorOf` that answers nothing usable, or a drafts log that
+names another Safe, refuses the author path alone. No failed read admits: a throw or a non-`true` answer
 refuses the question it was asked, and a `safe()` that fails or is not a usable address refuses the
-owner path alone, since a listed reviewer's yes stands without it.
+publication-Safe path alone, since a listed reviewer's yes stands without it.
 
 What that admits: a preview lasts exactly as long as the deal it rests on. An author previews a
 genesis that is under an agreement or an offer, including the offer they made that is still open. A
 genesis whose offer was declined or retracted, or that the publication never recorded, is refused to
 everyone, the author included, and the render's preview revoke guard would drop the page anyway. A
-publication's owner or a listed reviewer reads a manuscript between the offer and the agreement. A
+A listed reviewer of the publication, or the publication Safe, reads a manuscript between the offer and the agreement. A
 publish decrypts through `hasAgreement` (GATES-3), not `canRead`.
 
-`canAuthor` answers at the append block. Where the drafts log's `blocksOf(genesis)` gives a finite
-block above 0, the owner history answers `isOwnerAt` there: a key rotated out still reads what it
-wrote, and a key added afterwards does not read what it did not. Where the log gives 0 — a version
-older than the block field, or one carried in by `absorb()` — or no usable block list, there is no
-height to judge at, and the gate answers with the Safe's live owner set, read inside the gate: a
-missing height must not deny access. That is the only path on which the present tense answers, and
-its answer moves with every rotation. `canAuthorVerdict` returns that answer with what it read: the
-block it judged at, which set answered (`append-block` or `live`), the modules, and the entry author.
-A Safe whose modules cannot be resolved is a refusal, not a live answer: without the drafts log there
-is no `authorOf` and no height. The owner-history module is the other half of that refusal, but it
-bites only where a block does: a Safe that runs none is refused at a positive append block, with the
-missing module named, because nothing there says who owned the Safe then, while the missing-height
-path still answers live, since the live owner set needs no history at all. The append block also
-bounds the answer, since history starts at the Safe's era 0 and a rotation the guard missed stretches
-the tenure it should have ended.
+`canAuthorVerdict` returns the answer with what it read: the modules, the entry author and the
+append block. The block is provenance only. It is reported wherever the drafts log's
+`blocksOf(genesis)` answered a usable list, including on a refusal that got that far; it is absent
+when the list was unreadable. The proof is verified against the Safe's current threshold, never
+against an owner set at that block, so a key rotated out still reads what it wrote because the Safe
+is still the same Safe, and a version the log records with no block — older than the block field, or
+carried in by `absorb()` — opens on the same proof as any other. A Safe whose modules cannot be
+resolved is a refusal: without the drafts log there is no `authorOf`. The owner-history module is
+optional and its presence changes no decision; the verdict reports it because module resolution found
+it.
 
 The drafts decrypt path calls `canAuthorVerdict` rather than composing the reads, so nothing is
-resolved twice in one execution. On the append-block path it reads the entry at the block the verdict
-names, from the drafts module the verdict carries, so the ciphertext it opens and the owner set it
-was judged under are one version. On the live path there is no height to pin to and the entry is read
-at the head, the same present the answer was given in. It then requires the blob's own signed
-`public.author` to equal the Safe: `append` is `onlySafe`, so anyone may log another author's genesis
-and ciphertext CID in their own module, and only the blob's signed author refuses that.
+resolved twice in one execution. It reads the entry at the block the verdict reports when that block
+is above 0, from the drafts module the verdict carries, and at the head when the log recorded no
+usable block. The pin keeps the entry and the verdict on one version; it is not an ownership
+judgment. It then requires the blob's own signed `public.author` to equal the Safe: `append` is
+`onlySafe`, so anyone may log another author's genesis and ciphertext CID in their own module, and
+only the blob's signed author refuses that.
 
 ## GATES-2 — reviewers, until the offer ends
 
@@ -89,7 +93,7 @@ Note: what was decrypted before the end stays decrypted. The gate governs future
 memory.
 
 Note (this implementation): that window is what the preview gate opens, to a listed reviewer through
-the contract's `canReview` and to an owner of the publication Safe through its live owner set. Both
+the contract's `canReview` and to the publication Safe itself, whose proof must verify. Both
 readings end when the offer or the agreement does. The manuscript's author is admitted on the same
 condition, not outside it: `canPreview` requires an agreement or an offer for every path, so a
 genesis the publication declined is refused to its author too. GATES-1's unconditional read is the
@@ -155,7 +159,7 @@ absent from the public docs.
 
 The update action is gated per page rather than per request. Adding a page, meaning writing a
 genesis to a destination path that does not already carry it, requires `canPublish`, which admits
-the author Safe and asks `isOwnerAt` of the signer with no block. Refreshing a page, meaning the
+the author Safe and requires the proof's signer to be that Safe and the proof to verify. Refreshing a page, meaning the
 destination path already carries that genesis, is ungated. Removing a path is ungated and allowed
 only while the page's genesis is out of force, read through the shared `isOutOfForce`. A reset keeps
 `canReset` and is unchanged.

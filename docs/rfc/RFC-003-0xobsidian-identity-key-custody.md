@@ -9,6 +9,11 @@
 >
 > **Status: Track A — DONE (see `src/keystore/` and `SPEC-author-identity`). Only Track B (DID identity)
 > remains open.**
+> **Superseded in part (2026-12):** the auth boundary below has moved. Gates admit a Safe by its own
+> ERC-1271 `isValidSignature` over the Safe's threshold, and every Lit input carries
+> `signatureScheme: 'erc1271'`. Passages that say the gates recover an owner EOA for
+> `"lit actions auth"` describe the old boundary and are kept as history; see
+> `docs/specs/gates/SPEC-gates.md`.
 > **Context:** today identity *is* the keypair. `OXOUser` runs `ethers.Wallet.createRandom()` →
 > EOA → `private_key` stored **in plaintext in `data.json`**, with the Lens account and Safe derived
 > off that EOA afterward. Provenance signs `did:pkh:eip155:8453:<addr>` derived from this key. The
@@ -107,9 +112,9 @@ Ethereum wallet from a passkey." The two real options it actually means:
 - **(ii) Passkey *is* the signer via a smart account** — ERC-4337 account with a WebAuthn/P-256
   validator; no EOA at all. This is the version that removes exportable key material. **But** it
   changes the signature scheme: the author no longer produces the EOA `"lit actions auth"` signature
-  the Lit gates recover (INV-1, `canPublish`/`canRead` expect an author-Safe owner EOA). So (ii)
-  ripples into the **Lit auth/gate boundary** — not contained to 0xobsidian. We already use 4337
-  Safes, so it's feasible, but it's an auth-boundary change, not a local one.
+  the Lit gates recover (INV-1). That half is settled: the gates now take a proof over the Safe and
+  ask ERC-1271, so a passkey-backed smart account that signs for itself fits the same shape. The
+  remaining cost is custody and recovery, not the gate.
 
 **Decision required before building B:** B1 yes; for B2 pick (i) [gate a key, easier, key still
 exists] vs (ii) [passkey-signed smart account, removes the key, touches INV-1]. They are different
@@ -124,8 +129,9 @@ projects with different blast radii. Do not start B without naming which.
 2. **Decide B2 (i) vs (ii)** explicitly — still open (passkey-as-signer, separate from the DID
    method question).
 3. ~~Resolver/derivation step: DID → current signing key/account~~ **Settled: the DID names the
-   owner EOA directly** (`did:ethr:0xKEY`). Not the account. Reverse-lookup is then free (a
-   recovered signature's address *is* the DID's key, just prepend `did:ethr:`), and rotation is a
+   owner EOA directly** (`did:ethr:0xKEY`). Not the account. Reverse-lookup is then free for an EOA
+   proof (a recovered signature's address *is* the DID's key, just prepend `did:ethr:`); an author
+   proof names the Safe, and the Safe is found from the content, not from the signature. Rotation is a
    registry update to the EOA's record — it does not touch any account. If gasless/paymaster support
    is later added for authors, the EOA gets a smart account to transact *through*; that smart account
    is an execution vehicle the EOA controls, not a new identity, and does not change what the DID

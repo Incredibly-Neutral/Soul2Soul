@@ -231,7 +231,8 @@ location. The `remove` array flows through `renderwithLitActions` unchanged into
 | field               | type                                           | source      | notes                                         |
 | ------------------- | ---------------------------------------------- | ----------- | --------------------------------------------- |
 | `job`               | `S2SJob`                                       | prep output | `{ id, templateConfig, templateData?, html }` |
-| `signature`         | hex sig over `hashMessage("lit actions auth")` | caller      | INV-1; recovered to `signerAddress`           |
+| `signature`         | hex sig over `hashMessage("lit actions auth")` | caller      | INV-1; recovery for an EOA, ERC-1271 for a Safe |
+| `signatureScheme`   | `'eoa' \| 'erc1271'`                          | caller      | which verifier answers; absent means `'eoa'`  |
 | `authorSafeAddress` | `address`                                      | caller      |                                               |
 | `configCid`         | `string?`                                      | caller      |                                               |
 | `publication`       | ENS name                                       | caller      |                                               |
@@ -244,7 +245,12 @@ decryption, or when the genesis is out of force for this mode.
 
 **Sequence (each step is an assertion point for tests):**
 
-1. `extractSignerAddress(hashMessage("lit actions auth"), signature)` → `signerAddress` (INV-1)
+1. build the caller's `proof`: `{ signer: authorSafeAddress, signature, scheme:
+   input.signatureScheme ?? 'eoa', chainId }`, with digest `authDigest()`
+   (`hashMessage("lit actions auth")`) and `bindVerifyProof` as the verifier (INV-1). An EOA is
+   proved by recovery; a Safe by its own `isValidSignature`, so the Safe's threshold answers and no
+   owner is looked up. `signerAddress` is `proof.signer` throughout — the Safe under `erc1271` —
+   never a recovered owner.
 2. `getManifest(false)` (in-action) → `S2SManifest` — one `getRecord('manifest')` and one
    `VERSION()` on `PROTOCOL_RECORDS_MODULE` (the host-side reader asks for the same record through
    the batched `getRecords` with that one key), no ENS walk; the record is one JSON document. A
@@ -279,16 +285,12 @@ IPFS add/cat, **PKP** for `Lit.Actions.Decrypt` and the metadata signature. **Ru
 **Invariants:** INV-1, 5, 7, 9, and the gates: a publish decrypts under GATES-3's
 `hasAgreement(genesis)`; a preview admits its caller once against the trigger (an unheld trigger
 has nothing recorded to gate, a held one needs `canPreview`), then opens each item through
-`hasAgreement` for everyone and `canPreview` for an offer. `canRead` remains the reader gate
-(`canRead` = the publication's own `canRead(genesis, safe)` **AND** ownership of the reader it
-admitted, as either the genesis author
-at the append block of the manuscript's last version or, for the publication Safe and a reviewer
-Safe, the Safe's live owner set). The author half is `canAuthor`, which resolves the block from the
-author Safe's drafts module; a Safe whose modules cannot be resolved is refused there, a version
-with no height is answered against the Safe's live owner set, and a positive block with no
-owner-history module on the Safe is refused with that module named. The other admitted Safes run no
-drafts module, so their half is `isOwner(readerSafe, signer)`, read only after the author half
-refuses, and a Safe the verdict named as the genesis author never falls back to it. **Preview changes
+`hasAgreement` for everyone and `canPreview` for an offer. `canRead` remains the reader gate (`canRead` = the publication's own `canRead(genesis, safe)` **AND** the
+caller's proof, verified). The author half is `canAuthor`, which resolves the drafts log from the
+author Safe, requires it to name that Safe for the genesis, and verifies the proof; a Safe whose
+modules cannot be resolved is refused there. The publication Safe and a reviewer Safe sign for
+themselves, and their proof verifies directly; no owner set is read. The append block `canAuthor`
+reports is provenance and changes no answer. **Preview changes
 the caller admission, the item gate and the revoke rule.** With `preview` true the render admits
 its caller once against the trigger. It asks `dealInForce(trigger)` first: a genesis the
 publication does not hold has nothing recorded to gate, and the render is admitted. The reachable
@@ -299,11 +301,12 @@ an agreement or an offer on every path:
 author or Safe read. It then admits the contract's `canReview(genesis, signer)`, a listed reviewer,
 which already requires an agreement or an offer; or the manuscript's author, whose Safe the
 publication module's `authorOf(genesis)` records and whose drafts log must name that same Safe,
-judged by `canAuthor` at the append block; or an owner of the publication Safe named by the module's
-`safe()` getter, read live. The author path is reached before the owner path, and an `authorOf` that
+with the proof verified by `canAuthor`; or the publication Safe itself, named by the module's
+`safe()` getter, whose proof must verify. The author path is reached before the publication-Safe
+path, and an `authorOf` that
 is missing, not an address or the zero address, or a drafts log naming another Safe, refuses the
 author path alone. Every read is fail-closed: a throw or a non-`true` answer refuses the question it
-was asked, and a `safe()` that is not a usable address refuses the owner path. Each item is then
+was asked, and a `safe()` that is not a usable address refuses the publication-Safe path. Each item is then
 opened on its own genesis: `hasAgreement` admits it for every caller (an agreed manuscript is public
 and lists for everyone, GATES-3), and only an offer falls through to the caller's own `canPreview`
 right (GATES-2). So an author sees every agreed item in a collection but never another author's
@@ -488,7 +491,8 @@ fails, as the publish guard does on its one read.
 ### Execution order (structural invariant)
 
 ```
-1. per-page gate in the copy loop: add needs canPublish ∧ isOwner, refresh is ungated,
+1. per-page gate in the copy loop: add needs canPublish (and a proof that verifies for the author
+   Safe), refresh is ungated,
    and a preview asks neither (it writes to a temp tree and never to the publication root)
 2. copy loop:  verifyProvenance() for each job → path gate → cp
 3. remove loop: sanitizeRemovePath() → replacedBy | isOutOfForce → files/rm
@@ -658,9 +662,9 @@ revoke takes the whole folder.
 | `fetchCollections(templateConfig, pubModule, rpcs, gateway)`                          | templateConfig  | `{ [slug]: items[] }` — calls `fetchByPublication` **once**, caches in `allDeals`, filters per-collection in-memory (Lit fetch-budget fix; previously one `getAgreements` call per collection). An encrypted item is judged only on the fields it exposes in the clear (`id`, `author`, `locale`, `parent`, `position`, `postType`, dates, `tags`, `attributes`, `publication`, `label`): a filter on a private field (`title`, `slug`, `custom`, `content`) is deferred and applied in `render/main.ts` after `mergeDecrypted`, where the plaintext exists                                                                                                                        |
 | `renderHTML(config, templateConfig, templateData)`                                    | —               | `string` (HTML)                                                                                                                                                                                                                                                                                             |
 | `addAndSignMetadata(id, html, protocolInfo, contentInfo?)`                            | —               | `string` (HTML + signed JSON-LD)                                                                                                                                                                                                                                                                            |
-| `canPublish(authorSafe, pubModule, signer)`                                           | —               | `boolean` (canPublish ∧ `isOwnerAt` with no block) — the **add** gate, asked per page on a publish: a destination path that does not yet carry the incoming genesis; never asked on a preview                                                                                                                                                                        |
-| `canRead(contentId, safe, pubModule, signer)`                                         | —               | `boolean` (the publication's `canRead(genesis, safe)` ∧ either `canAuthor`: ownership at the append block of the manuscript's last version, live `isOwner` when the log records no height, refusal when the Safe's modules cannot be resolved, **or** live `isOwner` of the reader Safe the publication admitted, for the publication Safe and reviewers) |
-| `canPreview(contentId, pubModule, signer, rpcs?)` | — | `boolean` — the preview admission, asked for a held trigger and for an offered collection item. It requires `hasAgreement` or `hasOffer` for every path and refuses before any further read when neither holds: the contract's `canReview(genesis, signer)`, a listed reviewer under an offer or an agreement; **or** the manuscript's author, whose Safe the module's `authorOf(genesis)` records and whose drafts log must name that same Safe, judged by `canAuthor` at the append block; **or** live `isOwner` of the publication Safe the module's `safe()` getter names. The author path comes before the owner path. Fail-closed: a throw or a non-`true` answer refuses the question it was asked, an `authorOf` that is not a usable address or a drafts log naming another Safe refuses the author path, and a `safe()` that is not a usable address refuses the owner path |
+| `canPublish(authorSafe, pubModule, signer)`                                           | —               | `boolean` (the module's canPublish ∧ the proof verifies with `signer` as the author Safe) — the **add** gate, asked per page on a publish: a destination path that does not yet carry the incoming genesis; never asked on a preview                                                                                                                                                                        |
+| `canRead(contentId, safe, pubModule, signer)`                                         | —               | `boolean` (the publication's `canRead(genesis, safe)` ∧ either `canAuthor`: the drafts log names that Safe and the proof verifies, the append block reported as provenance, refusal when the Safe's modules cannot be resolved, **or** the proof verifying directly for the publication Safe or a listed reviewer) |
+| `canPreview(contentId, pubModule, signer, rpcs?)` | — | `boolean` — the preview admission, asked for a held trigger and for an offered collection item. It requires `hasAgreement` or `hasOffer` for every path and refuses before any further read when neither holds: the contract's `canReview(genesis, signer)`, a listed reviewer under an offer or an agreement; **or** the manuscript's author, whose Safe the module's `authorOf(genesis)` records and whose drafts log must name that same Safe, with the proof verified by `canAuthor`; **or** the publication Safe the module's `safe()` getter names, whose proof must verify. The author path comes before the publication-Safe path. Fail-closed: a throw or a non-`true` answer refuses the question it was asked, an `authorOf` that is not a usable address or a drafts log naming another Safe refuses the author path, and a `safe()` that is not a usable address refuses the publication-Safe path |
 | `canAuthorVerdict(genesis, safe, signer)`                                             | bytes32 genesis | `CanAuthorVerdict` — `ok` plus what the answer was read from: `block`, `ownerSet` (`append-block` \| `live`), `modules`, `modulesError`, `author`. One call for the whole author question; the decrypt action reads the entry from it                                                                          |
 | `isOutOfForce`                                                                        | `bytes32 genesis` | `boolean` — no deal in force for the genesis. The **remove** limit: a page whose genesis is out of force may come off the tree, and no gate asks who is asking                                                                                                                                                |
 | `decrypt(pkpId, body, authorSafe, pubModule, signer, rpcs?, { preview })`                                 | —               | decrypted obj \| false (after the run-level admission, gated by `hasAgreement` on the normalised genesis on a publish, or on a preview by `hasAgreement` for everyone then `canPreview` for an offer)                                                                                                                                                                                                                                 |

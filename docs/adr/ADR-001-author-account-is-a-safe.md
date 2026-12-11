@@ -17,10 +17,14 @@ author has any.
 
 ## Decision
 
-The account behind a byline is a Safe on Base. Ownership of the Safe is the set of
-keys that sign manuscripts; the author's address is the Safe's address. Gates check
-authorship against the Safe, never against `msg.sender`. Gas is paid through an
-ERC-4337 paymaster, so an author can publish before holding any token.
+The account behind a byline is a Safe on Base. The author's address is the Safe's
+address, and the Safe is the identity every artifact names. A caller proves that
+identity by signature: an EOA by recovery, a Safe by its own ERC-1271
+`isValidSignature` over the Safe's threshold. Ownership is the set of keys that
+can make the Safe sign, and it is the Safe's threshold that answers, so rotation
+is an owner change the protocol never sees. Gates check the proof against the
+Safe, never `msg.sender`. Gas is paid through an ERC-4337 paymaster, so an author
+can publish before holding any token.
 
 ## Alternatives rejected
 

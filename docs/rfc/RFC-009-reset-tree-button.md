@@ -38,11 +38,11 @@ too), keeps `assets/`, and rewrites `contenthash_wrapped`; on-chain deal state i
 on-chain deals.
 
 **Authorization decision (2026-08-20): only the publication can reset — not an individual
-author.** A reset requires the signer to be an **owner of the publication Safe** (the `multisig`
+author.** A reset requires the caller's proof to verify for the **publication Safe** (the `multisig`
 resolved by `getDomainOwnerAndModules`), which is stricter than `canPublish` (that only requires
-an owner of a whitelisted *author* Safe). This keeps the neutralpress single-author publish path
-unable to nuke the tree; the reset lives with the publication owner (the safe-app, where the
-managed Safe IS the publication Safe).
+the caller to prove a whitelisted *author* Safe). The proof is the Safe's own ERC-1271 answer, so
+an author Safe cannot nuke the tree; the reset lives with the publication Safe (the safe-app, where
+the managed Safe IS the publication Safe).
 
 The implementation is small because the update action already has a "no previous root" branch.
 
@@ -79,15 +79,15 @@ the "direct removal inside update action" the user wants.
 
 ### 1b. Publication-owner gate (authorization)
 
-- `protocol/actions/src/libs/gates.ts` — add `canReset(multisig, signerAddress, rpcs)`: read
-  `isOwner(signerAddress)` on the **publication Safe** (`multisig`), mirroring the `isOwner` read
-  in `canPublish` but against the publication Safe instead of the author Safe.
-- `protocol/actions/src/update/main.ts` — when `input.reset` is set, require
-  `await canReset(multisig, signerAddress, rpcs?.L2)` and throw `'reset requires publication
-  owner'` otherwise. Normal publishes keep the existing `canPublish` check unchanged.
-- Effect: the neutralpress single-author path (signer = author-Safe owner, not a publication-Safe
-  owner) cannot reset; the safe-app path (signer = owner of the managed Safe, which IS the
-  publication Safe) can.
+**Built differently, and now the rule.** `canReset` verifies the caller's proof for the publication
+Safe: the proof's signer is `multisig` and the signature verifies, by ERC-1271 over the Safe's
+threshold or by EOA recovery. No `isOwner` read. The update action asks it when `reset` is set and
+refuses otherwise. See `docs/specs/gates/SPEC-gates.md` (GATES-8) and
+`src/shared/src/gates/index.ts`.
+
+- The history below is the proposal: it assumed a signer address and a live `isOwner` read on the
+  publication Safe, mirroring `canPublish`. The gate kept its name and its effect; the read changed
+  to a proof.
 
 ### 2. Sequence: allow a reset-only run (skip prep when nothing to render)
 

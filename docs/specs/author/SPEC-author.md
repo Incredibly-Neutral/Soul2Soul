@@ -139,7 +139,8 @@ The prototype is a layer between these invariants and the code: it may do less
   Enabling grants no power because no module calls `execTransactionFromModule`; the enabled
   list becomes the role index, with a fixed id per role.
 - **Update gates the page it adds.** A page whose path does not yet carry the genesis is added under
-  `canPublish(author) && isOwner(signer)`. Nothing else in the request is gated: a page whose path
+  `canPublish(author)`, which asks the module's `canPublish` and verifies the caller's proof for the
+  author Safe (ERC-1271 over the Safe's threshold). Nothing else in the request is gated: a page whose path
   already carries the genesis is refreshed, and a path comes off while the ledger holds no
   agreement for its genesis, read through the shared `isOutOfForce`. The tree is the render of the
   agreements in force, so the press takes drift off without asking who asked. A de-listed author

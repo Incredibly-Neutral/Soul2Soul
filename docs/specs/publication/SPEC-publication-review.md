@@ -6,7 +6,7 @@
 >
 > **Type:** component spec, small on purpose. It owns one question: **between "offered" and "decided",
 > who may read the work?** Today the answer is the press's preview gate: a listed reviewer, the
-> manuscript's author, or an owner of the publication Safe, may open an offered manuscript. The
+> manuscript's author, or the publication Safe itself, may open an offered manuscript. The
 > gates themselves, and what makes each of them impossible to weaken, are in
 > [SPEC-publication-must-not](SPEC-publication-must-not.md).
 >
@@ -37,15 +37,20 @@ about the trigger, not the item read, and it is asked before `canPreview` admits
 only whether an agreement covers the genesis, which is GATES-3: the renderer opens every item the
 publication approved. It asks nothing about the signer.
 
-**The reader gate.** `canRead(contentId, safeAddress, publicationModule, signerAddress, rpcs)` in
+**The reader gate.** `canRead(contentId, publicationModule, proof, digest, verifyProof, rpcs?)` in
 `src/press/actions/src/libs/gates.ts` binds `src/shared/src/gates/index.ts` to the action's `evmRead`.
-Three ANDed reads, all on L2:
+Two questions, in order:
 
 | term | call | means |
 |---|---|---|
-| 1 | `publicationModule.canPublish(safeAddress)` | the author Safe is one the publication would accept |
-| 2 | `safe.isOwner(signerAddress)` | the caller holds that author Safe |
-| 3 | `publicationModule.canRead(toBytes32Id(contentId), safeAddress)` | **the module admits this reader**, agreement or offer |
+| 1 | `publicationModule.canRead(genesis, proof.signer)` | the module admits this identity, agreement or offer |
+| 2 | `canAuthor` over the proof, then `verifyProof` | the drafts log names the signer and the proof verifies, or the signer proves itself |
+
+Term 2 first resolves the author Safe's modules and asks the drafts log for the genesis. When the
+log names `proof.signer` and the proof verifies, the item is that Safe's and is admitted. When the
+log names that Safe but the proof does not verify, it is refused: a named author does not fall
+through to a generic proof. Otherwise the proof stands alone — a reviewer and the publication Safe
+sign for themselves, and term 1 already admitted the identity it named.
 
 **What the module answers.** V3 exposes the per-genesis gates: `canRead(bytes32 genesis, address
 reader)` and `canReview(bytes32 genesis, address who)`
@@ -54,10 +59,12 @@ reader)` and `canReview(bytes32 genesis, address who)`
 the publication's reviewer set; `canReview` is the narrower one — a reviewer, and offered or agreed.
 
 Neither replaces the other. `canRead(genesis, reader)` trusts the address it is handed: the module
-cannot ask whether that reader holds the Safe it names, so a caller MUST pair it with `isOwner`. The
-composed reader gate does that in term 2, which is why the composition exists at all.
+cannot ask whether that reader holds the Safe it names. A caller pairs it with the proof, and the
+proof is what makes the address the caller's: a Safe answers ERC-1271 over its own threshold, and a
+reviewer's EOA answers by recovery. The composed reader gate does that in term 2, which is why the
+composition exists at all.
 
-**What the press runs for a preview.** `canPreview(contentId, pubModule, signer, rpcs)` in
+**What the press runs for a preview.** `canPreview(contentId, publicationModule, proof, digest, verifyProof, rpcs?)` in
 `src/press/actions/src/libs/gates.ts` binds the shared `canPreview`. `render/main.ts` asks
 `dealInForce(trigger)` once, before the fetch: an unheld trigger is admitted (nothing is recorded
 to gate), and a held one then asks `canPreview`. Each item decrypts through `hasAgreement`, which
@@ -67,27 +74,27 @@ read. `canReview` is asked alongside them, and its yes admits alone.
 
 | path | call | means |
 |---|---|---|
-| reviewer | `publicationModule.canReview(genesis, signer)` | the signer is in the reviewer set, and the genesis is offered or agreed; a yes is the admission on its own |
-| author | `publicationModule.authorOf(genesis)`, then `canAuthor` | the signer owns the Safe the publication records as the genesis author, the author Safe's drafts log names that same Safe, and `canAuthor` admits the signer at the append block |
-| publication owner | `safe.isOwner(signer)`, against `publicationModule.safe()` | read only when the reviewer answer and the author path both refuse: the signer owns the publication Safe |
+| reviewer | `publicationModule.canReview(genesis, proof.signer)`, then `verifyProof` | the signer is in the reviewer set and the genesis is offered or agreed; the reviewer's own proof must verify, and a yes is the admission |
+| author | `publicationModule.authorOf(genesis)`, then `canAuthor` | the drafts log names the Safe the publication records as the genesis author, and the proof verifies for that Safe; the append block is reported as provenance |
+| publication Safe | `publicationModule.safe()`, then `provesIdentity` | read only when the reviewer answer and the author path both refuse: the proof's signer is the publication Safe and verifies |
 
-`canPublish` is not asked, so a pending offer and a signer who owns no author Safe the publication
-knows both reach a preview. Who may preview, and under what condition: a listed reviewer, the
-manuscript's author, or an owner of the publication Safe, and only while the genesis sits under an
-agreement or an offer. A reviewer's yes is the contract's own condition and stands alone. On the
+`canPublish` is not asked, so a pending offer and an identity the publication knows both reach a
+preview. Who may preview, and under what condition: a listed reviewer, the manuscript's author, or
+the publication Safe itself, and only while the genesis sits under an agreement or an offer. A
+reviewer's yes is the contract's own condition, and the reviewer's proof must also verify. On the
 author path `authorOf` is the publication's recorded author of the genesis, written by the first
 `makeOffer`, not the writer of any append; the drafts log naming that same Safe proves the Safe kept
-the genesis, the blob's signed `public.author` proves the writer, and `canAuthor` proves the signer
-owned it at the append block. So an author previews a genesis under an agreement or an offer,
+the genesis, the blob's signed `public.author` proves the writer, and `canAuthor` proves the Safe
+signed over its threshold. So an author previews a genesis under an agreement or an offer,
 including an offer they made that is still open. A genesis
 whose offer was declined or retracted, or that the publication never recorded, is refused to
 everyone, the author included, because the render's preview revoke guard would drop the page anyway.
 Every read is fail-closed: a throw or a non-`true` answer refuses the question it was asked. The
 reviewer question and the agreement-or-offer reads settle together, and a reviewer's yes returns
 alone, so a failed `authorOf` costs a listed reviewer nothing; `authorOf` and `safe()` are read only
-when one of the two holds, and `safe.isOwner` only when the author path refuses, so a failed or
-unusable `safe()` refuses the owner path alone. The author path's `canAuthor` reads are spent only
-when `authorOf` names a usable Safe.
+when one of the two holds, and the publication Safe's proof only when the author path refuses, so a
+failed or unusable `safe()` refuses that path alone. The author path's `canAuthor` reads are spent
+only when `authorOf` names a usable Safe.
 
 Three things follow, and each is load-bearing:
 
@@ -97,12 +104,13 @@ agreements.
 
 **The reviewer path is the module's own condition.** `canPreview` asks the module's `canReview(genesis, signer)`
 first, which answers yes for a listed reviewer while the genesis is offered or agreed. Its second path
-is the author's, and its third is ownership of the publication Safe the module's own `safe()` getter
-names, read live, on the same offer-or-agreement condition. A failed read refuses. The reviewer set
+is the author's, and its third is the publication Safe the module's own `safe()` getter
+names, whose proof must verify, on the same offer-or-agreement condition. A failed read refuses. The reviewer set
 is real — `setReviewer`, capped at 20, `onlySafe` — and the admin app's Preview is its surface.
 
-**Term 2 is the reader's gate, not the renderer's.** The `canRead` composition makes the holder the
-reader, not the author: a reader of one manuscript must hold the Safe it names. The press's publish
+**Term 2 is the reader's gate, not the renderer's.** The `canRead` composition makes the prover the
+reader, not the author: a reader of one manuscript must prove the identity the module admitted, not
+merely name it. The press's publish
 decrypt asks only `hasAgreement`, so who may ask for a build is GATES-4's question, and the render
 opens every agreed item for the request. The distinction still matters wherever `canRead` gates a
 reader.
@@ -120,11 +128,11 @@ reader.
 An offer may still be uploaded in the clear, and the app lists it without a key; that is a choice on
 the authoring side, not a limit of the press. An encrypted offer is no longer an object nobody can
 open: it opens to the author who wrote it, to the reviewers the publication lists and to the
-publication's owners.
+publication Safe itself.
 
 **Review is now a right the module grants, and authorship is a right the module records.** The access
 control on a pending offer is the module's answer: a listed reviewer, the manuscript's author and the
-publication's owners read while the offer or agreement holds, and nobody else does. The author is not
+publication Safe itself prove it while the offer or agreement holds, and nobody else does. The author is not
 an exception to that condition: `authorOf` records their Safe, but a preview still needs an agreement
 or an offer. What is missing is the middle setting — the reviewer's read is unscoped and leaves no
 trace.
