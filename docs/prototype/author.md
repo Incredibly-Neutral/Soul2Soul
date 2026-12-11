@@ -18,7 +18,7 @@ In the white paper, the author is one of three parties to publishing, beside the
 
 ## Account: a Safe on Base
 
-In Soul2Soul, the account behind an author's byline is a Safe: a smart account on Base. Everything an author publishes is published by the Safe, and every manuscript names it as the author's account. The keys that sign for it are the Safe's owners, and a gate checks that whoever signed a manuscript is an owner of the author's Safe.
+In Soul2Soul, the account behind an author's byline is a Safe: a smart account on Base. Everything an author publishes is published by the Safe, and every manuscript names it as the author's account. The keys that sign for it are the Safe's owners. An author proves the account by signing as the Safe: an owner's key signs the Safe's message, and the Safe answers that signature itself when a gate asks it. The gate checks the Safe, not the key.
 
 The goal is an account that outlives its keys. A key is a single secret: lose it, and everything tied to it goes too; replace it, and everything has to move. A Safe separates the account from the keys that control it, and records who controls it on the same ledger that holds the agreements. Gates check authorship against the ledger they already trust, without a separate registry.
 
@@ -52,7 +52,7 @@ The command-line tool holds no DRPC, Pimlico, Kubo or Pinata credentials. An ass
 
 ## Roadmap
 
-- **Owner history.** A module on the author's Safe that records which keys owned it and when, so a gate can check that a key was an owner at the moment it signed.
+- **Owner history.** A module on the author's Safe that records which keys owned it and when. Nothing consults it to admit a signature: the Safe proves itself, so a rotation does not strand what it wrote. The history stays as a record of who held the account.
 - **Portable byline.** The works list is built: `s2s works` keeps a curated record of each work's title, genesis, publication module and the page path its preview returned in a module on the author's own Safe. Only the author writes it, and anyone reads it with one call. The agreement half, with when each work was published and for how long, is still read from each publication's own log; a derived index across publications is not built.
 - **The name in the byline.** The registry is live, and every author's name is registered against their Safe. The name is the CLI's store key and the handle; pages still show the Safe's address, and reading the name into a page's byline is not built. Whether the render writes the name into the signed page or the reader resolves it when it displays the address is open.
 

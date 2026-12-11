@@ -34,6 +34,17 @@ runtime-specific; no host imports another host's internals.
 | `safe-app` | browser iframe (Vite/Lit) | **the Safe itself** | SafeAppsSDK propose-to-queue, batched | "make this existing Safe a publication" (module install) + all author flows from the Safe |
 | **binary** (future) | node CLI — **blank slate** | funded key via `permissionless` (`toSafeSmartAccount` + Pimlico, all HTTP) | execute (private key) | fresh full creation (twin L1+L2 Safes + L1 ENS registration) + headless authoring |
 
+**The actor column is `msg.sender`; proof is separate.** The gates admit a caller by a signature,
+so each host also has to say who signed. The CLI signs as the Safe: `SafeAuthorSigner` reads the
+Safe's owners and threshold, signs the `SafeMessage`, packs the owner signatures, and every Lit
+input carries `signatureScheme: 'erc1271'`; the verifier asks the Safe's `isValidSignature`, so the
+Safe's threshold is the rule and no owner is looked up at a block. The other two hosts are not
+there yet: `safe-app` sends its writes through SafeAppsSDK but signs messages with an injected
+`window.ethereum`/EIP-6963 EOA (`signMessage`), and `neutralpress` signs through
+`PermissionlessSafeService.signMessage`, the owner key, passing no `signatureScheme`. Those proofs
+name an EOA, so the author path refuses them unless that EOA is the identity the gate was asked
+about.
+
 **Consequences / rules:**
 
 - **Leave `0xobsidian` as-is.** The oxo controller graph (`MainController` + services) is

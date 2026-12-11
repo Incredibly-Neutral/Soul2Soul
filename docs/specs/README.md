@@ -96,7 +96,7 @@ own area.
 - `author/` — nine invariants, ADR-001..003, RFC-001..002, RFC-003, RFC-004; branches:
   `identity`, `publishing`, `shared`, `hosts`, `cli`, `nvim`, `vscode`, `nvim-s2s`, `drafts`,
   `owner-history` (who was an owner of the author Safe, and when — the module, the guard and
-  the era model)
+  the era model; provenance only, no gate reads it)
 - `publication/` — thirteen invariants, two additions, five gaps; branches: `account`,
   `agreements`, `admin-app`, `look`, `review`, `must-not` (the impossible states of the area, with
   the mechanism and the receipt for each), `storage`, `contracts-ens` (the name layer, which

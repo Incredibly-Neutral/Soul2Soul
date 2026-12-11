@@ -256,13 +256,15 @@ author ends it, and never for a genesis that does not exist (GATES-2, GATES-6).
 Mechanism: `canRead` (`:297-307`) and `canReview` (`:309-312`) return false unless
 `_isAgreement || _isOffer`; an unknown genesis is false at `:298`. Evidence: code only.
 
-**`canread-trusts-the-address`** — `canRead(genesis, reader)` MUST be paired with
-`isOwner(reader, signer)` by its caller. The module can be handed a reader; it cannot check that the
-reader holds the Safe it names.
+**`canread-trusts-the-address`** — `canRead(genesis, reader)` MUST be paired with proof that the
+caller is `reader`. The module can be handed a reader; it cannot check that the reader holds the Safe
+it names.
 Mechanism: the contract takes `reader` as given (`:297`) and has no way to reach `safe.isOwner` for an
 arbitrary address in one call, so a correct on-chain answer is not the whole answer. The pairing is a
-caller obligation, and the composed gate in this tree does perform it: `src/shared/src/gates/index.ts`
-ANDs the `isOwner` read into the same predicate, exposed by the press's `canRead` adapter in
+caller obligation, and the composed gate in this tree performs it with a proof, not an owner read:
+`src/shared/src/gates/index.ts` first asks the module, then verifies the caller's signature for
+`proof.signer` — ERC-1271 for a Safe, recovery for an EOA — and refuses a genesis its drafts log
+names for that Safe under a proof that does not verify. Exposed by the press's `canRead` adapter in
 `src/press/actions/src/libs/gates.ts`. Evidence: the shape is visible in the signature; the press
 render's publish path does not call this gate, so the obligation is unexercised there.
 Note: this is the one place where a correct on-chain answer is not the whole answer, and the reason
