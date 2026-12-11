@@ -4,8 +4,9 @@ import {
 } from "permissionless/accounts";
 import { createSmartAccountClient } from "permissionless";
 import { createPimlicoClient } from "permissionless/clients/pimlico";
-import { createPublicClient, encodeFunctionData, http, keccak256, parseEther, toBytes, zeroAddress } from "viem";
+import { createPublicClient, encodeFunctionData, hashMessage, http, keccak256, parseAbi, parseEther, toBytes, zeroAddress } from "viem";
 import { privateKeyToAccount  } from "viem/accounts";
+import { signSafeMessage, type SafeSignatureSigner } from "@s2s/soul2soul-shared";
 import { IMainController } from "../main.ctrlr.js";
 import { getChainId, getNetwork, getRPCUrl, getScanApi, getViemChainById, getViemChainByName } from "./chains.factory.js";
 import { JsonRpcProvider } from "ethers";
@@ -50,6 +51,7 @@ export interface IPermissionlessSafeService {
 
   updateSigner: (pk: string) => Promise<string>;
   signMessage: (message: string) => Promise<string>;
+  asSafeSigner: () => SafeSignatureSigner;
   connectToFreshSafe: (salt: string) => Promise<string>;
   connectToExistingSafe: (safe_address: `0x${string}`) => Promise<string>;
   genericRead: (address: `0x${string}`, abi: string, method: string, args: string[]) => Promise<any>;
@@ -121,8 +123,61 @@ export class PermissionlessSafeService implements IPermissionlessSafeService {
     return this.signer.address;
   }
 
+  /**
+   * Sign as the Safe, never as the owner EOA.
+   *
+   * The request message becomes an ERC-1271 Safe signature: the digest of
+   * `hashMessage(message)`, signed by this plugin's owner key and packed the
+   * way the Safe's fallback handler expects. The press verifies it with
+   * `isValidSignature`, so `msg.sender` and the proof name the same address.
+   */
   async signMessage(message: string): Promise<string> {
-      return await this.signer.signMessage({ message });
+    return this.signDigest(hashMessage(message));
+  }
+
+  /** The Safe as a `SafeSignatureSigner` — the manuscript proof path. */
+  asSafeSigner(): SafeSignatureSigner {
+    return {
+      safe: this.address,
+      sign: (digest) => this.signDigest(digest),
+    };
+  }
+
+  /**
+   * A packed ERC-1271 signature over `digest`, from the one owner key this
+   * plugin holds. Refuse a Safe that asks for more signatures than one, naming
+   * the threshold: the remaining signatures live in the Safe app.
+   */
+  private async signDigest(digest: string): Promise<string> {
+    const threshold = await this.safeThreshold();
+    if (threshold > 1) {
+      throw new Error(
+        `the author Safe ${this.address} requires ${threshold} signatures and this plugin holds one — collect the other signature${threshold === 2 ? "" : "s"} in the Safe app, then publish again`,
+      );
+    }
+    return signSafeMessage({
+      owners: [
+        {
+          address: this.signer.address,
+          // The eth_sign form: a personal signature over the SafeMessage hash.
+          // signSafeMessage applies Safe's +4 to `v`.
+          sign: (hash) => this.signer.signMessage({ message: { raw: hash as `0x${string}` } }),
+        },
+      ],
+      chainId: this.chainId,
+      safe: this.address,
+      digest,
+      threshold,
+    });
+  }
+
+  private async safeThreshold(): Promise<number> {
+    const threshold = await this.publicClient.readContract({
+      address: this.address,
+      abi: parseAbi(["function getThreshold() view returns (uint256)"]),
+      functionName: "getThreshold",
+    });
+    return Number(threshold);
   }
   
   async isDeployed(address?: string): Promise<boolean> {
@@ -547,7 +602,11 @@ export class PermissionlessSafeService implements IPermissionlessSafeService {
   //   return "";
   // }
 
-    // ── Typed data signing (delegates to EOA, needed by neutralpress) ──
+    // ── Typed data signing (EOA delegate) ──
+    //
+    // Neutralpress still passes a `TypedDataSigner` to buildSignedContentItem
+    // because that argument is required, but the manuscript proof goes through
+    // `asSafeSigner()` and this EOA signature is never used as one.
 
   signTypedData(
     domain: any,

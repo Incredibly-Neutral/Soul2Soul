@@ -47,6 +47,26 @@ describe('renderCalls', () => {
 		vi.clearAllMocks();
 	});
 
+	it('hands the action the Safe signature, the Safe address and the erc1271 scheme', async () => {
+		const main = makeMain();
+		renderwithLitActionsMock.mockResolvedValue({
+			success: false,
+			cid: null,
+			path: '',
+			error: 'stop before the DOM work',
+		});
+
+		await expect(
+			renderCalls(main as any, PUBLICATION, ['genesis-1'], 'lit-usage-key', false),
+		).rejects.toThrow('Render process failed: render envelope reported failure');
+
+		const args = renderwithLitActionsMock.mock.calls[0];
+		expect(args[2]).toBe('0xsignature');
+		expect(args[6]).toBe('0xL2');
+		expect(args[16]).toBe('erc1271');
+		expect(main.oxo.ctrlr.account.BASE.signMessage).toHaveBeenCalledWith('lit actions auth');
+	});
+
 	// Preview path: the catch has no publish-only archive mirror to attempt, so
 	// neither the pin nor the mirror surface is touched at all.
 	it('rejects a failed envelope that carries a root, touching no pin path', async () => {
