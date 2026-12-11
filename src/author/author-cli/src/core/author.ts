@@ -376,8 +376,8 @@ export async function authorWrite(
   await guardEncryptionDowngrade(ctx, parsed, notePath, opts);
 
   // The author id is the author Safe's bare address, not the EOA — that is what
-  // the plugin writes and what the manuscript's owner is. The proof.signer
-  // inside the item still records the EOA that signed it.
+  // the plugin writes and what the manuscript's owner is. The proof inside the
+  // item is the Safe's ERC-1271 signature; the key only owns the Safe.
   // Resolved before the service so an on-chain append can be sent by the Safe.
   const author = await authorSafeState(ctx);
   if (!author.deployed && !opts.publish) {
@@ -495,7 +495,16 @@ export async function authorWrite(
     },
     { collection },
   );
-  const signedItem = await buildSignedContentItem(pub, body, ctx.signer, encryptFn, author.address);
+  const authorSigner = ctx.safeAuthorSigner(author.address);
+  await authorSigner.assertCanSign();
+  const signedItem = await buildSignedContentItem(
+    pub,
+    body,
+    ctx.signer,
+    encryptFn,
+    author.address,
+    authorSigner,
+  );
 
   const objectId = parsed.genesis ?? signedItem.objectId;
   // 2-space JSON.stringify is load-bearing: filecoin-pin builds the CAR from
@@ -1128,7 +1137,9 @@ export async function renderContent(
   /** What is known about the encryption of the version the renderer will read. */
   encryption: RenderEncryption,
 ): Promise<RenderOutcome> {
-  const signature = await ctx.signer.signMessage('lit actions auth');
+  const authorSigner = ctx.safeAuthorSigner(authorSafeAddress);
+  await authorSigner.assertCanSign();
+  const signature = await authorSigner.signAuth();
   const litUsageKey = requireSetting(ctx.config.lit.usageKey, 'LIT_USAGE_KEY');
 
   // The actions this publication runs are the ones its own pin names, not the
@@ -1164,6 +1175,7 @@ export async function renderContent(
     undefined,
     gateway === undefined ? undefined : `Bearer ${gateway.token}`,
     opts.revoke,
+    'erc1271',
   );
 
   if (!res.success) {
@@ -1262,7 +1274,9 @@ export async function republishManuscript(
   authorSafe: Address,
   seams: RepublishSeams = defaultRepublishSeams,
 ): Promise<RepublishOutcome> {
-  const signature = await ctx.signer.signMessage('lit actions auth');
+  const authorSigner = ctx.safeAuthorSigner(authorSafe);
+  await authorSigner.assertCanSign();
+  const signature = await authorSigner.signAuth();
   const litUsageKey = requireSetting(ctx.config.lit.usageKey, 'LIT_USAGE_KEY');
   const protocolInfo = await manifestFor(ctx, service);
   const gateway = gatewaySessionForConfig(ctx.config);
@@ -1285,6 +1299,8 @@ export async function republishManuscript(
       undefined,
       undefined,
       gateway === undefined ? undefined : `Bearer ${gateway.token}`,
+      undefined,
+      'erc1271',
     );
   } catch (error) {
     throw new CliError(`render failed: ${describeError(error)}`, 1, 'publish_failed');

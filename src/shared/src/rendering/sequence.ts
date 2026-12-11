@@ -169,6 +169,12 @@ export const renderwithLitActions = async (
   _ipfsGatewayAuth?: string,
   /** Ids the caller is revoking: prep derives each page path and removes it. */
   revokeIds?: RevokeTarget[],
+  /**
+   * How the action should read `signature`: an EOA recovery (`'eoa'`, the
+   * default) or ERC-1271 against `authorSafeAddress` (`'erc1271'`). Optional
+   * because deployed actions predate it; callers that sign as a Safe name it.
+   */
+  signatureScheme?: 'eoa' | 'erc1271',
 ) => {
   let jobs: S2SJob[] = [];
   let cid: string | null = null;
@@ -322,7 +328,7 @@ export const renderwithLitActions = async (
     const allResults = await Promise.all(
       jobs.map(async (job: any, index: number) => {
         try {
-          const singleInputs = validateSingleInput({
+          const validated = validateSingleInput({
             signature,
             authorSafeAddress,
             configCid,
@@ -342,6 +348,12 @@ export const renderwithLitActions = async (
             triggeredContentIds: contentIds,
             endpoints,
           });
+          // The validator strips keys it does not know, so the scheme rides on
+          // the validated object rather than through the schema.
+          const singleInputs =
+            signatureScheme === undefined
+              ? validated
+              : { ...validated, signatureScheme };
           const actionResult = await runRenderActionWithRetry(
             mode,
             lit,

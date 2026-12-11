@@ -208,7 +208,7 @@ function context(options: ContextOptions = {}) {
       : Promise.resolve(item);
   });
   const decrypt = vi.fn(options.decrypt ?? (() => Promise.resolve(BODY_DOCUMENT)));
-  const signMessage = vi.fn((_message: string) => Promise.resolve('0xsigned'));
+  const signAuth = vi.fn((_message?: string) => Promise.resolve('0xsigned'));
 
   const ctx = {
     out: cap.out,
@@ -221,10 +221,16 @@ function context(options: ContextOptions = {}) {
     protocolInfo: { pkp: PKP },
     ipfs: { fetchFromKubo },
     lit: { decrypt },
-    signer: { signMessage },
+    signer: {},
+    safeAuthorSigner: () => ({
+      safe: SAFE,
+      sign: signAuth,
+      signAuth,
+      assertCanSign: () => Promise.resolve(),
+    }),
   } as unknown as CliContext;
 
-  return { ctx, cap, fetchFromKubo, decrypt, signMessage };
+  return { ctx, cap, fetchFromKubo, decrypt, signAuth };
 }
 
 const SAFE_STATE = () => Promise.resolve({ address: SAFE, deployed: true });
@@ -297,19 +303,20 @@ describe('resolveDraftRef', () => {
 // ===========================================================================
 describe('readDraftContent', () => {
   it('signs the personal message, decrypts through the action, and returns the plaintext', async () => {
-    const { ctx, decrypt, signMessage } = context({
+    const { ctx, decrypt, signAuth } = context({
       items: { 'bafy-draft-0': storedItem() },
     });
 
     const content = await readDraftContent(ctx, entry(0));
 
-    expect(signMessage).toHaveBeenCalledWith('lit actions auth');
+    expect(signAuth).toHaveBeenCalledWith('lit actions auth');
     expect(decrypt).toHaveBeenCalledWith('lit-key', {
       pkpId: PKP,
       genesis: GENESIS_0,
       authorSafe: SAFE,
       signature: '0xsigned',
       rpcs: { L1: [], L2: [RPC] },
+      signatureScheme: 'erc1271',
     });
     expect(content.plaintext).toBe(BODY_DOCUMENT);
     expect(content.encrypted).toBe(true);
@@ -339,7 +346,7 @@ describe('readDraftContent', () => {
   });
 
   it('copies a plaintext item without asking the action', async () => {
-    const { ctx, decrypt, signMessage } = context({
+    const { ctx, decrypt, signAuth } = context({
       items: { 'bafy-draft-0': storedItem({ encrypted: false }) },
     });
 
@@ -348,7 +355,7 @@ describe('readDraftContent', () => {
     expect(content.plaintext).toBe(BODY_DOCUMENT);
     expect(content.encrypted).toBe(false);
     expect(decrypt).not.toHaveBeenCalled();
-    expect(signMessage).not.toHaveBeenCalled();
+    expect(signAuth).not.toHaveBeenCalled();
   });
 
   it('owns a failed gateway read', async () => {

@@ -19,6 +19,7 @@ import type { CliContext } from '../src/core/context';
 import type { DraftEntry, DraftsSeam, RawDraftEntry } from '../src/core/drafts';
 import { draftsPullLines, runDraftsPull } from '../src/commands/drafts-pull';
 import type { CliOut } from '../src/lib/out';
+import { fakeSafeAuthorSigner } from './helpers/safe-author';
 
 const SAFE = '0x934E20411C9E8E92946BD8786D7c3E5bC4DB1387' as const;
 const DRAFTS = '0x0000000000000000000000000000000000000011' as const;
@@ -155,7 +156,8 @@ function context(options: {
     protocolInfo: { pkp: PKP },
     ipfs: { fetchFromKubo },
     lit: { decrypt },
-    signer: { signMessage: () => Promise.resolve('0xsigned') },
+    signer: {},
+    safeAuthorSigner: (safe: string) => fakeSafeAuthorSigner(safe),
   } as unknown as CliContext;
 
   return { ctx, cap, fetchFromKubo, decrypt };

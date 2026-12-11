@@ -7,9 +7,10 @@
 // (`encryption: true`) or the JSON body document itself. A draft belongs to its
 // author, so the ciphertext is opened with the author's own credential:
 //
-//   signature   `signMessage('lit actions auth')` from this machine's key — a
-//               PERSONAL message, not the raw digest, because the action
-//               recovers it with EIP-191 (`extractSignerAddress(hashMessage(…))`).
+//   signature   the author Safe's ERC-1271 signature over the auth digest. The
+//               action asks the Safe `isValidSignature(hashMessage('lit actions
+//               auth'), signature)`; the key that owns the Safe only signs the
+//               SafeMessage.
 //   params      the protocol PKP, the author Safe, the genesis and the L2
 //               endpoints. The action does the gating: it resolves the Safe's
 //               drafts log and owner history and refuses unless the genesis is
@@ -49,6 +50,8 @@ import {
   type AnyS2SContentItem,
   type DecryptParams,
 } from '@s2s/soul2soul-shared';
+
+import type { Address } from 'viem';
 
 import { requireSetting } from './config';
 import type { CliContext } from './context';
@@ -150,8 +153,12 @@ export interface DraftContent {
 export interface DraftContentDeps {
   /** The stored item at a CID. */
   fetchItem(ctx: CliContext, cid: string): Promise<unknown>;
-  /** `signMessage(message)` — a personal message, never a raw digest. */
-  sign(ctx: CliContext, message: string): Promise<string>;
+  /**
+   * The Safe's ERC-1271 auth proof over `message`, signed for `safe`. The safe
+   * is the author the row names; the caller passes it so a test can fake the
+   * signing without a chain.
+   */
+  sign(ctx: CliContext, message: string, safe: Address): Promise<string>;
   /** The GATES-1 decrypt action. */
   decrypt(ctx: CliContext, params: DecryptParams): Promise<string>;
 }
@@ -159,7 +166,9 @@ export interface DraftContentDeps {
 export function draftContentDeps(overrides: Partial<DraftContentDeps> = {}): DraftContentDeps {
   return {
     fetchItem: overrides.fetchItem ?? ((ctx, cid) => ctx.ipfs.fetchFromKubo(cid)),
-    sign: overrides.sign ?? ((ctx, message) => ctx.signer.signMessage(message)),
+    sign:
+      overrides.sign ??
+      ((ctx, message, safe) => ctx.safeAuthorSigner(safe).signAuth(message)),
     decrypt:
       overrides.decrypt ??
       ((ctx, params) =>
@@ -245,7 +254,7 @@ export async function readDraftContent(
   }
 
   const pkp = draftReadSetting(ctx.protocolInfo.pkp, 'protocolInfo.pkp');
-  const signature = await deps.sign(ctx, AUTH_MESSAGE);
+  const signature = await deps.sign(ctx, AUTH_MESSAGE, entry.author);
   let plaintext: string;
   try {
     plaintext = await deps.decrypt(ctx, {
@@ -254,7 +263,8 @@ export async function readDraftContent(
       authorSafe: entry.author,
       signature,
       rpcs: ctx.rpcs,
-    });
+      signatureScheme: 'erc1271',
+    } as DecryptParams & { signatureScheme: 'erc1271' });
   } catch (err) {
     // The missing-action-CID refusal is the CLI's own, with its two remedies;
     // anything else is the action's reason, which `LitService.decrypt` has
