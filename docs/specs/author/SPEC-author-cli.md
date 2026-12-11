@@ -970,8 +970,8 @@ accepted proposal shortens the path, it does not replace the confirming owners.
 
 ### The author identity: a counterfactual Safe
 
-`upload` signs with the EOA, but the manuscript's owner — the author id written
-into the signed item — is the **Safe** that the EOA owns, exactly as in
+`upload` signs as the Safe, over its owner's key, and the manuscript's owner — the author id written
+into the signed item — is that same **Safe**, exactly as in
 0xobsidian/neutralpress (`user.safe`). Its address is counterfactual, so it can
 be quoted before anything is deployed:
 

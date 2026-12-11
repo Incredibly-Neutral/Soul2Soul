@@ -95,10 +95,10 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
   the ENS subnode owner (L1) and the module host (L2). **Critical assumption:** identical Safe
   factory + initializer on both chains, or `publicationAddress1 != publicationAddress2` and the
   L1-owner/L2-modules split breaks (SPEC-contracts-ens topology). Worth an explicit equality assert.
-- **INV-1:** passes the author signature into `renderwithLitActions`. The gates want a proof that
-  names the author Safe; neutralpress still passes the owner key's `signMessage('lit actions auth')`
-  and no `signatureScheme`, so the render's proof defaults to `eoa` with `signer` = the Safe and is
-  refused. See the host gap in [SPEC-author-hosts](SPEC-author-hosts.md).
+- **INV-1:** passes the author Safe's proof into `renderwithLitActions`: `signature` from
+  `PermissionlessSafeService.signMessage('lit actions auth')` — a packed Safe signature over the
+  `SafeMessage` of `hashMessage('lit actions auth')` — with the author Safe as `signer` and
+  `signatureScheme: 'erc1271'`. The gates verify it with the Safe's `isValidSignature`.
 - **INV-2/INV-4:** `getManifest`; `getModuleAdresses` discovers modules by `NAME()`.
 - **INV-8:** holds the `litUsageKey` (oxo settings) and passes it to render. Not to encrypt —
   nothing here encrypts (see Publish).
