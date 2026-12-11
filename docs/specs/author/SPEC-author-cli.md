@@ -975,9 +975,9 @@ be quoted before anything is deployed:
 ```
 salt      = "s2s_" + eoa
 saltNonce = keccak256(salt)                 # unmasked, no chain id in the salt
-Safe      = SafeL2 v1.4.1, owners [eoa], threshold 1, EntryPoint v0.7
-            singleton 0x29fcB43b46531BcA003ddC8FCB67FFE91900C762
-            factory   0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67
+Safe      = SafeL2 v1.5.0, owners [eoa], threshold 1, EntryPoint v0.7
+            singleton 0xEdd160fEBBD92E350D4D398fb636302fccd67C7e
+            factory   0x14F2982D601c9458F93bd70B218933A6f8165e7b
 ```
 
 Because the salt excludes the chain, the same author has one address on L1 and
@@ -2131,7 +2131,7 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
 - **TxRunner ×3** (`adapters/tx-runner.ts`, `core/author-safe.ts`) — a plain EOA runner used for
   **reads** only (genericTx encodes calldata from the protocol ABIs; the EOA runner never sends an
   author write), `createAuthorWriteRunner` (permissionless `toSafeSmartAccount` + Pimlico, pinned
-  SafeL2 v1.4.1) for `makeOffer`/`retract` so the author Safe is `msg.sender`, and
+  SafeL2 v1.5.0) for `makeOffer`/`retract` so the author Safe is `msg.sender`, and
   `createSafeRunner` for `new`. `saltNonceFor`
   derives a deterministic, top-bit-cleared Safe salt-nonce from a human salt — identical on L1 and
   L2 so the twin Safes land on the same address.

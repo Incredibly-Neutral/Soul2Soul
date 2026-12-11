@@ -56,7 +56,7 @@ driving the same pure orchestration out of `shared`, with its own thin adapters.
 |---|---|---|
 | salt | `"s2s_" + eoa` | `"publication_safe_" + name` |
 | saltNonce | `keccak256(salt)` (unmasked, chain-free) | `keccak256(salt)` |
-| implementation | SafeL2 v1.4.1, owners `[eoa]`, threshold 1 | same |
+| implementation | SafeL2 v1.5.0, owners `[eoa]`, threshold 1 | same |
 | EntryPoint | v0.7 (selects the 4337 module, so it is part of the address) | same |
 | consequence | one address on L1 and L2 | L1 = ENS subnode owner, L2 = module host |
 

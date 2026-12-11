@@ -32,13 +32,34 @@ describe('saltNonceFor', () => {
   });
 });
 
+describe('createSafeRunner version guard', () => {
+  it('refuses Safe 1.5.0 on EntryPoint 0.6 before it builds an account', async () => {
+    await expect(
+      createSafeRunner({
+        chain: base,
+        rpcUrl: 'http://127.0.0.1:1',
+        privateKey: KEY,
+        bundlerUrl: 'http://127.0.0.1:1',
+        paymasterUrl: undefined,
+        entryPointVersion: '0.6',
+        safeVersion: '1.5.0',
+      }),
+    ).rejects.toThrow(/EntryPoint 0\.6/);
+  });
+});
+
 describe('parseAbi', () => {
   // The two shapes the seams carry, and the bug that finding them out cost:
   // `s2s author address` died on `Unexpected token 'u', "function th"…` because
   // the Safe reads hand a human-readable ABI to a helper that only did
   // JSON.parse.
   it('parses a human-readable ABI, one function per line', () => {
-    const abi = parseAbi(['function threshold() view returns (uint256)', 'function getOwners() view returns (address[])'].join('\n'));
+    const abi = parseAbi(
+      [
+        'function threshold() view returns (uint256)',
+        'function getOwners() view returns (address[])',
+      ].join('\n'),
+    );
     expect(abi.map((entry) => ('name' in entry ? entry.name : undefined))).toEqual([
       'threshold',
       'getOwners',
@@ -49,7 +70,17 @@ describe('parseAbi', () => {
   });
 
   it('parses a compiled ABI as JSON, which is what the write path passes', () => {
-    const abi = parseAbi(JSON.stringify([{ type: 'function', name: 'retract', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint256' }], outputs: [] }]));
+    const abi = parseAbi(
+      JSON.stringify([
+        {
+          type: 'function',
+          name: 'retract',
+          stateMutability: 'nonpayable',
+          inputs: [{ name: 'id', type: 'uint256' }],
+          outputs: [],
+        },
+      ]),
+    );
     expect(abi.map((entry) => ('name' in entry ? entry.name : undefined))).toEqual(['retract']);
   });
 
@@ -286,9 +317,7 @@ describe('the real SafeRunner carries the per-transport token', () => {
       expect(gasPrice, 'the paymaster was never asked for a gas price').toBeDefined();
       expect(gasPrice?.authorization).toBe(`Bearer ${TOKEN}`);
 
-      const send = bundler.requests.find(
-        (request) => request.method === 'eth_sendUserOperation',
-      );
+      const send = bundler.requests.find((request) => request.method === 'eth_sendUserOperation');
       expect(send, 'the bundler never received a userOp').toBeDefined();
       expect(send?.authorization).toBe(`Bearer ${TOKEN}`);
     } finally {
@@ -301,10 +330,7 @@ describe('the real SafeRunner leaves a one-owner EOA Safe on the plain path', ()
   it('sends a 77-byte userOp signature (12-byte prefix + one ECDSA signature)', async () => {
     const eoa = privateKeyToAccount(KEY).address;
     const getOwnersData = encodeFunctionData({ abi: safeAbi, functionName: 'getOwners' });
-    const ownersResult = encodeAbiParameters(
-      [{ type: 'address[]' }],
-      [[eoa]],
-    );
+    const ownersResult = encodeAbiParameters([{ type: 'address[]' }], [[eoa]]);
 
     const rpc = await jsonRpcStub((method, params) => {
       switch (method) {
@@ -381,9 +407,7 @@ describe('the real SafeRunner leaves a one-owner EOA Safe on the plain path', ()
       const safe = await runner.connectToFreshSafe('publication_safe_eoa');
       await runner.sendCall(safe as Address, '0x');
 
-      const send = bundler.requests.find(
-        (request) => request.method === 'eth_sendUserOperation',
-      );
+      const send = bundler.requests.find((request) => request.method === 'eth_sendUserOperation');
       expect(send, 'the bundler never received a userOp').toBeDefined();
       const sent = send?.params as readonly { signature?: Hex }[] | undefined;
       expect(sent?.[0]?.signature, 'the userOp carried no signature').toBeDefined();
@@ -520,7 +544,9 @@ describe('the real SafeRunner signs the estimation SafeOp for a contract-owned S
       const hex = (signature as Hex).slice(2);
       expect(hex.slice(0, 24)).toBe('0'.repeat(24));
       const packed = hex.slice(24);
-      expect(packed.slice(0, 64).toLowerCase()).toBe(authorSafe.slice(2).toLowerCase().padStart(64, '0'));
+      expect(packed.slice(0, 64).toLowerCase()).toBe(
+        authorSafe.slice(2).toLowerCase().padStart(64, '0'),
+      );
       expect(packed.slice(64, 128)).toBe('0'.repeat(62) + '41');
       expect(packed.slice(128, 130)).toBe('00');
       expect(packed.slice(130, 194)).toBe('0'.repeat(62) + '41');
