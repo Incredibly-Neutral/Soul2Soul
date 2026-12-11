@@ -1,6 +1,6 @@
 {
   "name": "@s2s/soul2soul-shared",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "license": "Apache-2.0",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -14,10 +14,10 @@
       "default": "./dist/lit-actions.js"
     },
     "./protocol": {
-   "types": "./dist/protocol/index.d.ts",
-   "default": "./dist/protocol/index.js"
-  },
-  "./gates": {
+      "types": "./dist/protocol/index.d.ts",
+      "default": "./dist/protocol/index.js"
+    },
+    "./gates": {
       "types": "./dist/gates/index.d.ts",
       "default": "./dist/gates/index.js"
     },
@@ -62,8 +62,6 @@
     "@filoz/synapse-core": "^0.7.0",
     "@filoz/synapse-sdk": "^1.0.1",
     "@ipld/car": "^5.4.6",
-    "filecoin-pin": "^1.0.1",
-    "multiformats": "^14.0.0",
     "@lens-chain/storage-client": "^1.0.6",
     "@lens-protocol/client": "0.0.0-canary-20250430134539",
     "@lens-protocol/metadata": "^2.1.0",
@@ -73,16 +71,18 @@
     "@safe-global/types-kit": "^3.0.0",
     "dotenv": "^16.6.1",
     "ethers": "^5.8.0",
+    "filecoin-pin": "^1.0.1",
     "marked": "^15.0.0",
+    "multiformats": "^14.0.0",
     "slugify": "^1.6.6",
     "viem": "^2.48.0",
     "yaml": "^2.8.0",
     "zod": "^3.24.0"
   },
   "devDependencies": {
-    "typescript": "7.0.2",
     "@types/node": "^18.19.0",
-    "vitest": "^4.1.9",
-    "sass": "1.101.0"
+    "sass": "1.101.0",
+    "typescript": "7.0.2",
+    "vitest": "^4.1.9"
   }
 }

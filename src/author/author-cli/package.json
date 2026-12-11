@@ -1,6 +1,6 @@
 {
   "name": "@s2s/author-cli",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Headless author CLI for soul2soul — upload / preview / publish / revoke / new. Powers the Neovim plugin (machine-friendly output).",
   "type": "module",
   "license": "Apache-2.0",
