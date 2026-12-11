@@ -115,9 +115,9 @@ describe('author Safe identity', () => {
 describe('author Safe derivation is pinned to 0xobsidian', () => {
   it('pins the L2 singleton, factory, version and entry point', async () => {
     const m = await import('../src/core/author-safe');
-    expect(m.SAFE_L2_SINGLETON).toBe('0x29fcB43b46531BcA003ddC8FCB67FFE91900C762');
-    expect(m.SAFE_PROXY_FACTORY).toBe('0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67');
-    expect(m.AUTHOR_SAFE_VERSION).toBe('1.4.1');
+    expect(m.SAFE_L2_SINGLETON).toBe('0xEdd160fEBBD92E350D4D398fb636302fccd67C7e');
+    expect(m.SAFE_PROXY_FACTORY).toBe('0x14F2982D601c9458F93bd70B218933A6f8165e7b');
+    expect(m.AUTHOR_SAFE_VERSION).toBe('1.5.0');
     // Pinned, not config-driven: the 4337 module address is part of the Safe
     // initializer, so a different entry point means a different author id.
     expect(m.AUTHOR_SAFE_ENTRY_POINT).toBe('0.7');

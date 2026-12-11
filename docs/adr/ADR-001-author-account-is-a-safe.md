@@ -43,3 +43,8 @@ ERC-4337 paymaster, so an author can publish before holding any token.
 - 4337 means the payer is a policy, not a fact of the account: an author can
   publish with no token, and whoever pays can be a sponsor or a publication
   (see `monetization-and-costs.md`).
+- New author and publication Safes are created at Safe 1.5.0: SafeL2 singleton
+  `0xEdd160fEBBD92E350D4D398fb636302fccd67C7e`, proxy factory
+  `0x14F2982D601c9458F93bd70B218933A6f8165e7b`, EntryPoint v0.7. A Safe deployed
+  at 1.4.1 keeps its address and is moved by a one-off DELEGATECALL that writes
+  slot 0; the account is still the Safe, and rotation is still an owner change.

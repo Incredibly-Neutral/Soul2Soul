@@ -43,8 +43,27 @@ import { SAFE_L2_SINGLETON } from '../core/author-safe';
 import type { CliConfig } from '../core/config';
 import { CliError, describeError, UsageError } from '../lib/errors';
 
-/** Safe v1.4.1 CompatibilityFallbackHandler on Base (paired with the singleton). */
-export const SAFE_FALLBACK_HANDLER: Address = '0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99';
+/** Safe v1.5.0 CompatibilityFallbackHandler on Base (paired with the singleton). */
+export const SAFE_FALLBACK_HANDLER: Address = '0x3EfCBb83A4A7AfcB4F68D501E2c2203a38be77f4';
+
+/**
+ * The singleton/handler pair each Safe version deploys with. A Safe still at
+ * 1.4.1 keeps that pair in its registration; a new one is 1.5.0. Values are
+ * @safe-global/safe-deployments' canonical v1.4.1 and v1.5.0 assets, both of
+ * which list Base 8453.
+ */
+const SAFE_DEPLOYMENT_BY_VERSION: Readonly<
+  Record<string, { singleton: Address; fallbackHandler: Address }>
+> = {
+  '1.4.1': {
+    singleton: '0x29fcB43b46531BcA003ddC8FCB67FFE91900C762',
+    fallbackHandler: '0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99',
+  },
+  '1.5.0': {
+    singleton: SAFE_L2_SINGLETON,
+    fallbackHandler: SAFE_FALLBACK_HANDLER,
+  },
+};
 
 /**
  * Base mainnet. The service is per-chain and the CLI authors on Base only, so
@@ -394,7 +413,10 @@ function asRecoverableSignature(parsed: ParsedSignature): Hex {
 /** Whether `candidate` was made by `owner` over `digest`. */
 async function recoversTo(candidate: Hex, digest: Hex, owner: Address): Promise<boolean> {
   try {
-    return (await recoverAddress({ hash: digest, signature: candidate })).toLowerCase() === owner.toLowerCase();
+    return (
+      (await recoverAddress({ hash: digest, signature: candidate })).toLowerCase() ===
+      owner.toLowerCase()
+    );
   } catch {
     // A signature whose r/s is not a curve point throws inside viem. It is the
     // signature's shape that is wrong, not its owner, and a thrown TypeError
@@ -421,7 +443,11 @@ async function recoversTo(candidate: Hex, digest: Hex, owner: Address): Promise<
  * signature over the prefixed hash, anything else is over the safeTxHash
  * itself. A signature that recovers to `sender` under neither is refused.
  */
-async function assertProposerSignature(signature: Hex, sender: Address, safeTxHash: Hex): Promise<void> {
+async function assertProposerSignature(
+  signature: Hex,
+  sender: Address,
+  safeTxHash: Hex,
+): Promise<void> {
   const hexChars = signature.startsWith('0x') ? signature.length - 2 : 0;
   if (hexChars !== 130 || !/^0x[0-9a-fA-F]{130}$/.test(signature)) {
     throw new CliError(
@@ -605,9 +631,7 @@ function toRecord(
 
   const confirmations = Array.isArray(source.confirmations) ? source.confirmations : [];
   const decoded = source.dataDecoded as
-    | { method?: unknown; parameters?: unknown }
-    | null
-    | undefined;
+    { method?: unknown; parameters?: unknown } | null | undefined;
   const parameters = Array.isArray(decoded?.parameters) ? decoded.parameters : [];
 
   const record: SafeTxRecord = {
@@ -807,13 +831,21 @@ export function makeSafeTxService(opts: SafeTxServiceOptions): SafeTxService {
       if (existing.ok) return;
       if (existing.status !== 404) fail('GET', path, existing);
 
+      const version = info.version ?? '1.5.0';
+      const deployment = SAFE_DEPLOYMENT_BY_VERSION[version];
+      if (deployment === undefined) {
+        throw new UsageError(
+          `Safe version ${version} has no pinned singleton and fallback handler to register [safe_version_unknown]`,
+        );
+      }
+
       await json('POST', '/api/v1/safes/', {
         address: safe,
         owners: info.owners,
         threshold: info.threshold,
-        singleton: SAFE_L2_SINGLETON,
-        fallbackHandler: SAFE_FALLBACK_HANDLER,
-        implementationVersion: info.version ?? '1.4.1',
+        singleton: deployment.singleton,
+        fallbackHandler: deployment.fallbackHandler,
+        implementationVersion: version,
         // Omitted, not defaulted: the service serves this list as the Safe's
         // real module set, and an author Safe is an ERC-4337 account with the
         // Safe4337Module enabled. Asserting `[]` would be a claim about someone
@@ -893,14 +925,14 @@ export function makeSafeTxService(opts: SafeTxServiceOptions): SafeTxService {
      */
     pending: async (safe) => {
       const records: SafeTxRecord[] = [];
-      let next: string | undefined = `/api/v1/safes/${safe}/multisig-transactions/?executed=false&ordering=nonce&limit=${String(PENDING_PAGE_SIZE)}`;
+      let next: string | undefined =
+        `/api/v1/safes/${safe}/multisig-transactions/?executed=false&ordering=nonce&limit=${String(PENDING_PAGE_SIZE)}`;
       let complete = false;
       let page = 0;
       while (next !== undefined && page < PENDING_MAX_PAGES) {
         page += 1;
         const payload = (await json('GET', next)) as
-          | { count?: unknown; results?: unknown[]; next?: unknown }
-          | undefined;
+          { count?: unknown; results?: unknown[]; next?: unknown } | undefined;
         const results = Array.isArray(payload?.results) ? payload.results : [];
         records.push(...results.map((entry) => toRecord(entry, safe, chainId)));
         next = pagePath(payload?.next);
@@ -925,12 +957,10 @@ export function makeSafeTxService(opts: SafeTxServiceOptions): SafeTxService {
      * names.
      */
     get: async (safe, safeTxHash): Promise<SafeTxRecord> =>
-      toRecord(
-        await json('GET', `/api/v1/multisig-transactions/${safeTxHash}/`),
-        safe,
-        chainId,
-        { requireSafe: true, safeTxHash },
-      ),
+      toRecord(await json('GET', `/api/v1/multisig-transactions/${safeTxHash}/`), safe, chainId, {
+        requireSafe: true,
+        safeTxHash,
+      }),
 
     /**
      * Add one owner's signature to a queued transaction. The POST names the
@@ -939,12 +969,10 @@ export function makeSafeTxService(opts: SafeTxServiceOptions): SafeTxService {
      * be wrong about silently.
      */
     confirm: async ({ safe, safeTxHash, signature }): Promise<void> => {
-      toRecord(
-        await json('GET', `/api/v1/multisig-transactions/${safeTxHash}/`),
-        safe,
-        chainId,
-        { requireSafe: true, safeTxHash },
-      );
+      toRecord(await json('GET', `/api/v1/multisig-transactions/${safeTxHash}/`), safe, chainId, {
+        requireSafe: true,
+        safeTxHash,
+      });
       await json('POST', `/api/v1/multisig-transactions/${safeTxHash}/confirmations/`, {
         signature,
       });

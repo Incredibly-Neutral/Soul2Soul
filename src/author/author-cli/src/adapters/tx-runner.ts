@@ -150,7 +150,8 @@ export function createEoaRunner(opts: EoaRunnerOptions): TxRunner {
       return Promise.resolve(account.address);
     },
     connectToFreshSafe: (_salt: string): Promise<string> => Promise.resolve(account.address),
-    connectToExistingSafe: (safeAddress: `0x${string}`): Promise<string> => Promise.resolve(safeAddress),
+    connectToExistingSafe: (safeAddress: `0x${string}`): Promise<string> =>
+      Promise.resolve(safeAddress),
     genericRead: async (
       address: `0x${string}`,
       abi: string,
@@ -200,6 +201,15 @@ export function createEoaRunner(opts: EoaRunnerOptions): TxRunner {
 // Safe runner (permissionless smart account)
 // ===========================================================================
 
+/**
+ * The Safe versions this repo deploys against. permissionless ships addresses
+ * for both; the default is the newer one so a caller that omits the field
+ * cannot keep creating 1.4.1 Safes by accident.
+ */
+export type SafeVersion = '1.4.1' | '1.5.0';
+
+export const DEFAULT_SAFE_VERSION: SafeVersion = '1.5.0';
+
 export interface SafeRunnerOptions<
   TChain extends Chain = Chain,
   TEntry extends EntryPointVersion = EntryPointVersion,
@@ -214,14 +224,18 @@ export interface SafeRunnerOptions<
   paymasterUrl: string | undefined;
   /** EntryPoint version the bundler serves. */
   entryPointVersion: TEntry;
-  /** Safe proxy implementation version. */
-  safeVersion: '1.4.1' | '1.5.0';
+  /**
+   * Safe proxy implementation version. Defaults to 1.5.0 — the version every
+   * new author and publication Safe is created at. Passing 1.4.1 is only for
+   * talking to a Safe deployed before the migration.
+   */
+  safeVersion?: SafeVersion;
   /**
    * Safe singleton + proxy factory. Leave undefined to use the library's
    * defaults *for that version* — which are NOT the addresses 0xobsidian uses:
-   * it pins the SafeL2 v1.4.1 singleton (0x29fc…) while permissionless defaults
-   * to the L1 singleton (0x4167…) for 1.4.1. The singleton is part of the
-   * CREATE2 input, so getting this wrong changes the Safe address.
+   * it pins the SafeL2 singleton while permissionless defaults to the L1 one.
+   * The singleton is part of the CREATE2 input, so getting this wrong changes
+   * the Safe address.
    */
   safeSingletonAddress?: Address;
   safeProxyFactoryAddress?: Address;
@@ -352,10 +366,7 @@ export async function sendCallAsUserOp(
   return receipt.receipt.transactionHash;
 }
 
-export async function createSafeRunner<
-  TChain extends Chain,
-  TEntry extends EntryPointVersion,
->(
+export async function createSafeRunner<TChain extends Chain, TEntry extends EntryPointVersion>(
   opts: SafeRunnerOptions<TChain, TEntry>,
 ): Promise<SafeRunnerHandle> {
   const publicClient = createPublicClient({ chain: opts.chain, transport: http(opts.rpcUrl) });
@@ -363,6 +374,18 @@ export async function createSafeRunner<
     address: opts.entryPointVersion === '0.7' ? entryPoint07Address : entryPoint06Address,
     version: opts.entryPointVersion,
   } as const;
+  const safeVersion = opts.safeVersion ?? DEFAULT_SAFE_VERSION;
+
+  // permissionless' 1.5.0 address map has an EntryPoint 0.7 entry only, so a
+  // 1.5.0 account on 0.6 cannot be built at all. Refuse here, where the
+  // version is in hand, instead of letting the library throw a bare string.
+  if (safeVersion === '1.5.0' && opts.entryPointVersion !== '0.7') {
+    throw new CliError(
+      `Safe ${safeVersion} has no EntryPoint ${opts.entryPointVersion} deployment; use EntryPoint 0.7 or a 1.4.1 Safe`,
+      1,
+      'safe_version_entry_point',
+    );
+  }
 
   let owner: PrivateKeyAccount = privateKeyToAccount(opts.privateKey);
   let signerKey: Hex = opts.privateKey;
@@ -516,7 +539,7 @@ export async function createSafeRunner<
         preVerificationGas: userOperation.preVerificationGas ?? 0n,
         verificationGasLimit: userOperation.verificationGasLimit ?? 0n,
         callGasLimit: userOperation.callGasLimit ?? 0n,
-        version: opts.safeVersion,
+        version: safeVersion,
         entryPoint,
         owners: [owner],
         account: capture,
@@ -553,7 +576,7 @@ export async function createSafeRunner<
     smartAccount = await SafeSmartAccount.toSafeSmartAccount({
       client: publicClient,
       owners: [owner],
-      version: opts.safeVersion,
+      version: safeVersion,
       entryPoint,
       ...(opts.safeSingletonAddress ? { safeSingletonAddress: opts.safeSingletonAddress } : {}),
       ...(opts.safeProxyFactoryAddress
@@ -620,7 +643,8 @@ export async function createSafeRunner<
       owner = privateKeyToAccount(signerKey);
       return rebuild();
     },
-    connectToFreshSafe: async (salt: string): Promise<string> => rebuild(undefined, saltNonceFor(salt)),
+    connectToFreshSafe: async (salt: string): Promise<string> =>
+      rebuild(undefined, saltNonceFor(salt)),
     connectToExistingSafe: async (safeAddress: `0x${string}`): Promise<string> =>
       rebuild(safeAddress),
     genericRead: async (
