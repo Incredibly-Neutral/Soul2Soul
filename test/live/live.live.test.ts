@@ -184,6 +184,10 @@ describe.skipIf(!LIVE)('live: publish, offer, accept, and revoke against a publi
         );
       }
 
+      // The publish is signed as the publication Safe, whose owner set decides:
+      // the unlisted author is not one of its owners. `accept` already proved the
+      // accept author can sign for it, so the publish runs as that author.
+      switchAuthor(live, live.acceptAuthor.name);
       const publishRun = runCli(live, [
         'publication',
         'publish',
@@ -198,6 +202,9 @@ describe.skipIf(!LIVE)('live: publish, offer, accept, and revoke against a publi
       }
       const watched = await assertPagePresent(live, rootCid, note);
 
+      // Back to the unlisted author: the revoke is signed by the manuscript's
+      // author, not by the publication's Safe.
+      switchAuthor(live, live.unlisted.name);
       const revokeRun = runCli(live, [
         'author',
         'revoke',

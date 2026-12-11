@@ -39,7 +39,7 @@ const REPO_ROOT = resolve(HERE, '../..');
 
 const DEFAULT_AUTHORS = 'test01,test02';
 const DEFAULT_PUBLICATION = 'test.soul2soul.eth';
-const DEFAULT_GATEWAY = 'https://ipfs.io/ipfs';
+const DEFAULT_GATEWAY = 'https://ipfs.transport-union.dev/ipfs';
 const POLL_MS = 5_000;
 const PRESENT_TIMEOUT_MS = 3 * 60 * 1_000;
 const STORE_FILES = ['authors.json', 'publications.json', 'custom.json'] as const;
