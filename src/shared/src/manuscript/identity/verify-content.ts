@@ -10,8 +10,18 @@ import { type AnyS2SContentItem, S2S_DOMAIN, bodyForKey } from '../types';
 
 // ============================================================================
 // verifyAuthorship — called by decryptors before rendering
-// Verifies: plaintext hash matches body content, and signature recovers to the author
+// Verifies: plaintext hash matches body content, and the proof is valid for the author
 // ============================================================================
+
+/** What a 1271 verifier is asked to check: a Safe, a digest and a signature. */
+export interface Verify1271Args {
+  safe: string;
+  digest: string;
+  signature: string;
+}
+
+/** Injected ERC-1271 check, e.g. `verifySafeSignature` with a contract reader. */
+export type Verify1271 = (args: Verify1271Args) => Promise<boolean>;
 
 /**
  * Verify that an S2SContentItem's author signature is valid.
@@ -20,8 +30,12 @@ import { type AnyS2SContentItem, S2S_DOMAIN, bodyForKey } from '../types';
  * Steps:
  *   1. Decrypt (or read plaintext) the body
  *   2. Check plaintextHash matches the decrypted content
- *   3. Recover the signer from the EIP-712 signature
- *   4. Check the recovered address matches the author's EOA
+ *   3. Verify the proof over the EIP-712 digest
+ *   4. Check the signer matches the author
+ *
+ * `proof.scheme` chooses the proof: `'erc1271'` requires `verify1271` and asks
+ * the Safe; absent or `'eoa'` recovers the EOA signature exactly as before. An
+ * erc1271 item without a verifier is false — there is no EOA fallback.
  *
  * Reads the protocol's body (`bodyForKey` default). An item that has no body
  * under the protocol key cannot be checked and verifies false.
@@ -31,6 +45,7 @@ import { type AnyS2SContentItem, S2S_DOMAIN, bodyForKey } from '../types';
 export async function verifyAuthorship(
   item: AnyS2SContentItem,
   decryptFn: (ciphertext: string) => Promise<string>,
+  verify1271?: Verify1271,
 ): Promise<boolean> {
   try {
     // ethers v5 from the ambient global — see ethers-ambient.ts (a static
@@ -59,7 +74,7 @@ export async function verifyAuthorship(
       console.warn('verifyAuthorship: body JSON was not in canonical form (JCS)');
     }
 
-    // 4. Recover the signer from the EIP-712 signature. The struct and view are
+    // 4. Verify the proof over the EIP-712 digest. The struct and view are
     //    chosen by specVersion: v1 items keep the S2SContent type hash.
     const { types, view } = signingEnvelope(item.public);
     const digest = utils._TypedDataEncoder.hash(
@@ -67,11 +82,29 @@ export async function verifyAuthorship(
       types,
       view,
     );
-    const recovered = utils.recoverAddress(digest, item.proof.signature);
 
-    // 5. Check recovered address matches the author Safe (or the pre-change form
-    //    an older item was pinned with)
+    // 5. Check the proof against the author. An erc1271 item asks its Safe and
+    //    treats proof.signer as the Safe; an eoa item recovers the EOA exactly
+    //    as it always has.
     const expectedAddress = authorAddress(item.public.author);
+    const scheme = item.proof.scheme ?? 'eoa';
+
+    if (scheme === 'erc1271') {
+      if (!verify1271) {
+        return false;
+      }
+      const signerAddress = authorAddress(item.proof.signer);
+      if (signerAddress !== expectedAddress) {
+        return false;
+      }
+      return await verify1271({
+        safe: item.proof.signer,
+        digest,
+        signature: item.proof.signature,
+      });
+    }
+
+    const recovered = utils.recoverAddress(digest, item.proof.signature);
     const recoveredAddress = recovered.toLowerCase();
 
     if (recoveredAddress !== expectedAddress) {

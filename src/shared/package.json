@@ -29,6 +29,10 @@
       "types": "./dist/safe-app.d.ts",
       "default": "./dist/safe-app.js"
     },
+    "./signature": {
+      "types": "./dist/signature/index.d.ts",
+      "default": "./dist/signature/index.js"
+    },
     "./filecoin": {
       "types": "./dist/filecoin/index.d.ts",
       "default": "./dist/filecoin/index.js"
