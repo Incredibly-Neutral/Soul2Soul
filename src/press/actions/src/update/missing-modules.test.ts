@@ -30,6 +30,7 @@ const FACTORY = '0x' + '77'.repeat(20);
 const ZERO_ADDRESS = '0x' + '00'.repeat(20);
 
 vi.mock('../libs/evm', () => ({
+  evmChainId: vi.fn(async () => 8453),
   enableReadCache: vi.fn(),
   evmRead: vi.fn(
     async (chain: string, address: string, abi: unknown, method: string, args: any[]) => {
@@ -63,6 +64,8 @@ vi.mock('../libs/protocol.factory', () => ({
 }));
 
 vi.mock('../libs/gates', () => ({
+  authDigest: vi.fn(() => '0x' + 'dd'.repeat(32)),
+  bindVerifyProof: vi.fn(() => async () => true),
   extractSignerAddress: vi.fn(() => '0x' + 'cc'.repeat(20)),
   canPublish: vi.fn(),
   canReset: vi.fn(),

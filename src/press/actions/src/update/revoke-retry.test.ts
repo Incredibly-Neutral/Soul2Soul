@@ -37,6 +37,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../libs/gates', () => ({
+  authDigest: vi.fn(() => '0x' + 'dd'.repeat(32)),
+  bindVerifyProof: vi.fn(() => async () => true),
   // `isOutOfForce` answers the caller's question: true = out of force.
   isOutOfForce: vi.fn(async () => {
     mocks.cachedCalls += 1;
@@ -49,6 +51,7 @@ vi.mock('../libs/evm', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../libs/evm')>();
   return {
     ...actual,
+    evmChainId: vi.fn(async () => 8453),
     readFresh: vi.fn(
       async (chain: string, target: string, _abi: unknown, fn: string, args: unknown[]) => {
         mocks.freshCalls.push({ chain, target, fn, args });

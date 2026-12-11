@@ -12,7 +12,7 @@ import { getDomainOwnerAndModules } from '../libs/ens.factory';
 import { uploadFile, decodeArchiveCid } from '../libs/ipfs.factory';
 import { getManifest } from '../libs/protocol.factory';
 import { RECORDS_CHAIN, RECORDS_ADDRESS } from '../libs/records';
-import { evmRead, enableReadCache } from '../libs/evm';
+import { evmChainId, evmRead, enableReadCache } from '../libs/evm';
 import { fetchById, verifyDecryptedBody } from '../libs/module.factory';
 
 import { getConfig } from './config.ctrl';
@@ -30,7 +30,8 @@ import { addAndSignMetadata, type S2SContentInfoWithDates } from './metadata';
 import { renderHTML } from '../renderer/html.ctrlr';
 
 import {
-  extractSignerAddress,
+  authDigest,
+  bindVerifyProof,
   canPublish,
   canPreview,
   dealInForce,
@@ -235,10 +236,20 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
     // Auth for Kubo RPC on the data gateway (token-gated writes; sent on reads too).
     setRpcAuth(endpoints.ipfsGatewayAuth);
 
-    const signerAddress = extractSignerAddress(
-      ethers.utils.hashMessage('lit actions auth'),
+    // The caller proves the identity it names: `authorSafeAddress`, signed in
+    // the scheme the caller declares. The chain id is the SafeMessage domain a
+    // Safe's ERC-1271 answer is bound to; the verifier reads it from the RPC, so
+    // a proof cannot invent a chain to replay on.
+    const chainId = await evmChainId(rpcs?.L2);
+    const proof = {
+      signer: authorSafeAddress,
       signature,
-    );
+      scheme: input.signatureScheme ?? ('eoa' as const),
+      chainId,
+    };
+    const digest = authDigest();
+    const verifyProof = bindVerifyProof(rpcs?.L2, chainId);
+    const auth = { proof, digest, verifyProof };
 
     const protocolInfo = await getManifest(rpcs);
     if (!protocolInfo) throw 'Failed to fetch protocol info';
@@ -331,9 +342,17 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
     if (preview) {
       const held = await dealInForce(toBytes32Id(admissionId), publicationModule, rpcs?.L2);
       admitted =
-        !held || (await canPreview(admissionId, publicationModule, signerAddress, rpcs?.L2));
+        !held ||
+        (await canPreview(admissionId, publicationModule, proof, digest, verifyProof, rpcs?.L2));
     } else {
-      admitted = await canPublish(authorSafeAddress, publicationModule, signerAddress, rpcs?.L2);
+      admitted = await canPublish(
+        authorSafeAddress,
+        publicationModule,
+        proof,
+        digest,
+        verifyProof,
+        rpcs?.L2,
+      );
       if (!admitted) {
         const outOfForce = await isOutOfForce(
           toBytes32Id(admissionId),
@@ -342,7 +361,16 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
         );
         admitted =
           outOfForce &&
-          (await canAuthorVerdict(admissionId, authorSafeAddress, signerAddress, rpcs?.L2)).ok;
+          (
+            await canAuthorVerdict(
+              admissionId,
+              authorSafeAddress,
+              proof,
+              digest,
+              verifyProof,
+              rpcs?.L2,
+            )
+          ).ok;
       }
     }
     if (!admitted) throw 'render refused: signer may neither publish nor preview this content';
@@ -377,7 +405,7 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
     let templateData: any = await initTemplateData(
       protocolInfo,
       authorSafeAddress,
-      signerAddress,
+      auth,
       job.templateConfig,
       body,
       publicationModule,
@@ -492,7 +520,7 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
             item,
             authorSafeAddress,
             publicationModule,
-            signerAddress,
+            auth,
             rpcs?.L2,
             { preview },
           );

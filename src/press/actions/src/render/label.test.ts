@@ -21,6 +21,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vites
 import { Wallet, TypedDataEncoder, keccak256, recoverAddress, toUtf8Bytes } from 'ethers';
 
 vi.mock('../libs/evm', () => ({
+  evmChainId: vi.fn(async () => 8453),
   enableReadCache: vi.fn(),
   evmRead: vi.fn(),
 }));

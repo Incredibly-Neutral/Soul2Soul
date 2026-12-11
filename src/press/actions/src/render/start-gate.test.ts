@@ -16,6 +16,7 @@ import * as ethers from 'ethers5'; // the action runs against ethers v5 semantic
 (globalThis as { ethers?: unknown }).ethers = ethers;
 
 vi.mock('../libs/evm', () => ({
+  evmChainId: vi.fn(async () => 8453),
   enableReadCache: vi.fn(),
   evmRead: vi.fn(),
   evmWrite: vi.fn(),
@@ -34,6 +35,8 @@ vi.mock('../libs/module.factory', () => ({
 vi.mock('../libs/protocol.factory', () => ({ getManifest: vi.fn() }));
 vi.mock('../libs/ens.factory', () => ({ getDomainOwnerAndModules: vi.fn() }));
 vi.mock('../libs/gates', () => ({
+  authDigest: vi.fn(() => '0x' + 'dd'.repeat(32)),
+  bindVerifyProof: vi.fn(() => async () => true),
   extractSignerAddress: vi.fn(),
   canPublish: vi.fn(),
   canPreview: vi.fn(),
@@ -80,6 +83,7 @@ const GENESIS = '0x' + '9a'.repeat(32);
 const PUBLICATION_MODULE = '0x' + '33'.repeat(20);
 const AUTHOR_SAFE = '0x' + 'aa'.repeat(20);
 const SIGNER = '0x' + 'cc'.repeat(20);
+const DIGEST = '0x' + 'dd'.repeat(32);
 const REFUSAL = 'render refused: signer may neither publish nor preview this content';
 const MANUSCRIPT = '0x' + '8b'.repeat(32);
 
@@ -131,9 +135,14 @@ describe('render start gate — publish', () => {
     await result(false);
 
     expect(vi.mocked(canPublish)).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(canPublish)).toHaveBeenCalledWith(AUTHOR_SAFE, PUBLICATION_MODULE, SIGNER, [
-      'https://rpc.l2',
-    ]);
+    expect(vi.mocked(canPublish)).toHaveBeenCalledWith(
+      AUTHOR_SAFE,
+      PUBLICATION_MODULE,
+      expect.objectContaining({ signer: AUTHOR_SAFE, scheme: 'eoa', chainId: 8453 }),
+      DIGEST,
+      expect.any(Function),
+      ['https://rpc.l2'],
+    );
     expect(vi.mocked(canPreview)).not.toHaveBeenCalled();
     expect(vi.mocked(isOutOfForce)).not.toHaveBeenCalled();
     expect(vi.mocked(fetchById)).toHaveBeenCalledTimes(1);
@@ -167,9 +176,14 @@ describe('render start gate — publish', () => {
 
     await result(false);
 
-    expect(vi.mocked(canAuthorVerdict)).toHaveBeenCalledWith(GENESIS, AUTHOR_SAFE, SIGNER, [
-      'https://rpc.l2',
-    ]);
+    expect(vi.mocked(canAuthorVerdict)).toHaveBeenCalledWith(
+      GENESIS,
+      AUTHOR_SAFE,
+      expect.objectContaining({ signer: AUTHOR_SAFE, scheme: 'eoa', chainId: 8453 }),
+      DIGEST,
+      expect.any(Function),
+      ['https://rpc.l2'],
+    );
     expect(vi.mocked(fetchById)).toHaveBeenCalledTimes(1);
   });
 
@@ -214,9 +228,14 @@ describe('render start gate — preview', () => {
       'https://rpc.l2',
     ]);
     expect(vi.mocked(canPreview)).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(canPreview)).toHaveBeenCalledWith(GENESIS, PUBLICATION_MODULE, SIGNER, [
-      'https://rpc.l2',
-    ]);
+    expect(vi.mocked(canPreview)).toHaveBeenCalledWith(
+      GENESIS,
+      PUBLICATION_MODULE,
+      expect.objectContaining({ signer: AUTHOR_SAFE, scheme: 'eoa', chainId: 8453 }),
+      DIGEST,
+      expect.any(Function),
+      ['https://rpc.l2'],
+    );
     expect(vi.mocked(canPublish)).not.toHaveBeenCalled();
     expect(vi.mocked(isOutOfForce)).not.toHaveBeenCalled();
     expect(vi.mocked(fetchById)).toHaveBeenCalledTimes(1);
@@ -250,13 +269,20 @@ describe('render start gate — preview', () => {
     expect(vi.mocked(dealInForce)).toHaveBeenCalledWith(MANUSCRIPT, PUBLICATION_MODULE, [
       'https://rpc.l2',
     ]);
-    expect(vi.mocked(canPreview)).toHaveBeenCalledWith(MANUSCRIPT, PUBLICATION_MODULE, SIGNER, [
-      'https://rpc.l2',
-    ]);
+    expect(vi.mocked(canPreview)).toHaveBeenCalledWith(
+      MANUSCRIPT,
+      PUBLICATION_MODULE,
+      expect.objectContaining({ signer: AUTHOR_SAFE, scheme: 'eoa', chainId: 8453 }),
+      DIGEST,
+      expect.any(Function),
+      ['https://rpc.l2'],
+    );
     expect(vi.mocked(canPreview)).not.toHaveBeenCalledWith(
       GENESIS,
       PUBLICATION_MODULE,
-      SIGNER,
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
       expect.anything(),
     );
     expect(vi.mocked(fetchById)).toHaveBeenCalledWith(

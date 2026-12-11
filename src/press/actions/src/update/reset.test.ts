@@ -72,6 +72,7 @@ vi.mock('../libs/evm', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../libs/evm')>();
   return {
     ...actual,
+    evmChainId: vi.fn(async () => 8453),
     // toHexString stays REAL: the on-chain encoding is what these tests pin.
     evmRead: vi.fn(
       async (chain: string, addr: string, abi: unknown, method: string, args: any[]) => {

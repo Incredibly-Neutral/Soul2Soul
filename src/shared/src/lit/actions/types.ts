@@ -36,6 +36,14 @@ export interface RevokeTarget {
   postType?: string;
 }
 
+/**
+ * How the caller proved the identity it names. An EOA recovers to its address;
+ * a Safe answers ERC-1271 for its own threshold. The identity is always
+ * `authorSafeAddress` (or the publication Safe where the gate is stricter), and
+ * `signature` is the proof over `hashMessage('lit actions auth')`.
+ */
+export type SignatureScheme = 'eoa' | 'erc1271';
+
 export interface PrepInput {
   publication: string;
   contentIds: string[];
@@ -56,7 +64,10 @@ export interface PrepData {
 
 export interface SingleInput {
   job: S2SJob;
+  /** Signature over `hashMessage('lit actions auth')` by the identity named below. */
   signature: string;
+  /** `eoa` (default) or a Safe answering ERC-1271. */
+  signatureScheme?: SignatureScheme;
   authorSafeAddress: string;
   publication: string;
   configCid?: string;
@@ -98,7 +109,10 @@ export interface SingleData {
 export interface EvmUpdateInput {
   publication: string;
   jobs: S2SJob[];
+  /** Signature over `hashMessage('lit actions auth')` by the identity named below. */
   signature: string;
+  /** `eoa` (default) or a Safe answering ERC-1271. */
+  signatureScheme?: SignatureScheme;
   authorSafeAddress: string;
   preview?: boolean;
   // The CID a batch expects the published record to name before it writes.
@@ -129,7 +143,10 @@ export interface EvmUpdateData {
 // the tail of a heavy session. See press/actions/src/maintain-cache/main.ts.
 export interface MaintainCacheInput {
   publication: string;
+  /** Signature over `hashMessage('lit actions auth')` by the identity named below. */
   signature: string;
+  /** `eoa` (default) or a Safe answering ERC-1271. */
+  signatureScheme?: SignatureScheme;
   authorSafeAddress: string;
   preview?: boolean;
   endpoints: {
@@ -152,7 +169,10 @@ export interface MaintainCacheData {
 // press/actions/src/repoint-archive/main.ts.
 export interface RepointArchiveInput {
   publication: string;
+  /** Signature over `hashMessage('lit actions auth')` by the identity named below. */
   signature: string;
+  /** `eoa` (default) or a Safe answering ERC-1271. */
+  signatureScheme?: SignatureScheme;
   authorSafeAddress: string;
   // Prebuilt archive CID to point the cache at (e.g. from the off-chain
   // rebuild — press/scripts/lit/rebuild-archive.ts).
@@ -171,13 +191,12 @@ export interface RepointArchiveData {
 }
 
 // Decrypt (author draft) — opens a draft the author Safe keeps, and refuses
-// unless the signer was an owner of that Safe when the version was appended, or
-// owns it now where the log recorded no block for that version. The caller names
-// the Safe, never a module: one `canAuthorVerdict` call resolves the Safe's
+// unless the caller proves that Safe's identity by its own signature. The caller
+// names the Safe, never a module: one `canAuthorVerdict` call resolves the Safe's
 // drafts log and owner-history module from its own enabled-module list, requires
-// the drafts log to name that Safe for the genesis, and answers ownership, so the
-// action reads nothing twice. Only then is the blob cat'd, and the plaintext is
-// released only if it hashes to the signed `public.plaintextHash`. The action itself lives in
+// the drafts log to name that Safe for the genesis, and verifies the proof, so
+// the action reads nothing twice. Only then is the blob cat'd, and the plaintext
+// is released only if it hashes to the signed `public.plaintextHash`. The action itself lives in
 // `src/press/actions`; `LitService` adds its own `gateway` to these params before
 // the action is executed.
 export interface DecryptParams {
@@ -189,6 +208,8 @@ export interface DecryptParams {
   authorSafe: string;
   /** Signature over `hashMessage('lit actions auth')` from the caller's wallet. */
   signature: string;
+  /** `eoa` (default) or a Safe answering ERC-1271. */
+  signatureScheme?: SignatureScheme;
   rpcs: { L2: string[] };
 }
 

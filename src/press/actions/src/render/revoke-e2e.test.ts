@@ -58,6 +58,7 @@ vi.mock('../../../../shared/src/rendering/helpers', async (importOriginal) => {
 // Mock the real render action's chain/template deps so the REAL render main
 // runs its plaintext + hasAgreement path without network access.
 vi.mock('../libs/evm', () => ({
+  evmChainId: vi.fn(async () => 8453),
   enableReadCache: vi.fn(),
   evmRead: vi.fn(),
   evmWrite: vi.fn(),
@@ -76,6 +77,8 @@ vi.mock('../libs/ens.factory', () => ({
   getDomainOwnerAndModules: vi.fn(),
 }));
 vi.mock('../libs/gates', () => ({
+  authDigest: vi.fn(() => '0x' + 'dd'.repeat(32)),
+  bindVerifyProof: vi.fn(() => async () => true),
   extractSignerAddress: vi.fn(),
   canPublish: vi.fn(),
   canPreview: vi.fn(),

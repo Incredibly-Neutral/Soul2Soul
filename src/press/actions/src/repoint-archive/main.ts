@@ -5,14 +5,14 @@ import {
   RepointArchiveInput,
   RepointArchiveData,
 } from '@s2s/soul2soul-shared/lit-actions';
-import { evmWrite, toHexString } from '../libs/evm';
+import { evmChainId, evmWrite, toHexString } from '../libs/evm';
 import { getManifest } from '../libs/protocol.factory';
 import { RECORDS_CHAIN, RECORDS_ADDRESS } from '../libs/records';
 import { getDomainOwnerAndModules } from '../libs/ens.factory';
 import { catFile } from '../libs/ipfs.factory';
 import { getAgreements } from '../libs/module.factory';
 import { parseArchive, reconcile } from '../libs/archive.factory';
-import { canReset, extractSignerAddress } from '../libs/gates';
+import { authDigest, bindVerifyProof, canReset } from '../libs/gates';
 import { requireFields, setRpcAuth } from '../libs/helpers';
 
 const ACTION = 'repoint-archive';
@@ -68,11 +68,9 @@ async function main(input: RepointArchiveInput): Promise<ActionResult<RepointArc
     // Auth for Kubo RPC on the data gateway (token-gated writes; sent on reads too).
     setRpcAuth(endpoints.ipfsGatewayAuth);
 
-    const signerAddress = extractSignerAddress(
-      ethers.utils.hashMessage('lit actions auth'),
-      signature,
-    );
-    trace.push(`signer: ${signerAddress}`);
+    const chainId = await evmChainId(rpcs?.L2);
+    const digest = authDigest();
+    const verifyProof = bindVerifyProof(rpcs?.L2, chainId);
     trace.push(`pub: ${publication}`);
     trace.push(`seed cid: ${archiveCid}`);
 
@@ -88,9 +86,17 @@ async function main(input: RepointArchiveInput): Promise<ActionResult<RepointArc
     );
     if (!publicationModule) throw 'missing publication module';
 
-    // STRICT gate: publication Safe owner only (canReset), NOT canPublish.
+    // STRICT gate: publication Safe owner only (canReset), NOT canPublish. The
+    // proof names the publication Safe, the identity this gate is about.
+    const proof = {
+      signer: multisig,
+      signature,
+      scheme: input.signatureScheme ?? ('eoa' as const),
+      chainId,
+    };
+    trace.push(`signer: ${proof.signer}`);
     if (!preview) {
-      if (!(await canReset(multisig, signerAddress, rpcs?.L2))) {
+      if (!(await canReset(multisig, proof, digest, verifyProof, rpcs?.L2))) {
         throw 'not a publication owner';
       }
     }
