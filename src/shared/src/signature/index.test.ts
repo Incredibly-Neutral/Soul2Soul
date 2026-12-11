@@ -28,8 +28,8 @@ import { verifyAuthorship } from '../manuscript/identity/verify-content';
 import type { S2SContentBody } from '../manuscript/types';
 
 const CHAIN_ID = 8453;
-const SAFE = '0x1111111111111111111111111111111111111111';
-const DIGEST = `0x${'ab'.repeat(32)}`;
+const SAFE: `0x${string}` = '0x1111111111111111111111111111111111111111';
+const DIGEST: `0x${string}` = `0x${'ab'.repeat(32)}`;
 
 beforeAll(() => {
   (globalThis as { ethers?: unknown }).ethers = { utils };
