@@ -153,7 +153,6 @@ describe('DSGSettingsTab', () => {
 		expect(plugin.settings.dev).toBe(true);
 		expect(plugin.saveSettings).toHaveBeenCalledTimes(1);
 		expect(mockGetProtocolInfo).toHaveBeenCalledWith(
-			plugin.ctrlr,
 			plugin.oxo.ctrlr.account.ETH_MAINNET.provider,
 			plugin.oxo.ctrlr.account.BASE.provider,
 		);

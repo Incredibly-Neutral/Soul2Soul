@@ -4,9 +4,9 @@
  * via @s2s/soul2soul-shared buildSignedContentItem and writes the genesis
  * back to frontmatter.
  *
- * No real wallet: `main.oxo.ctrlr.account.BASE.asTypedDataSigner` is stubbed
- * to a deterministic signer, and frontmatter writes flow through a shared
- * mutable object so we can assert the genesis/author round-trip.
+ * No real wallet: `main.oxo.ctrlr.account.BASE.asSafeSigner` is stubbed to a
+ * deterministic Safe signer (the proof), and frontmatter writes flow through a
+ * shared mutable object so we can assert the genesis/author round-trip.
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -44,14 +44,16 @@ function setupPublish(frontmatter: Record<string, any>, raw: string) {
 	);
 
 	const signTypedData = vi.fn(async () => '0x' + 'ab'.repeat(32));
+	const sign = vi.fn(async () => '0x' + 'ac'.repeat(65));
 	main.oxo.ctrlr.account['BASE'].address = ADDR;
 	main.oxo.ctrlr.account['BASE'].asTypedDataSigner = () => ({
 		signTypedData,
 		getAddress: () => ADDR,
 	});
+	main.oxo.ctrlr.account['BASE'].asSafeSigner = () => ({ safe: ADDR, sign });
 
 	const ctrlr = new ContentController(main as any);
-	return { main, ctrlr, sharedFm, signTypedData };
+	return { main, ctrlr, sharedFm, signTypedData, sign };
 }
 
 const RAW = '---\ntags: [acme--s2s]\n---\n# My Title\n\nBody <!--more--> rest';
@@ -63,7 +65,7 @@ function yamlRoundTrip(frontmatter: Record<string, any>): Record<string, any> {
 
 describe('ContentController.publishContent', () => {
 	it('builds a signed content item and writes genesis/author to frontmatter', async () => {
-		const { ctrlr, sharedFm, signTypedData } = setupPublish({}, RAW);
+		const { ctrlr, sharedFm, signTypedData, sign } = setupPublish({}, RAW);
 		const before = Math.floor(Date.now() / 1000);
 		const result = await ctrlr.publishContent(
 			makeVaultFile('note.md', RAW),
@@ -74,6 +76,7 @@ describe('ContentController.publishContent', () => {
 		expect(result).not.toBeNull();
 		expect(result!.objectId).toMatch(/^0x[0-9a-f]{64}$/);
 		expect(result!.proof.signer).toBe(`0x${ADDR.replace('0x', '')}`);
+		expect(result!.proof.scheme).toBe('erc1271');
 		expect(result!.encryption).toBe(false); // noOpEncrypt used → not encrypted
 
 		// public metadata
@@ -103,8 +106,9 @@ describe('ContentController.publishContent', () => {
 		// modified_date from file.stat.mtime (makeVaultFile → 1700000000000)
 		expect(sharedFm.modified_date).toBe('2023-11-14T22:13:20');
 
-		// the signer was actually used for the EIP-712 signature
-		expect(signTypedData).toHaveBeenCalledTimes(1);
+		// the Safe signer produced the proof; the EOA typed-data signer did not
+		expect(sign).toHaveBeenCalledTimes(1);
+		expect(signTypedData).not.toHaveBeenCalled();
 	});
 
 	it('preserves an existing genesis on re-publish (updates do not create new identity)', async () => {

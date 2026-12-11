@@ -131,7 +131,10 @@ export async function renderCalls(
 		console.log(publication);
 
 		// move outside
-		const signature = await main.oxo.ctrlr.account['BASE'].signMessage('lit actions auth');
+		// A Safe signature over hashMessage('lit actions auth'): the BASE account
+		// signs as the author Safe and the action verifies ERC-1271.
+		const baseAccount = main.oxo.ctrlr.account['BASE'];
+		const signature = await baseAccount.signMessage('lit actions auth');
 		const rpcs = buildRpcEndpoints(main);
 		const kuboToken = main.oxo?.settings?.kubo_token;
 		const res: any = await renderwithLitActions(
@@ -141,7 +144,7 @@ export async function renderCalls(
 			lit_usage_key,
 			main.protocolInfo,
 			main.notice,
-			main.oxo.ctrlr.user.safe,
+			baseAccount.address, // the Safe whose isValidSignature the action calls
 			publication,
 			streamIds,
 			undefined,
@@ -150,6 +153,8 @@ export async function renderCalls(
 			remove,
 			undefined, // reset
 			kuboToken ? `Bearer ${kuboToken}` : undefined, // _ipfsGatewayAuth
+			undefined, // revokeIds
+			'erc1271', // the signature is the Safe's, not an EOA recovery
 		);
 
 		console.log({ RES: res });
