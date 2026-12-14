@@ -137,10 +137,11 @@ absent from the public docs.
   attestation checkable rather than trustable; it is not a protocol requirement, since a protocol
   cannot require a particular build system.
 - **A page may be built with content missing.** Data failures are classified (config, template,
-  content) and only config and template failures fail the build; unavailable content items are
-  dropped from the page and reported. Template failures include a missing referenced partial and a
-  render that produces nothing, so a page is never published with its header, footer or body block
-  silently absent. The protocol says nothing about partial pages — it says a page carries a valid
+  content); config and template failures fail the build, and so does a failed signature on a
+  publish, because a published page without its colophon is not a page. Unavailable content items
+  are dropped from the page and reported. Template failures include a missing referenced partial
+  and a render that produces nothing, so a page is never published with its header, footer or body
+  block silently absent. The protocol says nothing about partial pages — it says a page carries a valid
   colophon, which this still satisfies.
 - **Removal, and the condition on it.** Withdrawing a manuscript returns the job with its path and
   no html, and the update removes that path from the tree — but only after checking on the ledger
