@@ -74,7 +74,6 @@ const mkEntry = (author: string = AUTHOR.address): Entry => ({
 });
 
 const bodyOf = { title: 't', slug: 's', content: 'c' };
-const bodyJson = jcs(bodyOf);
 const hashOf = (s: string) => keccak256(toUtf8Bytes(s));
 
 interface ItemOpts {
@@ -85,11 +84,14 @@ interface ItemOpts {
   legacy?: boolean;
   plaintextHash?: string | null;
   objectId?: string;
+  bodyObject?: Record<string, unknown>;
 }
 
-/** Mint a genuine content item, then apply (optional) post-signature tampering. */
+/** Mint a genuine content item, then apply (optional) post-mint tampering. */
 const mkItem = (opts: ItemOpts = {}): S2SContentItem => {
   const signer = opts.signer ?? AUTHOR;
+  const bodyObj = opts.bodyObject ?? bodyOf;
+  const bodyJson = jcs(bodyObj);
   const pub: Record<string, unknown> = {
     specVersion: '1',
     author: opts.author ?? signer.address,
@@ -135,7 +137,7 @@ const mkArchive = (item: unknown): Archive => ({
 });
 
 /** Answer both chain reads the two paths make (getLatest for one, getAgreements for all). */
-const mockChain = (entry: Entry): void => {
+const mockChain = (entry: Entry, versionCount = 2): void => {
   vi.mocked(evmRead).mockImplementation((async (
     _chain: unknown,
     _module: unknown,
@@ -144,6 +146,7 @@ const mockChain = (entry: Entry): void => {
   ) => {
     if (method === 'getAgreements') return [entry];
     if (method === 'getLatest') return entry;
+    if (method === 'getVersionCount') return versionCount;
     throw new Error(`unexpected chain read: ${method}`);
   }) as never);
 };
@@ -227,6 +230,21 @@ describe('parity: the two read paths agree about the same item', () => {
     expect(archive.code).toBe('author-mismatch');
     // ... and it is a MISS, not a served item: the archive path refetches.
     expect(archive.needsFetch).toBe(1);
+  });
+
+  it('RESIDUAL: a stolen author + attacker body is served when objectId is not anchored', async () => {
+    // A later version's objectId is self-asserted: the ledger records the
+    // genesis, not the per-item digest. A gateway can therefore substitute a
+    // self-consistent blob under the real author's name. This pins the hole.
+    const item = mkItem({
+      author: AUTHOR.address,
+      bodyObject: { title: 'pwned', slug: 'pwned', content: 'PWNED' },
+    });
+    const { direct, archive } = await both(item);
+
+    expect(direct.served).toBe(true);
+    expect(archive.served).toBe(true);
+    expect(inspectItemIntegrity(item, AUTHOR.address).level).toBe('verified');
   });
 
   it('(c) stripped plaintextHash on a specVersion item — REFUSED by both', async () => {

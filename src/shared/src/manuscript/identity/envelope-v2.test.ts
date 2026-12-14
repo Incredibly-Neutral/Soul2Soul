@@ -16,11 +16,10 @@ import {
   type S2SPublicContent,
   type S2SPublicContentV2,
   type Address,
-  bodyForKey,
 } from '../types';
 import { buildSigningView, buildSigningViewV2, signingEnvelope } from './signing-view';
 import { LEGACY_AUTHOR_PREFIX } from './author-address';
-import { buildSignedContentItem, computeObjectId, noOpEncrypt } from './sign-content';
+import { buildContentItem, computeObjectId, noOpEncrypt } from './sign-content';
 
 // The identity modules read ethers v5 from the ambient global (a Lit Action gets
 // it injected); a Node test must publish it once.
@@ -90,7 +89,7 @@ describe('v1 envelope is unchanged', () => {
   });
 
   it('builds through the v1 struct and view', async () => {
-    const item = await buildSignedContentItem(
+    const item = await buildContentItem(
       {
         specVersion: '1',
         postType: 'post',
@@ -118,7 +117,7 @@ describe('v1 envelope is unchanged', () => {
 describe('v2 envelope', () => {
   async function signV2(over: Partial<S2SPublicContentV2> = {}) {
     const pub = v2Public(over);
-    return buildSignedContentItem(
+    return buildContentItem(
       {
         specVersion: '2',
         postType: pub.postType,
@@ -193,7 +192,7 @@ describe('v2 envelope', () => {
 
 describe('items pinned in the pre-change author form', () => {
   it('keeps the authored bytes, because the digest covers them', async () => {
-    const item = await buildSignedContentItem(
+    const item = await buildContentItem(
       {
         specVersion: '1',
         postType: 'post',

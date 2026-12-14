@@ -6,7 +6,7 @@ import {
   LitService,
   authorAddress,
   bodyForKey,
-  buildSignedContentItem,
+  buildContentItem,
   noOpEncrypt,
   parseMarkdownNote,
   type AnyS2SContentItem,
@@ -252,7 +252,7 @@ describe('buildEncryptFn', () => {
     expect(encrypt).toHaveBeenCalledWith('lit-key', PKP, '{"a":1}');
   });
 
-  it('reaches buildSignedContentItem as real ciphertext and flags the item as encrypted', async () => {
+  it('reaches buildContentItem as real ciphertext and flags the item as encrypted', async () => {
     const CIPHER = JSON.stringify('gAAAAABciphertext-' + 'z'.repeat(32));
     const encrypt = vi.fn((_key: string, _pkpId: string, _message: string) =>
       Promise.resolve(CIPHER),
@@ -262,7 +262,7 @@ describe('buildEncryptFn', () => {
       { encryption: true },
     );
 
-    const item = await buildSignedContentItem(pub, body, fn, AUTHOR);
+    const item = await buildContentItem(pub, body, fn, AUTHOR);
 
     expect(item.encryption).toBe(true);
     expect(bodyForKey(item)).toBe(CIPHER);
@@ -300,7 +300,7 @@ describe('buildEncryptFn', () => {
     const fn = buildEncryptFn({ config: { lit: {} }, protocolInfo: {}, lit: { encrypt: vi.fn() } }, {
       encryption: false,
     });
-    const item = await buildSignedContentItem(pub, body, fn, AUTHOR);
+    const item = await buildContentItem(pub, body, fn, AUTHOR);
     expect(item.encryption).toBe(false);
     expect(JSON.parse(bodyForKey(item) ?? '')).toMatchObject({ title: 'Hello' });
   });
@@ -507,7 +507,7 @@ describe('LitService.encrypt executes the bundle fetched by CID', () => {
       { config: { lit: { usageKey: 'usage-key' } }, protocolInfo: { pkp: PKP }, lit: svc },
       { encryption: true },
     );
-    const item = await buildSignedContentItem(pub, body, fn, AUTHOR);
+    const item = await buildContentItem(pub, body, fn, AUTHOR);
     expect(item.encryption).toBe(true);
     expect(bodyForKey(item)).toBe(cipher);
   });

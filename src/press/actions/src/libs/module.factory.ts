@@ -135,9 +135,9 @@ export interface PlaintextHashCarrier {
 }
 
 /**
- * The stored item failed the integrity verdict — it is not what the ledger
- * records (see item-integrity.ts: author binding, plaintextHash, objectId
- * digest). Thrown by the direct read path
+ * The stored item failed the integrity verdict against the chain author and
+ * the item's own commitments (see item-integrity.ts: author binding,
+ * plaintextHash, objectId digest). Thrown by the direct read path
  * (fetchItemById/fetchById); callers must fail the job instead of rendering or
  * republishing unverified content. The message names the verdict code.
  *
@@ -242,7 +242,11 @@ const warnedWeakVerdicts = new Set<ItemIssueCode>();
  * gateway. Both paths therefore rest on the same two things — the author
  * binding from the chain and the plaintext hash, with the objectId tying the
  * public block to the digest — and on neither is the check "defence in depth".
- * A gateway that controls the bytes is bounded by those checks alone.
+ * The ledger does not record objectId, so the digest check alone cannot prove
+ * the block is the one the ledger stored. The direct path anchors a
+ * first-version item when `getVersionCount` is 1 (objectId === genesis); for a
+ * later version, a gateway that controls the bytes can still serve a forged
+ * body under the real author's name.
  *
  * WEAKER PATH, BY DESIGN (served, logged once per code per invocation):
  *   - 'encrypted'            — ciphertext body; check the plaintext after
@@ -257,8 +261,12 @@ const warnedWeakVerdicts = new Set<ItemIssueCode>();
  * 'mismatch' is never served: collections skip it (kind 'integrity'), and
  * fetchById/fetchItemById throw {@link ContentIntegrityError}.
  */
-export const checkItemIntegrity = (entry: Entry, item: StoredContentItem): ItemCheck =>
-  itemCheckFromVerdict(entry, inspectItemIntegrity(item, entry.author));
+export const checkItemIntegrity = (
+  entry: Entry,
+  item: StoredContentItem,
+  anchorObjectId?: string,
+): ItemCheck =>
+  itemCheckFromVerdict(entry, inspectItemIntegrity(item, entry.author, anchorObjectId));
 
 const itemCheckFromVerdict = (
   entry: Entry,
@@ -305,6 +313,8 @@ export const resetIntegrityWarningLatch = (): void => warnedWeakVerdicts.clear()
 export const readItemByEntry = async (
   entry: Entry,
   gateway?: string,
+  /** The genesis id when this is known to be the first version (see inspectItemIntegrity). */
+  anchorObjectId?: string,
 ): Promise<ItemRead> => {
   let parsed: unknown;
   try {
@@ -342,7 +352,7 @@ export const readItemByEntry = async (
   }
   const item = parsed;
 
-  const check = checkItemIntegrity(entry, item);
+  const check = checkItemIntegrity(entry, item, anchorObjectId);
   if (!check.ok) {
     // Same taxonomy as the archive path (data.ctrlr causeOf): an item that
     // cannot be read (malformed) is 'unavailable'; an item that arrived and is
@@ -488,6 +498,39 @@ export const getAgreements = async (
 // ── Drop-in replacements for lens.factory ─────────────────────────────────
 
 /**
+ * The item's objectId is anchored to the genesis id on the first version only.
+ *
+ * The ledger records the genesis and not the per-item objectId, so a later
+ * version's objectId is self-asserted. A first-version item's objectId IS the
+ * genesis, and that is checkable from one cheap read. A failed read is not a
+ * verdict: the anchor is skipped and the rest of the integrity checks still run.
+ */
+const firstVersionObjectId = async (
+  genesis: string,
+  publicationModule: string,
+  rpcs?: string[],
+): Promise<string | undefined> => {
+  try {
+    const count = await evmRead(
+      'L2',
+      publicationModule,
+      VERSION_ABI,
+      'getVersionCount',
+      [genesis],
+      rpcs,
+    );
+    return Number(count) === 1 ? genesis : undefined;
+  } catch (e) {
+    console.warn(
+      `objectId anchor skipped for ${genesis}: getVersionCount failed (${
+        e instanceof Error ? e.message : String(e)
+      })`,
+    );
+    return undefined;
+  }
+};
+
+/**
  * Read the latest version of a document as BOTH its deal entry and its full
  * content item — exactly ONE cat per fetch.
  *
@@ -511,7 +554,8 @@ export const fetchItemById = async (
   const entry = await getLatestEntry(genesis, publicationModule, rpcs);
   if (!entry.cid) return undefined;
 
-  const read = await readItemByEntry(entry, gateway);
+  const anchor = await firstVersionObjectId(genesis, publicationModule, rpcs);
+  const read = await readItemByEntry(entry, gateway, anchor);
   if (!read.ok) {
     if (read.kind === 'integrity') {
       throw new ContentIntegrityError(read.reason, entry.genesis, entry.cid);

@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
-  buildSignedContentItem,
+  buildContentItem,
   noOpEncrypt,
   parseMarkdownNote,
   bodyForKey,
@@ -44,7 +44,6 @@ const DRAFTS = '0x0000000000000000000000000000000000000011' as const;
 const FACTORY = '0xC70eEA1E873DDa4D260f080e3b1698fBC8BD9f2E' as const;
 const RPC = 'http://127.0.0.1:8545';
 const PKP = '0x' + 'ab'.repeat(32);
-const AUTHOR = '0x1111111111111111111111111111111111111111' as const;
 
 const BODY_CONTENT = '<p>the draft as the author wrote it</p>';
 const BODY_DOCUMENT = JSON.stringify({
@@ -156,7 +155,7 @@ async function fullItem(): Promise<StoredDraftItem> {
       content: string;
       custom: Record<string, string>;
     };
-    signedItem = buildSignedContentItem(PUB_INPUT, body, noOpEncrypt, SAFE).then(
+    signedItem = buildContentItem(PUB_INPUT, body, noOpEncrypt, SAFE).then(
       (signed) => signed as unknown as StoredDraftItem,
     );
   }
@@ -501,7 +500,7 @@ describe('buildDraftNote', () => {
       creationDate: 1700000000,
       modifiedDate: 1700000600,
     });
-    const rebuilt = await buildSignedContentItem(pub, body, noOpEncrypt, SAFE);
+    const rebuilt = await buildContentItem(pub, body, noOpEncrypt, SAFE);
 
     // Public metadata: the whole stored block, field for field — post type,
     // locale, tags, parent, position, base, label, and the plaintext hash that

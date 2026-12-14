@@ -1,5 +1,5 @@
 // ============================================================================
-// buildSignedContentItem — produce an S2SContentItem from raw inputs
+// buildContentItem — produce an S2SContentItem from raw inputs
 // ============================================================================
 
 import { ethersUtils } from './ethers-ambient';
@@ -19,7 +19,7 @@ import {
 
 /**
  * Signer abstraction — any object that can produce an EIP-712 typed data signature.
- * Works with viem WalletClient, ethers Wallet, or a raw signing function.
+ * Kept for callers that type a signer; `buildContentItem` no longer takes one.
  */
 export interface TypedDataSigner {
   signTypedData(
@@ -31,9 +31,9 @@ export interface TypedDataSigner {
 }
 
 /**
- * Signs an S2S digest through a Safe instead of an EOA. `sign` receives the
- * digest (the objectId) and returns the packed ERC-1271 Safe signature — see
- * `signSafeMessage` in `../../signature`.
+ * Signs an action-auth digest through a Safe instead of an EOA. `sign` receives
+ * the digest and returns the packed ERC-1271 Safe signature — see
+ * `signSafeMessage` in `../../signature`. The content item carries no signature.
  */
 export interface SafeSignatureSigner {
   safe: string;
@@ -80,19 +80,19 @@ export type PublicInputV2 = Omit<
   'author' | 'plaintextHash' | 'specVersion'
 > & { specVersion: '2' };
 
-export async function buildSignedContentItem(
+export async function buildContentItem(
   pub: PublicInputV2,
   body: S2SContentBody,
   encryptFn: (plaintext: string) => Promise<string> | string,
   author: string,
 ): Promise<S2SContentItemV3>;
-export async function buildSignedContentItem(
+export async function buildContentItem(
   pub: PublicInputV1,
   body: S2SContentBody,
   encryptFn: (plaintext: string) => Promise<string> | string,
   author: string,
 ): Promise<S2SContentItem>;
-export async function buildSignedContentItem(
+export async function buildContentItem(
   pub: PublicInputV1 | PublicInputV2,
   body: S2SContentBody,
   encryptFn: (plaintext: string) => Promise<string> | string,
@@ -105,7 +105,7 @@ export async function buildSignedContentItem(
 
   // 2. Assemble the public metadata for the envelope version in play.
   //    v1 keeps createdAt and the exact field set it always had.
-  // The signed field is a bare address; a caller's string is taken as given.
+  // The digested field is a bare address; a caller's string is taken as given.
   const shared = {
     specVersion: pub.specVersion,
     author: author as Address,
@@ -174,8 +174,8 @@ export async function buildSignedContentItem(
  * The label to store: a non-blank string, trimmed. Absent, null and blank are
  * all no label, so the field is not written at all — a caller handing over
  * `ParsedNote.label` (a `string | null`) cannot store a null that the reader's
- * schema would refuse, and a cosmetic unsigned field never invalidates a
- * signed manuscript.
+ * schema would refuse, and a cosmetic field outside the digest never
+ * invalidates the item.
  */
 function labelField(value: unknown): { label?: string } {
   return typeof value === 'string' && value.trim() !== '' ? { label: value.trim() } : {};

@@ -18,7 +18,7 @@ import {
   type S2SContentItemV2,
   type S2SContentItemV3,
 } from './types';
-import { buildSignedContentItem, noOpEncrypt } from './identity/sign-content';
+import { buildContentItem, noOpEncrypt } from './identity/sign-content';
 
 beforeAll(() => {
   (globalThis as { ethers?: unknown }).ethers = { utils };
@@ -189,15 +189,15 @@ describe('itemBodies falling back to a legacy body', () => {
 });
 
 // ============================================================================
-// buildSignedContentItem writes the map
+// buildContentItem writes the map
 // ============================================================================
 
 const BODY: S2SContentBody = { title: 'Hello', slug: 'hello', content: '# Hello' };
 
-describe('buildSignedContentItem storage layout', () => {
+describe('buildContentItem storage layout', () => {
   it('emits bodies.s2s and no body key (v2 envelope)', async () => {
     const wallet = new Wallet(`0x${'22'.repeat(32)}`);
-    const item = await buildSignedContentItem(
+    const item = await buildContentItem(
       {
         specVersion: '2',
         postType: 'post',
@@ -228,7 +228,7 @@ describe('buildSignedContentItem storage layout', () => {
 
   it('keeps the single body on a v1 envelope', async () => {
     const wallet = new Wallet(`0x${'33'.repeat(32)}`);
-    const item = await buildSignedContentItem(
+    const item = await buildContentItem(
       {
         specVersion: '1',
         postType: 'post',

@@ -6,7 +6,7 @@ import { distributeImages } from './images';
 import * as crypto from 'crypto';
 import { getAddress } from 'viem';
 import {
-	buildSignedContentItem,
+	buildContentItem,
 	type S2SContentItemV3,
 	noOpEncrypt,
 } from '@s2s/soul2soul-shared';
@@ -37,7 +37,7 @@ function encryptionOf(frontmatter: Record<string, any>): boolean {
  * Parse a frontmatter date to unix seconds: `YYYY-MM-DD`, or a datetime with
  * optional fractional seconds and an optional `Z`/`±HH:MM` zone. An unzoned
  * value is UTC, as the writer emits it (`new Date().toJSON()` with the zone
- * stripped); reading it as local time would make the signature machine-bound.
+ * stripped); reading it as local time would make the objectId machine-bound.
  *
  * Absent or empty falls back to `fallback` — with no recorded creation this
  * publish is the creation. A value that IS there but does not parse throws:
@@ -112,7 +112,7 @@ export class ContentController implements IContentController {
 	}
 
 	/**
-	 * Parse an Obsidian note and produce the raw pieces needed for signing.
+	 * Parse an Obsidian note and produce the raw pieces needed for the item.
 	 * Returns structured data without any Lens-era type baggage.
 	 */
 	parseNote = async (
@@ -225,7 +225,7 @@ export class ContentController implements IContentController {
 	};
 
 	/**
-	 * Build a signed S2SContentItem from an Obsidian note and publish it.
+	 * Build an S2SContentItem from an Obsidian note and publish it.
 	 * Replaces the old Lens-based storeNoteOnLens.
 	 *
 	 * The item carries no author signature: authorship is the author Safe named
@@ -234,7 +234,7 @@ export class ContentController implements IContentController {
 	 * pipeline.
 	 */
 	async publishContent(file: TFile, subdomain: string): Promise<S2SContentItemV3 | null> {
-		// One sample for both signed dates: on a first publish `creationDate` and
+		// One sample for both recorded dates: on a first publish `creationDate` and
 		// `modifiedDate` are the same instant, even across a second boundary.
 		const now = Math.floor(Date.now() / 1000);
 		const parsed = await this.parseNote(file, now);
@@ -254,10 +254,10 @@ export class ContentController implements IContentController {
 		const existingGenesis: string | null = cache?.frontmatter?.genesis || null;
 		console.log('existing genesis', existingGenesis);
 
-		// Two signed dates: `modifiedDate` is this publish, `creationDate` is the
+		// Two recorded dates: `modifiedDate` is this publish, `creationDate` is the
 		// note's birth and stays fixed across revisions. `now` (sampled above, before
 		// any await) is threaded into parseNote, which writes exactly that instant to
-		// `creation_date` on a first publish — so the recorded birth and the signed
+		// `creation_date` on a first publish — so the recorded birth and the recorded
 		// creationDate are the same second, not two samples. A revision reads the
 		// birth back from frontmatter instead.
 		const creationDate = existingGenesis
@@ -265,7 +265,7 @@ export class ContentController implements IContentController {
 			: now;
 
 		try {
-			const signedItem = await buildSignedContentItem(
+			const contentItem = await buildContentItem(
 				{
 					specVersion: '2',
 					postType: parsed.postType,
@@ -278,7 +278,7 @@ export class ContentController implements IContentController {
 					modifiedDate: now,
 					tags: parsed.tags,
 					attributes: undefined,
-					// Public but unsigned: stored on the public part, never signed into
+					// Public but outside the digest: stored on the public part, never digested into
 					// the body, so the objectId is the same with or without it.
 					label: parsed.label ?? undefined,
 				},
@@ -295,19 +295,19 @@ export class ContentController implements IContentController {
 				baseAccount.address,
 			);
 
-			console.log('publishing:', signedItem);
+			console.log('publishing:', contentItem);
 
 			// Preserve the original genesis on updates — the contract
 			// identifies content by its first-publish (genesis) objectId.
 			// Only the very first publish creates a new identity.
-			const objectId = existingGenesis ?? signedItem.objectId;
+			const objectId = existingGenesis ?? contentItem.objectId;
 			console.log('oid', objectId);
 
 			// Record the state this publish produced, as a real YAML boolean. Written
 			// on every publish, not only when absent, so the file always states what
 			// the last publish did and the author edits it to change the next one.
-			// The value is the flag that drove the body — `signedItem.encryption`,
-			// set from the encrypt function in buildSignedContentItem — not a second
+			// The value is the flag that drove the body — `contentItem.encryption`,
+			// set from the encrypt function in buildContentItem — not a second
 			// read of the note.
 			// Dropping the legacy key in the same pass leaves a migrated note with
 			// one key — `encryption` is read, never written.
@@ -315,11 +315,11 @@ export class ContentController implements IContentController {
 				this.main.plugin.app,
 				file,
 				ENCRYPTED_KEY,
-				signedItem.encryption === true,
+				contentItem.encryption,
 				[LEGACY_ENCRYPTION_KEY],
 			);
 
-			// Store signed metadata to frontmatter (genesis publish only)
+			// Store identity metadata to frontmatter (genesis publish only)
 			if (!existingGenesis) {
 				// Format modified time to match creation_date (no ms, no Z)
 				const mtime = new Date(file.stat.mtime).toJSON().split('.')[0];
@@ -328,14 +328,14 @@ export class ContentController implements IContentController {
 					this.main.plugin.app,
 					file,
 					'author',
-					signedItem.public.author,
+					contentItem.public.author,
 				);
 				await this.updateFrontMatter(this.main.plugin.app, file, 'modified_date', mtime);
 			}
 
-			return { ...signedItem, objectId };
+			return { ...contentItem, objectId };
 		} catch (err) {
-			console.error('publishContent: signing failed:', err);
+			console.error('publishContent: building failed:', err);
 			return null;
 		}
 	}
@@ -352,7 +352,7 @@ export class ContentController implements IContentController {
 
 			// The caller's instant, not a second sample: the publish path hands in
 			// the value it signs as `creationDate`, so the recorded birth is the
-			// same second as the signature and the next revision re-signs it.
+			// same second as the objectId and the next revision records it.
 			const stamp = new Date(now * 1000).toISOString().slice(0, 19);
 			frontmatter.modified_date = stamp;
 			this.updateFrontMatter(app, file, 'modified_date', stamp);

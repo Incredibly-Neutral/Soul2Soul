@@ -23,7 +23,6 @@ import { createLitService } from '../adapters/lit';
 import { createIpfs } from '../adapters/ipfs';
 import { buildRpcEndpoints, type RpcEndpoints } from '../adapters/rpc';
 import { SafeAuthorSigner, type SafeAuthorRead } from '../adapters/safe-author-signer';
-import { ViemTypedDataSigner } from '../adapters/signer';
 import { requireSetting, type CliConfig } from './config';
 import type { PublicationService } from './service';
 import type { CliOut } from '../lib/out';
@@ -50,12 +49,6 @@ export interface CliContext {
   manifestVersion?: string;
   lit: LitService;
   ipfs: S2SIPFSMethods;
-  /**
-   * The EOA's typed-data signer. The key owns the author Safe; it is not the
-   * author, so no authorship proof is signed here. The content builder still
-   * takes it for the interface, and the Safe path never calls it.
-   */
-  signer: ViemTypedDataSigner;
   /**
    * The Safe's signer for one Safe address, memoised per run. `sign` produces
    * packed ERC-1271 bytes, `signAuth` the `lit actions auth` proof. A second
@@ -217,7 +210,6 @@ export async function buildContext(
   const decryptActionCid = resolveDecryptActionCid(config, protocolInfo);
 
   const account = privateKeyToAccount(privateKey as `0x${string}`);
-  const signer = new ViemTypedDataSigner(account);
 
   // One signer per Safe. The chain id is the L2 client's, not a constant: the
   // Safe answers `isValidSignature` on the chain its domain names.
@@ -277,7 +269,6 @@ export async function buildContext(
     ...(manifestVersion ? { manifestVersion } : {}),
     lit,
     ipfs,
-    signer,
     safeAuthorSigner,
     eoaAddress: account.address,
     l2Runner,

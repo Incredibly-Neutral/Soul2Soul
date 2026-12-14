@@ -10,7 +10,7 @@ import { utils } from 'ethers';
 
 import { bodyForKey, S2S_TYPES_V2, type S2SContentBody } from '../types';
 import { signingEnvelope } from './signing-view';
-import { buildSignedContentItem, noOpEncrypt } from './sign-content';
+import { buildContentItem, noOpEncrypt } from './sign-content';
 import { s2sContentItemSchema } from '../../rendering/action-io';
 
 beforeAll(() => {
@@ -40,8 +40,8 @@ function pubV2(label?: string) {
 
 describe('label is public but unsigned', () => {
   it('leaves objectId byte-identical', async () => {
-    const bare = await buildSignedContentItem(pubV2(), BODY, noOpEncrypt, AUTHOR);
-    const labelled = await buildSignedContentItem(
+    const bare = await buildContentItem(pubV2(), BODY, noOpEncrypt, AUTHOR);
+    const labelled = await buildContentItem(
       pubV2('Field notes'),
       BODY,
       noOpEncrypt,
@@ -55,7 +55,7 @@ describe('label is public but unsigned', () => {
   });
 
   it('never reaches the signing view', async () => {
-    const labelled = await buildSignedContentItem(
+    const labelled = await buildContentItem(
       pubV2('Field notes'),
       BODY,
       noOpEncrypt,
@@ -70,7 +70,7 @@ describe('label is public but unsigned', () => {
   });
 
   it('keeps the body readable with the label present', async () => {
-    const labelled = await buildSignedContentItem(
+    const labelled = await buildContentItem(
       pubV2('Field notes'),
       BODY,
       noOpEncrypt,
@@ -78,7 +78,7 @@ describe('label is public but unsigned', () => {
     );
 
     const body = bodyForKey(labelled) ?? '';
-    expect(body).not.toBe('');
+    expect(JSON.parse(body)).toMatchObject({ title: 'Field notes' });
   });
 
   it('does not let a v1 envelope gain the field', async () => {
@@ -95,9 +95,9 @@ describe('label is public but unsigned', () => {
       createdAt: 1700000000,
       tags: ['a'],
       label: 'Field notes',
-    } as unknown as Parameters<typeof buildSignedContentItem>[0];
+    } as unknown as Parameters<typeof buildContentItem>[0];
 
-    const item = await buildSignedContentItem(v1Pub, BODY, noOpEncrypt, AUTHOR);
+    const item = await buildContentItem(v1Pub, BODY, noOpEncrypt, AUTHOR);
 
     expect(item.public.specVersion).toBe('1');
     expect('label' in item.public).toBe(false);
@@ -108,7 +108,7 @@ describe('label is public but unsigned', () => {
     // not store a null the reader's schema refuses, because a cosmetic field may
     // never turn a signed manuscript into a `malformed-item`.
     for (const label of [null, '', '   ']) {
-      const item = await buildSignedContentItem(
+      const item = await buildContentItem(
         { ...pubV2(), label: label as unknown as string },
         BODY,
         noOpEncrypt,
@@ -117,14 +117,14 @@ describe('label is public but unsigned', () => {
 
       expect('label' in item.public).toBe(false);
       expect(item.objectId).toBe(
-        (await buildSignedContentItem(pubV2(), BODY, noOpEncrypt, AUTHOR)).objectId,
+        (await buildContentItem(pubV2(), BODY, noOpEncrypt, AUTHOR)).objectId,
       );
       expect(s2sContentItemSchema.safeParse(item).success).toBe(true);
     }
   });
 
   it('trims the label it does write', async () => {
-    const item = await buildSignedContentItem(
+    const item = await buildContentItem(
       pubV2('  Field notes  '),
       BODY,
       noOpEncrypt,

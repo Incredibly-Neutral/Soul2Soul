@@ -44,9 +44,9 @@ import {
 export { createPath };
 
 /**
- * Identity fields that belong to the signed content item and must survive the
- * encrypted → decrypted transition: `plaintextHash` is the author-signed digest
- * of the body (what the post-decryption check compares against), and
+ * Identity fields that belong to the content item and must survive the
+ * encrypted → decrypted transition: `plaintextHash` is the digest the item
+ * commits to (what the post-decryption check compares against), and
  * `objectId`/`cid`/`specVersion`/`mediaType` are what a verifier or the
  * render result needs to describe the item it actually rendered.
  *
@@ -68,8 +68,8 @@ export interface S2SBodyIdentity {
  *
  * Declared LOCALLY for the same reason as {@link S2SBodyIdentity}: the shared
  * body types are out of scope here. It is NOT identity — it is absent from the
- * EIP-712 struct, so it never changes an item's objectId or signature — but it
- * does belong to the signed item's public part, which is the only place the
+ * EIP-712 struct, so it never changes an item's objectId — but it does belong
+ * to the item's public part, which is the only place the
  * name of an encrypted manuscript can be read before decryption. Absent means
  * the genesis id, resolved by whoever displays it.
  *
@@ -135,23 +135,23 @@ export const mergeDecrypted = (
 };
 
 /**
- * Outcome of checking a decrypted body against the author-signed
+ * Outcome of checking a decrypted body against the item's
  * `public.plaintextHash`.
  *
  *  - 'verified' — the decryptor handed back a STRING and it hashes to the
- *                 author's digest: byte equivalence with what was signed.
+ *                 digest: byte equivalence with what the item commits to.
  *  - 'weak'     — the decryptor handed back a parsed object, so only its JCS
  *                 re-canonicalisation could be hashed. That proves SEMANTIC
  *                 equivalence of the parsed value (two identical parse trees
  *                 render identically), not byte equivalence — weaker as
  *                 evidence, still sufficient to render.
- *  - 'legacy'   — nothing was signed to compare against (no plaintextHash).
+ *  - 'legacy'   — there is no digest to compare against (no plaintextHash).
  *  - 'mismatch' — the bytes/values do NOT hash to the author's digest.
  */
 export type DecryptedVerdict = 'verified' | 'weak' | 'legacy' | 'mismatch';
 
 /**
- * Verify a DECRYPTED body against the author-signed plaintextHash.
+ * Verify a DECRYPTED body against the item's plaintextHash.
  *
  * The raw branch delegates to `verifyDecryptedBody` (module.factory) — the SAME
  * function the collection path in render/main.ts calls — so the page body and a
@@ -187,7 +187,7 @@ export const verifyDecrypted = (
 let warnedNonRawPlaintext = false;
 
 /**
- * Resolve the author-signed `public.plaintextHash` for a body being rendered.
+ * Resolve the `public.plaintextHash` for a body being rendered.
  *
  * Preferred source — and the only one taken on any normal render — is the flat
  * body itself: `toBody()` carries `plaintextHash`, so the hash is already in
@@ -213,7 +213,7 @@ const resolvePlaintextHash = async (
     // PIN THE VERSION. The deal can advance mid-render, so `getLatestEntry` may
     // return a NEWER cid than the body being rendered; comparing this body's
     // plaintext against the next version's hash would fail a perfectly good
-    // body (or, worse, "verify" it against a hash it was never signed under).
+    // body (or, worse, "verify" it against a hash it never committed to).
     // The body carries the cid it was read from (toBody), so refuse the
     // fallback unless the chain still points at exactly that version.
     const bodyCid = typeof body?.cid === 'string' ? body.cid : null;
@@ -318,7 +318,7 @@ export const initTemplateData = async (
     // on a preview `hasAgreement` first, then `canPreview` for an offer), so an attacker can
     // ship their own plaintext under a real deal's identity. The encrypted body
     // could not be hash-checked at rest (it is ciphertext), so this is the one
-    // place the plaintext exists: bind it to the author-signed plaintextHash
+    // place the plaintext exists: bind it to the digest the item commits to
     // before it reaches the template.
     //
     // The page body is THE content, so a mismatch FAILS THE JOB (throw) — the
@@ -340,7 +340,7 @@ export const initTemplateData = async (
       );
     }
     if (verdict === 'legacy') {
-      // Nothing signed to compare against (legacy item) or the hash could not
+      // No digest to compare against (legacy item) or the hash could not
       // be resolved. Do not pretend: record it and continue unverified.
       console.warn(
         `body integrity: ${String(body.id)} could not be verified after decryption (no plaintextHash available)`,
@@ -360,8 +360,8 @@ export const initTemplateData = async (
   }
 
   // A member job names one member of a folder bundle. The bundle is the only
-  // signed thing, so pick the member out of the (now plaintext) bundle. No
-  // fallback to the bundle page: a prep job that named a member the signed
+  // recorded thing, so pick the member out of the (now plaintext) bundle. No
+  // fallback to the bundle page: a prep job that named a member the recorded
   // bundle no longer contains must fail the job, not serve the folder page at
   // a member's URL.
   if (options.collectionKey) {
@@ -489,7 +489,7 @@ export const sortCollection = (items: any[], collection: any): any[] => {
     if (sortBy === 'creationDate' || sortBy === 'modifiedDate') {
       const raw = item?.[sortBy];
       if (missing(raw)) return undefined;
-      // A published body carries the signed instant as a STRING of unix
+      // A published body carries the recorded instant as a STRING of unix
       // seconds: toBody() writes String(p.creationDate), so the flat body has
       // "1764000000", not 1764000000 and not an ISO date. Date.parse returns
       // NaN for that, which puts every item in the missing group and leaves the
@@ -603,7 +603,7 @@ export const shouldWriteBackCache = (
  * The shape is module.factory's ItemSkip minus the parts the availability
  * channel does not use: `cause` mirrors the direct read path's classification
  * ('unavailable' = could not be read/malformed, 'integrity' = arrived and is
- * not what the author signed), so a consumer sees ONE taxonomy no matter which
+ * not what the item's digest commits to), so a consumer sees ONE taxonomy no matter which
  * read path produced the skip.
  */
 type CollectionSkip = Pick<DataAvailabilityEntry, 'genesis' | 'cid' | 'reason'> & {

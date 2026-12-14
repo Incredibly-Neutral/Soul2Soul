@@ -1,7 +1,7 @@
 /**
  * Unit tests for ContentController.publishContent (src/content/content.ctrlr.ts)
  * — the signing path that wraps parseNote output in a signed S2SContentItem
- * via @s2s/soul2soul-shared buildSignedContentItem and writes the genesis
+ * via @s2s/soul2soul-shared buildContentItem and writes the genesis
  * back to frontmatter.
  *
  * No real wallet: the item carries no author signature, so the test only needs
@@ -23,8 +23,8 @@ vi.mock('@s2s/soul2soul-shared', async (importOriginal) => {
 	const actual = await importOriginal<Record<string, any>>();
 	return {
 		...actual,
-		buildSignedContentItem: async (...args: any[]) => {
-			const item = await actual.buildSignedContentItem(...args);
+		buildContentItem: async (...args: any[]) => {
+			const item = await actual.buildContentItem(...args);
 			return signedItemFixture.encrypted ? { ...item, encryption: true } : item;
 		},
 	};

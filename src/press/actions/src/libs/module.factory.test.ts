@@ -210,7 +210,7 @@ describe('fetchItemById', () => {
     expect(res.item.public.plaintextHash).toBe(PLAINTEXT_HASH);
     expect(vi.mocked(catFile)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(catFile)).toHaveBeenCalledWith(GATEWAY, CID);
-    expect(vi.mocked(evmRead)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(evmRead)).toHaveBeenCalledTimes(2);
   });
 
   it('returns undefined (and cats nothing) when the module has no cid', async () => {
@@ -261,6 +261,29 @@ describe('fetchItemById', () => {
     await expect(
       fetchItemById(GENESIS, PUBLICATION_MODULE, undefined, GATEWAY),
     ).resolves.toBeDefined();
+  });
+
+  it('refuses a first-version item whose objectId is not the genesis', async () => {
+    vi.mocked(evmRead).mockImplementation(((
+      _chain: unknown,
+      _module: unknown,
+      _abi: unknown,
+      method: string,
+    ) => {
+      if (method === 'getLatest') return ENTRY;
+      if (method === 'getVersionCount') return 1;
+      throw new Error(`unexpected chain read: ${method}`);
+    }) as never);
+    // mkItem's objectId is not the entry's genesis, so the anchor refuses it
+    // before the digest check runs.
+    vi.mocked(catFile).mockResolvedValue(JSON.stringify(mkItem()));
+
+    const err = await fetchItemById(GENESIS, PUBLICATION_MODULE, undefined, GATEWAY).catch(
+      (e: unknown) => e,
+    );
+
+    expect(err).toBeInstanceOf(ContentIntegrityError);
+    expect((err as Error).message).toContain('objectid-anchor-mismatch');
   });
 });
 
@@ -444,7 +467,7 @@ describe('collection readers — the same choke point (C1)', () => {
       deal(GOOD_GENESIS, GOOD_CID),
       deal(FORGED_GENESIS, FORGED_CID),
       deal(GONE_GENESIS, GONE_CID),
-    ] as never);
+    ]);
     vi.mocked(catFile).mockImplementation(((gateway: string, cid: string) => {
       if (cid === GOOD_CID) return Promise.resolve(JSON.stringify(mkItem()));
       if (cid === FORGED_CID) {
@@ -453,7 +476,7 @@ describe('collection readers — the same choke point (C1)', () => {
         );
       }
       return Promise.reject(new Error('gateway 504'));
-    }) as never);
+    }));
   });
 
   it('never returns a forged body: it becomes a skip with cause integrity', async () => {

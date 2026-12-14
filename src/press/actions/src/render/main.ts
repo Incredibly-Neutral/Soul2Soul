@@ -1,7 +1,6 @@
 /// <reference path="../action_globals.ts" />
 
 import {
-  S2SContentInfo,
   ActionResult,
   SingleInput,
   SingleData,
@@ -687,7 +686,7 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
           trace.push(`signed: ${((t6 - t0) / 1000).toFixed(3)} seconds`);
         }
 
-        const htmlCid = await uploadFile(gateway!, html!);
+        const htmlCid = await uploadFile(gateway!, html);
         job.html = htmlCid;
 
         // Cache-drift signal: compute whether the maintain-cache action should

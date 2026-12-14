@@ -126,7 +126,9 @@ beforeEach(() => {
         timestamp: 1700000000,
       });
     }
-    if (fn === 'getVersionCount') return Promise.resolve(1);
+    // Later version: objectId is not anchored to the genesis (see item-integrity).
+    if (fn === 'getVersionCount') return Promise.resolve(2);
+    if (fn === 'getVersion') return Promise.resolve({ cid: '', timestamp: 0, tombstone: false });
     if (fn === 'getText') return Promise.resolve('');
     return Promise.reject(new Error(`unexpected evmRead: ${fn}`));
   }) as never);

@@ -655,7 +655,7 @@ interface ItemOpts {
 }
 
 /**
- * Mint a genuine item the way buildSignedContentItem does (JCS body →
+ * Mint a genuine item the way buildContentItem does (JCS body →
  * plaintextHash → EIP-712 digest/objectId), then apply the tampering lever. A
  * hand-shaped item would not exercise the real checks. The item carries no
  * author signature; authorship is the deal's author.

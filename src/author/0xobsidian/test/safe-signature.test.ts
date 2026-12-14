@@ -1,7 +1,7 @@
 /**
  * The 0xobsidian author proof is the author Safe's, not the owner EOA's.
  *
- * `signMessage` and `asSafeSigner()` are exercised offline: the threshold read
+ * `signMessage` is exercised offline: the threshold read
  * and the `isValidSignature` answer are injected, so no RPC is touched. The
  * mock Safe read recovers the packed owner signature off the SafeMessage hash,
  * which is what a real fallback handler does before answering the magic value.
@@ -80,22 +80,5 @@ describe('PermissionlessSafeService.signMessage', () => {
 	it('refuses a threshold-2 Safe, naming the threshold', async () => {
 		const { svc } = makeService(2n);
 		await expect(svc.signMessage('lit actions auth')).rejects.toThrow('requires 2 signatures');
-	});
-});
-
-describe('PermissionlessSafeService.asSafeSigner', () => {
-	it('names the Safe and signs any digest without re-hashing it', async () => {
-		const { svc, account } = makeService(1n);
-		const digest = `0x${'ab'.repeat(32)}` as Hex;
-		const safeSigner = svc.asSafeSigner();
-
-		expect(safeSigner.safe).toBe(SAFE);
-		const signature = await safeSigner.sign(digest);
-
-		const read = mockSafeRead(account.address);
-		await expect(
-			verifySafeSignature({ read, chainId: CHAIN_ID, safe: SAFE, digest, signature }),
-		).resolves.toBe(true);
-		expect(read.mock.calls[0][3]).toEqual([digest, signature]);
 	});
 });

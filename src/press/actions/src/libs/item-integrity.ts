@@ -56,11 +56,12 @@ import { addressOf } from './address';
 //      self-consistent forged item (attacker's own author + own hash) verifies
 //      trivially, because every check below is satisfied *within* the blob.
 //   2. PLAINTEXT HASH: `keccak256(utf8(bodies.s2s))` must equal the item's own
-//      signed `public.plaintextHash`. This binds the body bytes to the public
+//      `public.plaintextHash`. This binds the body bytes to the public
 //      block; on its own it does NOT bind them to the author (see 1).
 //   3. OBJECT ID: `item.objectId` must equal the EIP-712 digest of `public` —
-//      so `public` (including plaintextHash) is the block the ledger recorded,
-//      not one rewritten around a new body.
+//      so `public` (including plaintextHash) is internally consistent, not one
+//      rewritten around a new body. The ledger does not record objectId; the
+//      digest check alone cannot prove the block is the one it stored.
 //
 // The item carries no author signature. Authorship is the chain record: the
 // publication module's `authorOf(genesis)` and the `Entry.author` of the append
@@ -68,13 +69,20 @@ import { addressOf } from './address';
 // forged item (attacker's author + own hash) would satisfy the other checks
 // within the blob; the binding is what ties it to the ledger.
 //
+// FIRST VERSION ANCHOR: the ledger records the genesis id, and a genesis's
+// first item has objectId === genesis. Callers that know `getVersionCount` is 1
+// can pass the genesis as `anchorObjectId`; a first-version item whose objectId
+// is not the genesis is then refused. For later versions objectId is not
+// anchored, so a gateway that controls the bytes can still serve a forged body
+// under the real author's name.
+//
 // ENCRYPTED items: their `s2s` body is ciphertext, so 2 cannot run here (they are
 // served at 'unverifiable' / 'encrypted' after 1 and 3). The PLAINTEXT is
 // verified after decryption, against the item's `public.plaintextHash`, at both
 // places it exists: the page body in `render/data.ctrlr.ts`
 // (initTemplateData → verifyDecrypted) and every encrypted item inside a render
 // COLLECTION in `render/main.ts` (verifyDecryptedBody(item, d.raw)). Both hash
-// the decryptor's raw string — the bytes the author signed — and both drop /
+// the decryptor's raw string — the bytes the author wrote — and both drop /
 // fail the item on mismatch; neither is left unverified.
 //
 // LEGACY items (no `specVersion` AND no `plaintextHash`) are UNVERIFIABLE, not
@@ -102,7 +110,7 @@ import { addressOf } from './address';
  *  - 'verified'     — every applicable check passed;
  *  - 'unverifiable' — a check cannot be performed in this runtime (encrypted
  *                     body, legacy item, malformed hash, contract-authored
- *                     signer, no typed-data signer available). SERVED; `code`
+ *                     body, legacy item, malformed hash). SERVED; `code`
  *                     says which check and why;
  *  - 'mismatch'     — a check FAILED: the item is forged/corrupt and must never
  *                     be served.
@@ -122,7 +130,8 @@ export type ItemIssueCode =
   | 'hash-mismatch'
   | 'objectid-mismatch'
   | 'objectid-malformed'
-  | 'objectid-uncheckable';
+  | 'objectid-uncheckable'
+  | 'objectid-anchor-mismatch';
 
 export interface ItemIntegrity {
   level: ItemIntegrityLevel;
@@ -190,9 +199,9 @@ export const HASH32_RE = /^0x[0-9a-fA-F]{64}$/;
 export { addressOf };
 
 /**
- * The ambient ethers v5 `utils` inside a Lit Action (EIP-712 digest +
- * ecrecover). In unit tests the global is absent unless stubbed, in which case
- * the signature checks downgrade to 'unverifiable' instead of throwing.
+ * The ambient ethers v5 `utils` inside a Lit Action (EIP-712 digest). In unit
+ * tests the global is absent unless stubbed, in which case the digest check
+ * downgrades to 'unverifiable' instead of throwing.
  */
 const ambientEthersUtils = (): any => {
   try {
@@ -238,7 +247,11 @@ const mismatch = (code: ItemIssueCode, reason: string): ItemIntegrity => ({
  *
  * Never throws; a malformed item is 'mismatch' / 'malformed-item'.
  */
-export const inspectItemIntegrity = (item: unknown, dealAuthor?: string | null): ItemIntegrity => {
+export const inspectItemIntegrity = (
+  item: unknown,
+  dealAuthor?: string | null,
+  anchorObjectId?: string | null,
+): ItemIntegrity => {
   if (!item || typeof item !== 'object' || Array.isArray(item)) {
     return mismatch('malformed-item', 'item is not an object');
   }
@@ -270,6 +283,20 @@ export const inspectItemIntegrity = (item: unknown, dealAuthor?: string | null):
       return mismatch(
         'author-mismatch',
         `public.author ${itemAuthor} does not match deal author ${dealAddr}`,
+      );
+    }
+  }
+
+  // ── 1b. first-version objectId anchor ──
+  // Only a caller with the on-chain version count can supply this. It is the
+  // one objectId check the ledger itself supports: for version 1 the genesis
+  // id IS the item's objectId.
+  if (typeof anchorObjectId === 'string' && anchorObjectId !== '') {
+    const anchored = typeof it.objectId === 'string' ? it.objectId.toLowerCase() : '';
+    if (anchored !== anchorObjectId.toLowerCase()) {
+      return mismatch(
+        'objectid-anchor-mismatch',
+        `objectId ${String(it.objectId)} is not the genesis ${anchorObjectId} of a first-version item`,
       );
     }
   }
@@ -354,7 +381,8 @@ export const inspectItemIntegrity = (item: unknown, dealAuthor?: string | null):
 export const checkItemBodyIntegrity = (
   item: unknown,
   dealAuthor?: string | null,
-): ItemIntegrityLevel => inspectItemIntegrity(item, dealAuthor).level;
+  anchorObjectId?: string | null,
+): ItemIntegrityLevel => inspectItemIntegrity(item, dealAuthor, anchorObjectId).level;
 
 // Stand-ins used only to re-validate a legacy item against the shared schema,
 // which requires these fields. Never stored or returned.
@@ -386,7 +414,7 @@ const hasPlaintextHash = (item: unknown): boolean => {
  * AUTHOR FORM is not a shape defect either: a pre-change item's `public.author`
  * carries the old prefix, which today's schema does not accept. The validation
  * copy is normalised through `addressOf` (see below); the served object keeps
- * the author exactly as the author signed it.
+ * the author's bytes exactly.
  */
 export const isValidContentItem = (item: unknown): item is AnyS2SContentItem => {
   if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
@@ -399,7 +427,7 @@ export const isValidContentItem = (item: unknown): item is AnyS2SContentItem => 
   };
   // The author's FORM is not a shape defect. The shared schema accepts the bare
   // address only; an item pinned before the author became bare carries the
-  // prefixed form and its signature covers those bytes, so it is a well-formed
+  // prefixed form and was digested in that form, so it is a well-formed
   // item that must still be read. Normalise it on the validation copy ONLY (the
   // object that gets served is always the caller's own), and leave a value that
   // is not an address untouched so the schema still rejects it.

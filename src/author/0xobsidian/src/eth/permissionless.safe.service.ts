@@ -6,7 +6,7 @@ import { createSmartAccountClient } from "permissionless";
 import { createPimlicoClient } from "permissionless/clients/pimlico";
 import { createPublicClient, encodeFunctionData, hashMessage, http, keccak256, parseAbi, parseEther, toBytes, zeroAddress } from "viem";
 import { privateKeyToAccount  } from "viem/accounts";
-import { signSafeMessage, type SafeSignatureSigner } from "@s2s/soul2soul-shared";
+import { signSafeMessage } from "@s2s/soul2soul-shared";
 import { IMainController } from "../main.ctrlr.js";
 import { getChainId, getNetwork, getRPCUrl, getScanApi, getViemChainById, getViemChainByName } from "./chains.factory.js";
 import { JsonRpcProvider } from "ethers";
@@ -51,7 +51,6 @@ export interface IPermissionlessSafeService {
 
   updateSigner: (pk: string) => Promise<string>;
   signMessage: (message: string) => Promise<string>;
-  asSafeSigner: () => SafeSignatureSigner;
   connectToFreshSafe: (salt: string) => Promise<string>;
   connectToExistingSafe: (safe_address: `0x${string}`) => Promise<string>;
   genericRead: (address: `0x${string}`, abi: string, method: string, args: string[]) => Promise<any>;
@@ -62,9 +61,6 @@ export interface IPermissionlessSafeService {
   isDeployed: () => Promise<boolean>;
   deploySafe: () => Promise<void>;
 
-  // Typed data signing — EOA delegate, needed by neutralpress content signing
-  signTypedData: (domain: any, types: any, message: any) => Promise<`0x${string}`>;
-  asTypedDataSigner: () => any;
 }
 
 export class PermissionlessSafeService implements IPermissionlessSafeService {
@@ -133,14 +129,6 @@ export class PermissionlessSafeService implements IPermissionlessSafeService {
    */
   async signMessage(message: string): Promise<string> {
     return this.signDigest(hashMessage(message));
-  }
-
-  /** The Safe as a `SafeSignatureSigner` — the manuscript proof path. */
-  asSafeSigner(): SafeSignatureSigner {
-    return {
-      safe: this.address,
-      sign: (digest) => this.signDigest(digest),
-    };
   }
 
   /**
@@ -602,59 +590,18 @@ export class PermissionlessSafeService implements IPermissionlessSafeService {
   //   return "";
   // }
 
-    // ── Typed data signing (EOA delegate) ──
-    //
-    // Neutralpress still passes a `TypedDataSigner` to buildSignedContentItem
-    // because that argument is required, but the manuscript proof goes through
-    // `asSafeSigner()` and this EOA signature is never used as one.
-
-  signTypedData(
-    domain: any,
-    types: any,
-    message: any,
-  ): Promise<`0x${string}`> {
-    // Signer is an EOA — signTypedData is available
-    return this.signer.signTypedData({
-      domain,
-      types,
-      message,
-      primaryType: Object.keys(types)[0] || "",
-    });
-  }
-
-  asTypedDataSigner() {
-    const self = this;
-    return {
-      signTypedData(
-        domain: Record<string, unknown>,
-        types: Record<string, { name: string; type: string }[]>,
-        value: Record<string, unknown>,
-      ) {
-        return self.signer.signTypedData({
-          domain,
-          types,
-          message: value,
-          primaryType: Object.keys(types)[0] || "",
-        });
-      },
-      getAddress() {
-        return self.signer.address;  // EOA — the actual signer of the EIP-712 message
-      },
-    };
-  }
-
-    // Helper function to ensure proper 0x prefixed hex string format
+  // Helper function to ensure proper 0x prefixed hex string format
   private ensureHex(value: string): `0x${string}` {
     if (!value) throw new Error("Empty value provided");
-    
+
     // Remove any existing 0x prefix and convert to lowercase
     const cleaned = value.replace(/^0x/i, '').toLowerCase();
-    
+
     // Validate it's a valid hex string
     if (!/^[0-9a-f]*$/.test(cleaned)) {
       throw new Error(`Invalid hex string: ${value}`);
     }
-    
+
     return `0x${cleaned}` as `0x${string}`;
   }
 }

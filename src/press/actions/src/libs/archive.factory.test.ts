@@ -97,7 +97,7 @@ interface ItemOpts {
 
 /**
  * Mint a genuine content item: JCS body → plaintextHash → EIP-712 digest
- * (= objectId). Everything is produced the way buildSignedContentItem
+ * (= objectId). Everything is produced the way buildContentItem
  * produces it, so 'verified' means "the real mint verifies", not "the fixture
  * was shaped to pass". The item carries no author signature; authorship is the
  * deal's author.
