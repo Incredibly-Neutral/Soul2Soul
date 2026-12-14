@@ -1348,7 +1348,9 @@ export async function installAuthorContracts(
         (await seam.readEnabled(o)).modules,
       readHasCode: (o: { address: Address; rpcUrl: string }) => seam.readHasCode(o),
       send,
-      log: (message: string) => out.log(message),
+      log: (message: string) => {
+        out.log(message);
+      },
     };
     let recordsPlan: RecordsPlan = { records: null };
     if (sole !== null) {
@@ -1780,7 +1782,7 @@ export async function migrateAuthorContracts(
         for (const page of pages)
           calls.push(absorbSafeTx(newDrafts, absorbFrom, page.offset, page.limit));
       }
-      if (guardMove && newGuard !== null) calls.push(guardSafeTx(safe, newGuard));
+      if (guardMove) calls.push(guardSafeTx(safe, newGuard));
       for (const module of toEnable) calls.push(enableModuleSafeTx(safe, module));
       for (const pair of disablePairs(enabled.modules, replacements)) {
         calls.push(disableModuleSafeTx(safe, pair.prev, pair.module));
@@ -1828,7 +1830,7 @@ export async function migrateAuthorContracts(
       }
     }
 
-    if (guardMove && newGuard !== null) {
+    if (guardMove) {
       out.log(`replacing the guard on ${safe} with ${newGuard}…`);
       await send(safe, JSON.stringify(safeAbi), 'setGuard', [newGuard]);
       const installed = await seam.readGuard({ safe, rpcUrl });
