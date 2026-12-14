@@ -21,7 +21,6 @@ import {
 import { TxOptions, TxResult } from "./tx.types.js";
 import { extractDeployedAddress } from "./contract-address.factory.js";
 import { privateKeyToAccount } from "viem/accounts";
-import type { TypedDataSigner } from "@s2s/soul2soul-shared";
 import { createGasPriceFetcher, warmUpPimlico, isRealApiKey, GasPriceResult } from "./pimlico.gas.js";
 
 const ENTRYPOINT_ADDRESS_V07 =
@@ -37,7 +36,6 @@ export interface IPermissionlessSimpleService {
 
   updateSigner: (pk: string) => Promise<string>;
   signMessage: (message: string) => Promise<string>;
-  signTypedData: (domain: any, types: any, message: any) => Promise<`0x${string}`>;
   connectToFreshSafe: (salt: string) => Promise<string>;
   isDeployed: () => Promise<boolean>;
   valueTx: (to: `0x${string}`, amount: string) => Promise<string>;
@@ -272,44 +270,4 @@ export class PermissionlessSimpleService
     return this.valueTx(to as `0x${string}`, amount);
   }
 
-  signTypedData(
-    domain: any,
-    types: any,
-    message: any,
-  ): Promise<`0x${string}`> {
-    // Signer is an EOA — signTypedData is available
-    return this.signer.signTypedData({
-      domain,
-      types,
-      message,
-      primaryType: Object.keys(types)[0] || "",
-    });
-  }
-
-  /**
-   * Expose this service as a TypedDataSigner (adapter for buildSignedContentItem).
-   * The service already has signTypedData and getAddress; this adapter
-   * renames the message parameter and handles the optional address.
-   */
-  asTypedDataSigner(): TypedDataSigner {
-    const self = this;
-    return {
-      signTypedData(
-        domain: Record<string, unknown>,
-        types: Record<string, { name: string; type: string }[]>,
-        value: Record<string, unknown>,
-      ): Promise<string> {
-        // Extract primaryType from types keys — must be a key in the types dict.
-        // viem's validateTypedData rejects undefined or empty primaryType.
-        const typeKeys = Object.keys(types);
-        const primaryType = typeKeys.find(k => k !== 'EIP712Domain') ?? typeKeys[0] ?? '';
-        return self.signer.signTypedData({ domain, types, message: value, primaryType });
-      },
-      getAddress(): string {
-        // The signer is the EOA (this.signer.address), not the smart account (this.address).
-        // The EOA is what produces the signature, so it must be the identity.
-        return self.signer?.address ?? '';
-      },
-    };
-  }
 }

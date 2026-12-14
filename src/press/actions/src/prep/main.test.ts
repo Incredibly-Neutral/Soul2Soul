@@ -39,7 +39,7 @@ import type { PrepInput } from '@s2s/soul2soul-shared/lit-actions';
 // prep runs with the ambient ethers v5 global, so the integrity verdict CAN
 // compute the EIP-712 digest and recover a signer. The stored item is therefore
 // MINTED (public → digest = objectId → author signature): a hand-shaped
-// objectId/proof is a forgery the read path refuses.
+// objectId is a forgery the read path refuses.
 import { buildSigningView } from '../../../../shared/dist/manuscript/identity/signing-view';
 import { S2S_DOMAIN, S2S_TYPES } from '../../../../shared/dist/manuscript/types';
 
@@ -82,12 +82,6 @@ const item = (body: string, hash = PLAINTEXT_HASH) => {
   return {
     public: pub,
     objectId: digest,
-    proof: {
-      type: 'eip712' as const,
-      signer: AUTHOR_WALLET.address,
-      // ethers v5: joinSignature(signDigest(...)) — v5's Signature has no `.serialized`
-      signature: ethers.utils.joinSignature(AUTHOR_WALLET._signingKey().signDigest(digest)),
-    },
     encryption: false,
     body,
   };
@@ -132,7 +126,9 @@ beforeEach(() => {
         timestamp: 1700000000,
       });
     }
-    if (fn === 'getVersionCount') return Promise.resolve(1);
+    // Later version: objectId is not anchored to the genesis (see item-integrity).
+    if (fn === 'getVersionCount') return Promise.resolve(2);
+    if (fn === 'getVersion') return Promise.resolve({ cid: '', timestamp: 0, tombstone: false });
     if (fn === 'getText') return Promise.resolve('');
     return Promise.reject(new Error(`unexpected evmRead: ${fn}`));
   }) as never);

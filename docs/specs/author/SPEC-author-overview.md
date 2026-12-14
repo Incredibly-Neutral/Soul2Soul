@@ -26,7 +26,7 @@
 
 ## The model in one paragraph
 
-Authoring is the act of **producing one signed object and writing it to a publication's append
+Authoring is the act of **producing one canonical object and writing it to a publication's append
 log**. The interface is the object (`S2SContentItem`), not an application: any program that can emit
 one is a legitimate client. Identity is an **address that cannot move** — the author Safe, a
 counterfactual ERC-4337 account owned by an EOA that only ever signs. The gate is a **function of
@@ -34,17 +34,17 @@ chain state read at the moment of acting** (`canPublish(msg.sender)`), never a s
 permission. There is no authoring API, no account, no session; every host is a different runtime
 driving the same pure orchestration out of `shared`, with its own thin adapters.
 
-## The signed object (the contract everything else is built on)
+## The identified object (the contract everything else is built on)
 
-- `S2SContentItem` is EIP-712 signed over the canonical (JCS) public metadata; `objectId` is the
-  EIP-712 digest of that public part and **exists before publication** — it is derived from local
-  bytes, and no CID is needed to compute it (`shared/src/identity/sign-content.ts`).
-- `plaintextHash` (keccak over the canonical body) lives **inside** the signed public metadata,
+- `S2SContentItem` has canonical (JCS) public metadata; `objectId` is the EIP-712 digest of that
+  public part and **exists before publication** — it is derived from local bytes, and no CID is
+  needed to compute it (`shared/src/manuscript/identity/sign-content.ts`). Nothing signs the digest.
+- `plaintextHash` (keccak over the canonical body) lives **inside** the digested public metadata,
   while the body itself does not — that is what lets an offer commit to a document whose body stays
   encrypted until a gate admits a reader.
-- `proof.signer` is the **EOA** (the key that signed); `author` is the **author Safe's bare `0x`
-  address** (the identity that may publish). These are deliberately different fields — see the actor
-  invariant below.
+- `author` is the **author Safe's bare `0x` address** (the identity that may publish). The
+  publication contract records the same address as `genesisAuthor`, and the Safe's own append is the
+  authorisation — see the actor invariant below.
 - Frontmatter is the note's memory of that object: `genesis` (stable bytes32 identity), `author`
   (the Safe), `cid` (the CID of the last upload — ephemeral, overwritten by the next upload),
   `slug` (moves the rendered path), and the legacy `content_id` (the Lens-era name for `genesis`,
@@ -80,7 +80,7 @@ private key + Pimlico userOp, SafeAppsSDK proposal). Full statement:
 | host | package | runtime | ETH actor | tx model | owns |
 |---|---|---|---|---|---|
 | obsidian identity | `0xobsidian` (`oxo-core`) | plugin, esbuild | author Safe (4337 via permissionless) | execute with private key | keypair, per-chain Safe, key custody |
-| obsidian publishing | `neutralpress` | plugin, esbuild | author Safe (via oxo) | execute with private key | publication lifecycle, note → signed item, render trigger |
+| obsidian publishing | `neutralpress` | plugin, esbuild | author Safe (via oxo) | execute with private key | publication lifecycle, note → content item, render trigger |
 | browser | `safe-app` | iframe, Vite | **the Safe itself** | SafeAppsSDK propose-to-queue | "make this existing Safe a publication" + author flows from the Safe |
 | binary | `author-cli` (`s2s`) | node | author Safe (Pimlico userOp) | execute with private key | headless authoring + full fresh creation (twin Safes + L1 ENS) |
 | editor | `nvim-s2s` | Neovim Lua | none — delegates | spawns the binary | UI only |

@@ -12,11 +12,11 @@ export const authorAddressSchema = z
   .regex(/^0x[0-9a-fA-F]{40}$/, 'Author must be a 0x address');
 
 // ============================================================================
-// S2SPublicContent (signed public metadata)
+// S2SPublicContent (digested public metadata)
 //
 // One union of two shapes, keyed on specVersion. v1 carries the single
-// createdAt; v2 carries creationDate (genesis signing time) and modifiedDate
-// (this version's signing time). The v2 branch pins specVersion to the literal
+// createdAt; v2 carries creationDate (genesis record time) and modifiedDate
+// (this version's record time). The v2 branch pins specVersion to the literal
 // "2", and the v1 branch refuses that literal, so a v2 item cannot fall back
 // to the v1 branch when a date is misspelled or missing.
 // ============================================================================
@@ -97,16 +97,6 @@ export const s2sPublicContentSchema = z.union([
 ]);
 
 // ============================================================================
-// S2SProof (EIP-712 author signature)
-// ============================================================================
-
-export const s2sProofSchema = z.object({
-  type: z.literal('eip712'),
-  signer: z.string().regex(/^0x[0-9a-fA-F]{40}$/, 'signer must be a 0x address'),
-  signature: z.string().min(1, 'signature is required'),
-});
-
-// ============================================================================
 // S2SContentItem — three storage layouts
 //
 // The v1/v2 layout holds one `body` string. The v3 layout holds one body per
@@ -119,7 +109,6 @@ export const s2sProofSchema = z.object({
 const s2sContentItemSchemaWithBody = z.object({
   public: s2sPublicContentSchema,
   objectId: z.string().min(1, 'objectId is required'),
-  proof: s2sProofSchema,
   encryption: z.boolean(),
   body: z.string(),
 });
@@ -127,7 +116,6 @@ const s2sContentItemSchemaWithBody = z.object({
 export const s2sContentItemSchemaV3 = z.object({
   public: s2sPublicContentSchemaV2,
   objectId: z.string().min(1, 'objectId is required'),
-  proof: s2sProofSchema,
   encryption: z.boolean(),
   bodies: z.record(z.string(), z.string()),
 });

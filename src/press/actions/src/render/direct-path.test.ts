@@ -2,12 +2,12 @@
  * render/main.ts — direct read path: content identity + integrity.
  *
  * Contract under test:
- *   - a plaintext job body whose bytes are not the author-signed
- *     `public.plaintextHash` FAILS the job: ok:false, nothing rendered, signed
+ *   - a plaintext job body whose bytes do not hash to
+ *     `public.plaintextHash` FAILS the job: ok:false, nothing rendered, uploaded
  *     or published (no fallback to the unverified body);
  *   - a verified plaintext body renders, and the metadata handed to
  *     addAndSignMetadata carries the REAL deal cid, the genesis, plaintextHash,
- *     mediaType, specVersion, the author address/proof and the author Safe — never
+ *     mediaType, specVersion, the author address and the author Safe — never
  *     `ipfs://0x…`;
  *   - a decrypted collection item whose plaintext does not match its signed
  *     hash is dropped NON-fatally (kind "data", fatal:false) like a decrypt
@@ -86,9 +86,9 @@ import { addAndSignMetadata } from './metadata';
 import { renderHTML } from '../renderer/html.ctrlr';
 import type { SingleInput, S2STemplateConfig } from '@s2s/soul2soul-shared/lit-actions';
 // The render action runs with the ambient ethers v5 global, so the integrity
-// verdict CAN compute the EIP-712 digest and recover a signer here. The stored
-// item must therefore be MINTED (JCS body → keccak → digest → signature): a
-// hand-shaped objectId/proof is, correctly, a forgery the read path refuses.
+// verdict CAN compute the EIP-712 digest here. The stored item must therefore be
+// MINTED (JCS body → keccak → digest): a hand-shaped objectId is, correctly, a
+// forgery the read path refuses.
 import {
   buildSigningView,
   buildSigningViewV2,
@@ -103,7 +103,6 @@ const ENCRYPTED_CID = 'bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52
 const PUBLICATION = 'test.soul2soul.eth';
 const AUTHOR_WALLET = new ethers.Wallet('0x' + '11'.repeat(32));
 const AUTHOR = AUTHOR_WALLET.address;
-const AUTHOR_SIGNER = AUTHOR_WALLET.address;
 const SIGNER = '0xSigner';
 const AUTHOR_SAFE = '0xAuthorSafe';
 const SIGNATURE = '0x' + 'ab'.repeat(65);
@@ -162,12 +161,6 @@ const contentItem = (body = PLAINTEXT) => {
   return {
     public: pub,
     objectId: digest,
-    proof: {
-      type: 'eip712' as const,
-      signer: AUTHOR_SIGNER,
-      // ethers v5: joinSignature(signDigest(...)) — v5's Signature has no `.serialized`
-      signature: ethers.utils.joinSignature(AUTHOR_WALLET._signingKey().signDigest(digest)),
-    },
     encryption: false,
     body,
   };
@@ -201,11 +194,6 @@ const contentItemV2 = (body = PLAINTEXT) => {
   return {
     public: pub,
     objectId: digest,
-    proof: {
-      type: 'eip712' as const,
-      signer: AUTHOR_SIGNER,
-      signature: ethers.utils.joinSignature(AUTHOR_WALLET._signingKey().signDigest(digest)),
-    },
     encryption: false,
     body,
   };
@@ -329,10 +317,8 @@ describe('render action — plaintext integrity (direct read path)', () => {
     // v1 carries one signed date, so both page dates are it.
     expect(metadata?.creationDate).toBe(String(SIGNED_CREATED_AT));
     expect(metadata?.modifiedDate).toBe(String(SIGNED_CREATED_AT));
-    // proof is projected from the item's SIBLING objectId (a real item carries
-    // {type, signer, signature}; the digest is not inside proof).
     const item = contentItem();
-    expect(metadata?.author?.proof).toEqual({ ...item.proof, objectId: item.objectId });
+    expect(metadata?.author).not.toHaveProperty('proof');
     expect(metadata?.objectId).toBe(item.objectId);
     // The page names the publication: the Safe that owns the ENS name, not
     // the render signer and not the author's Safe.
@@ -387,7 +373,7 @@ describe('render action — v2 envelope dates', () => {
     // swapping the wiring in main.ts fails here.
     expect(metadata?.creationDate).toBe(String(SIGNED_CREATION_DATE));
     expect(metadata?.modifiedDate).toBe(String(SIGNED_MODIFIED_DATE));
-    // The author node keeps the genesis signing time.
+    // The author node keeps the genesis record time.
     expect(metadata?.author?.createdAt).toBe(String(SIGNED_CREATION_DATE));
   });
 });

@@ -2,7 +2,7 @@
 // The bytes behind one row of the drafts log — read from the gateway,
 // decrypted with the GATES-1 action, and rebuilt as a note.
 //
-// The log names a genesis, a CID and a Safe; the item at that CID is the signed
+// The log names a genesis, a CID and a Safe; the item at that CID is the
 // envelope every upload produces, and its body is either ciphertext
 // (`encryption: true`) or the JSON body document itself. A draft belongs to its
 // author, so the ciphertext is opened with the author's own credential:
@@ -22,16 +22,16 @@
 // the payload out, so this module re-states the reason and never the bytes.
 //
 // The note rebuilt from that plaintext is a note this CLI can upload again, and
-// what it carries is everything the write path signs: the body document's own
+// what it carries is everything the write path records: the body document's own
 // title (written as a `# heading`, which is where the parser reads a title), its
 // content, its `custom` bag, and the public block's `postType`, `locale`, `tags`,
 // `parent`, `position` and `label` in the frontmatter keys the parser reads for
 // them. The row's `genesis`, `cid`, `author` and dates ride beside them, which is
 // what makes the next upload a version of this draft rather than a new one.
 //
-// What is not reproduced is the signature: `proof`, `objectId` and
-// `plaintextHash` are derived at upload, `modifiedDate` becomes the upload's own
-// time, and `attributes` are never signed by this CLI at all.
+// What is not reproduced is the digest: `objectId` and `plaintextHash` are
+// derived at upload, `modifiedDate` becomes the upload's own time, and
+// `attributes` are never recorded by this CLI at all.
 //
 // The title is the item's `label` — the manuscript's short public name — and
 // when there is none the body document's own title, and the genesis only when
@@ -313,7 +313,7 @@ function isoDate(seconds: number): string {
   return new Date(seconds * 1000).toISOString().slice(0, 19);
 }
 
-/** The signed body document: what this CLI's own upload puts behind a CID. */
+/** The body document: what this CLI's own upload puts behind a CID. */
 interface BodyDocument {
   title: string | undefined;
   slug: string | undefined;
@@ -356,7 +356,7 @@ export const DRAFT_SLUG_MAX = 96;
  * The note's title: the item's `label`, then the body document's own title, then
  * the genesis.
  *
- * The label is public and unsigned, and it is the only human name a reader gets
+ * The label is public and outside the digest, and it is the only human name a reader gets
  * without a key; the genesis is what a listing shows when there is none. It is
  * a fallback for naming a file, never for the document's heading.
  */
@@ -414,7 +414,7 @@ function scalarText(value: unknown): string | undefined {
  * The body is the body document's `content`, its custom bag is written back as
  * frontmatter keys, and the public block's fields are written in the keys the
  * parser reads them from, so the next upload signs the same values. The dates are
- * the signed ones (`creationDate` / `modifiedDate`, the v1 `createdAt` before
+ * the recorded ones (`creationDate` / `modifiedDate`, the v1 `createdAt` before
  * them), falling back to the block time of the append that is the only other
  * time the log knows. `encrypted` records the state the item actually has, so a
  * re-upload encrypts exactly what was encrypted and leaves a plaintext draft in
@@ -424,7 +424,7 @@ export function buildDraftNote(content: DraftContent): DraftNote {
   const { entry, item, plaintext, encrypted } = content;
   const document = bodyDocument(plaintext);
 
-  // A body document carries its title inside the signed bytes; a plaintext that
+  // A body document carries its title inside the body bytes; a plaintext that
   // is another host's markdown carries one as its own heading.
   let heading: string | undefined;
   let body: string;
@@ -484,7 +484,7 @@ export function buildDraftNote(content: DraftContent): DraftNote {
   }
   // A body document whose slug is not the slug of its title came from a note
   // that named one. Writing it back is what keeps the re-upload's `base` the
-  // same, and the key was in that note's custom bag before it was ever signed.
+  // same, and the key was in that note's custom bag before it was ever recorded.
   const storedSlug = document?.slug;
   if (storedSlug !== undefined && storedSlug !== slugifyTitle(heading ?? title)) {
     updates.slug = storedSlug;

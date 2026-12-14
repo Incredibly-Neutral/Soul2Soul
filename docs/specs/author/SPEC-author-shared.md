@@ -27,7 +27,7 @@ same note/tag/revoke logic.
 
 | file | role | consumers |
 |---|---|---|
-| `note.ts` | `parseMarkdownNote` — frontmatter + body → `ParsedNote`: `contentId, postType, locale, tags, parent, position, encryption, title, label, slug, content, summary, custom, publications, genesis, frontmatter`. `label` is the manuscript's short public name, trimmed, with a blank or non-string value resolving to `null`; it is public but unsigned, so it is kept out of `custom` by `KNOWN_FRONTMATTER_KEYS` (in the bag it would be signed into the body), and it rides on the public part instead | author-cli (neutralpress still keeps its own `parseNote`) |
+| `note.ts` | `parseMarkdownNote` — frontmatter + body → `ParsedNote`: `contentId, postType, locale, tags, parent, position, encryption, title, label, slug, content, summary, custom, publications, genesis, frontmatter`. `label` is the manuscript's short public name, trimmed, with a blank or non-string value resolving to `null`; it is public but outside the digest, so it is kept out of `custom` by `KNOWN_FRONTMATTER_KEYS` (in the bag it would enter the body and change the objectId), and it rides on the public part instead | author-cli (neutralpress still keeps its own `parseNote`) |
 | `tags.ts` | `--s2s` publication tags in frontmatter → target publication | neutralpress, author-cli |
 | `links.ts` | publication/site link derivation from resolved config | author-cli (lint/validate paths) |
 | `revoke.ts` | `revokedPathFor` + the locale-prefix fallback | neutralpress (revoke), author-cli |
@@ -56,7 +56,7 @@ the import list, when adding anything here.
 - **`neutralpress`** — `getManifest`, `renderwithLitActions`, `pinCidFromRemote`,
   `postToLens`/`updateToLens`, content types, `runFilecoinLeg`, `newPublicationSafe` +
   `buildNewPublicationDeps`, `createL1Runner`/`createL2Runner`.
-- **`author-cli`** — `parseMarkdownNote`, `extractFrontmatter`, `buildSignedContentItem`, `noOpEncrypt`,
+- **`author-cli`** — `parseMarkdownNote`, `extractFrontmatter`, `buildContentItem`, `noOpEncrypt`,
   `renderwithLitActions`, `revokedPathFor`, `runFilecoinLeg`, `toPreviewLabel`,
   `resolvePublicationSafe`, `resolvePublicationModules`, `subdomainOf`, `newPublicationSafe` +
   `buildNewPublicationDeps`, `S2SPublication`, `TxRunner`, `buildFallbackRpcs`, the generated ABIs,
@@ -72,7 +72,6 @@ Authoring is parameterized by narrow interfaces, never by concrete clients:
 | seam | shape | hosts supply |
 |---|---|---|
 | `TxRunner` | read/write tx dispatch, `createL1Runner`/`createL2Runner` bridge | oxo EOA runner, Pimlico Safe runner, SafeAppsSDK proposer |
-| `TypedDataSigner` | EIP-712 signing for `buildSignedContentItem` | viem account, oxo signer, (safe-app: none — it proposes) |
 | `S2SIPFSMethods` | add/cat/dag + `backupToProviders` + `runFilecoinLeg(onFailure)` | kubo clients per runtime |
 | `FilecoinCarBuilder` | browser/node subpath split | safe-app browser builder, node builder in the CLI |
 | `LitService` | Chipotle REST client + usage keys | shared, constructed by the host with its own env |

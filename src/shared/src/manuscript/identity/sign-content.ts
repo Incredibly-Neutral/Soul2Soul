@@ -1,5 +1,5 @@
 // ============================================================================
-// buildSignedContentItem — produce a signed S2SContentItem from raw inputs
+// buildContentItem — produce an S2SContentItem from raw inputs
 // ============================================================================
 
 import { ethersUtils } from './ethers-ambient';
@@ -11,7 +11,6 @@ import {
   type S2SContentItemV3,
   type S2SPublicContent,
   type S2SPublicContentV2,
-  type S2SProof,
   type S2SContentBody,
   type Address,
   S2S_BODIES_KEY,
@@ -19,22 +18,9 @@ import {
 } from '../types';
 
 /**
- * Signer abstraction — any object that can produce an EIP-712 typed data signature.
- * Works with viem WalletClient, ethers Wallet, or a raw signing function.
- */
-export interface TypedDataSigner {
-  signTypedData(
-    domain: Record<string, unknown>,
-    types: Record<string, { name: string; type: string }[]>,
-    value: Record<string, unknown>,
-  ): Promise<string>;
-  getAddress(): string;
-}
-
-/**
- * Signs an S2S digest through a Safe instead of an EOA. `sign` receives the
- * digest (the objectId) and returns the packed ERC-1271 Safe signature — see
- * `signSafeMessage` in `../../signature`.
+ * Signs an action-auth digest through a Safe instead of an EOA. `sign` receives
+ * the digest and returns the packed ERC-1271 Safe signature — see
+ * `signSafeMessage` in `../../signature`. The content item carries no signature.
  */
 export interface SafeSignatureSigner {
   safe: string;
@@ -42,16 +28,15 @@ export interface SafeSignatureSigner {
 }
 
 /**
- * Build a fully signed S2SContentItem.
+ * Build an S2S content item.
  *
- * The order is load-bearing: hash → digest(=objectId) → sign → encrypt
- * The objectId exists at sign time; the CID does not.
+ * The order is load-bearing: hash → digest(=objectId) → encrypt.
+ * The objectId exists before upload; the CID does not.
  *
  * The returned item is storage layout v3 on the v2 envelope: one body per key
  * holder, keyed by the key holder's name. This function seals only the
  * protocol's body (`s2s`); a publication with its own key adds its entry to
- * `bodies` afterwards. The envelope is unaffected — signing still goes through
- * the v2 struct.
+ * `bodies` afterwards.
  *
  * A v1 envelope keeps the layout it was written with: a single `body`. v3
  * storage is pinned to the v2 envelope, so a v1 item is never rewritten into a
@@ -59,22 +44,20 @@ export interface SafeSignatureSigner {
  *
  * NOTE on EIP-712 shape: the struct commits tagsHash/attributesHash (bytes32)
  * rather than the raw arrays. This function computes those hashes from
- * the tags/attributes fields on the public metadata before signing.
+ * the tags/attributes fields on the public metadata.
  *
  * Two envelope versions: a `specVersion` of '2' takes creationDate + modifiedDate
- * and signs the S2SContentV2 struct; anything else takes createdAt and signs
+ * and digests the S2SContentV2 struct; anything else takes createdAt and digests
  * S2SContent exactly as before. The input types pin the literal, so a v1
  * specVersion carrying the two dates does not compile.
  *
- * @param author - the author Safe's address. Used exactly as given when supplied:
- *                 the objectId is the digest of these bytes, so normalising one
- *                 here would change what the author signed. Omitted, it is
- *                 safeSigner.safe when signing through a Safe, otherwise
- *                 signer.getAddress().
- * @param safeSigner - optional ERC-1271 path. When given, the objectId is passed
- *                 to its `sign` and `proof` records the Safe with
- *                 `scheme: 'erc1271'`; without it the EOA path is unchanged and
- *                 `scheme` is left absent (readers treat absent as `'eoa'`).
+ * Authorship is not written here. The item carries no signature: the
+ * publication module's genesis record and its append transaction are the
+ * authorisation.
+ *
+ * @param author - the author Safe's address. Required: the objectId is the
+ *                 digest of these bytes, so the address is part of what is
+ *                 hashed.
  */
 export type PublicInputV1 = Omit<S2SPublicContent, 'author' | 'plaintextHash' | 'specVersion'> & {
   specVersion: '1';
@@ -84,29 +67,23 @@ export type PublicInputV2 = Omit<
   'author' | 'plaintextHash' | 'specVersion'
 > & { specVersion: '2' };
 
-export async function buildSignedContentItem(
+export async function buildContentItem(
   pub: PublicInputV2,
   body: S2SContentBody,
-  signer: TypedDataSigner,
   encryptFn: (plaintext: string) => Promise<string> | string,
-  author?: string,
-  safeSigner?: SafeSignatureSigner,
+  author: string,
 ): Promise<S2SContentItemV3>;
-export async function buildSignedContentItem(
+export async function buildContentItem(
   pub: PublicInputV1,
   body: S2SContentBody,
-  signer: TypedDataSigner,
   encryptFn: (plaintext: string) => Promise<string> | string,
-  author?: string,
-  safeSigner?: SafeSignatureSigner,
+  author: string,
 ): Promise<S2SContentItem>;
-export async function buildSignedContentItem(
+export async function buildContentItem(
   pub: PublicInputV1 | PublicInputV2,
   body: S2SContentBody,
-  signer: TypedDataSigner,
   encryptFn: (plaintext: string) => Promise<string> | string,
-  author?: string,
-  safeSigner?: SafeSignatureSigner,
+  author: string,
 ): Promise<AnyS2SContentItem> {
   const utils = ethersUtils();
   // 1. Canonicalize the body and compute plaintextHash
@@ -115,13 +92,10 @@ export async function buildSignedContentItem(
 
   // 2. Assemble the public metadata for the envelope version in play.
   //    v1 keeps createdAt and the exact field set it always had.
-  // The signed field is a bare address; a caller's string is taken as given.
-  // With a Safe signer the Safe is the author, so an omitted `author` defaults
-  // to it rather than to the EOA that no longer signs.
-  const authorAddr = (author ?? safeSigner?.safe ?? signer.getAddress()) as Address;
+  // The digested field is a bare address; a caller's string is taken as given.
   const shared = {
     specVersion: pub.specVersion,
-    author: authorAddr,
+    author: author as Address,
     postType: pub.postType,
     mediaType: pub.mediaType,
     parent: pub.parent,
@@ -156,47 +130,20 @@ export async function buildSignedContentItem(
     signingView,
   );
 
-  // 4. Sign the typed data. The EOA path signs the EIP-712 struct exactly as
-  //    before; the Safe path signs the same digest through the Safe and records
-  //    the Safe as the signer.
-  let signature: string;
-  let proof: S2SProof;
-  if (safeSigner) {
-    signature = await safeSigner.sign(objectId);
-    proof = {
-      type: 'eip712',
-      signer: safeSigner.safe as `0x${string}`,
-      signature: signature as `0x${string}`,
-      scheme: 'erc1271',
-    };
-  } else {
-    signature = await signer.signTypedData(
-      S2S_DOMAIN as unknown as Record<string, unknown>,
-      types,
-      signingView,
-    );
-    proof = {
-      type: 'eip712',
-      signer: `0x${signer.getAddress().replace('0x', '')}` as `0x${string}`,
-      signature: signature as `0x${string}`,
-    };
-  }
-
-  // 5. Encrypt (or pass through). A v2 envelope stores the result in the
+  // 4. Encrypt (or pass through). A v2 envelope stores the result in the
   //    per-key body map under the protocol key's name; a v1 envelope keeps its
   //    single `body` — its layout is frozen with the rest of it.
   const bodyContent = await encryptFn(bodyJson);
   const encryption = encryptFn !== noOpEncrypt;
 
-  // 6. Already built publicPart above with the original arrays (not hashes)
-  //    The EIP-712 signature commits the hash values;
-  //    a verifier re-computes them from the arrays and checks the signature.
+  // 5. The public part was built above with the original arrays (not hashes).
+  //    The EIP-712 digest commits the hash values; a verifier re-computes them
+  //    from the arrays and checks the objectId.
 
   if (pub.specVersion === '2') {
     return {
       public: publicPart,
       objectId,
-      proof,
       encryption,
       bodies: { [S2S_BODIES_KEY]: bodyContent },
     } as AnyS2SContentItem;
@@ -205,7 +152,6 @@ export async function buildSignedContentItem(
   return {
     public: publicPart,
     objectId,
-    proof,
     encryption,
     body: bodyContent,
   } as AnyS2SContentItem;
@@ -215,8 +161,8 @@ export async function buildSignedContentItem(
  * The label to store: a non-blank string, trimmed. Absent, null and blank are
  * all no label, so the field is not written at all — a caller handing over
  * `ParsedNote.label` (a `string | null`) cannot store a null that the reader's
- * schema would refuse, and a cosmetic unsigned field never invalidates a
- * signed manuscript.
+ * schema would refuse, and a cosmetic field outside the digest never
+ * invalidates the item.
  */
 function labelField(value: unknown): { label?: string } {
   return typeof value === 'string' && value.trim() !== '' ? { label: value.trim() } : {};

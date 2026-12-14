@@ -7,7 +7,7 @@ Branches: [overview](SPEC-author-overview.md) (the model, host matrix, reading o
 An author is an account that signs manuscripts. Everything below is owed to that
 account, not to a person: the protocol never learns a legal name.
 
-**Account** — a public, permanent handle that manuscripts are signed by. The keys
+**Account** — a public, permanent handle that manuscripts are attributed to. The keys
 that control it are replaceable, and control is recoverable if they are lost. It
 MAY be pseudonymous, MAY carry a display name recorded on the ledger, and MAY
 name a wallet that receives what it is owed.
@@ -33,13 +33,15 @@ Note: the protocol defines an interface, not an application, so no single progra
 stands between an author and their manuscripts. That is a requirement on
 implementations, not an aspiration about tooling.
 
-## AUTHOR-2 — sign and encrypt to the press
+## AUTHOR-2 — establish authorship and encrypt to the press
 
-Every manuscript MUST be signed by the author's account and encrypted to the
-press's key. After that it MUST be decryptable by exactly three parties: the
-author, at any time; the reviewers of a publication it has been offered to, while
-that publication considers it; and the renderer, while an agreement covers it.
-Nothing else.
+Every manuscript MUST be attributable to the author's account and encrypted to
+the press's key. Authorship is recorded on the publication's contract, not in a
+per-manuscript signature: the first append sets `genesisAuthor`, later appends
+name the same author. After that the manuscript MUST be decryptable by exactly
+three parties: the author, at any time; the reviewers of a publication it has
+been offered to, while that publication considers it; and the renderer, while an
+agreement covers it. Nothing else.
 
 Note: a narrow set of fields — tags among them — MUST stay in the clear so a
 publication can sort and organise an offer before decrypting anything. An offer is

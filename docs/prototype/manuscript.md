@@ -14,17 +14,16 @@ encrypted: true
 ---
 # The manuscript
 
-In the white paper, the manuscript is what an author offers a publication and what the press turns into pages. The author signs it and encrypts it to the press's key, leaving a few details, such as its tags, public so a publication can sort what it is offered. A revision is a new signed version, and every version is recorded. Since no one but the author can change it, a page that points back to its manuscript shows exactly what the author wrote. [White paper, section 2: The manuscript](https://polyphony.eth.link/manuscript)
+In the white paper, the manuscript is what an author offers a publication and what the press turns into pages. The author authorizes it and encrypts it to the press's key, leaving a few details, such as its tags, public so a publication can sort what it is offered. A revision is a new authorized version, and every version is recorded. Since no one but the author can change it, a page that points back to its manuscript shows exactly what the author wrote. [White paper, section 2: The manuscript](https://polyphony.eth.link/manuscript)
 
-In Soul2Soul, a manuscript is a JSON object with a public part, which anyone can read, and a body, which the author can encrypt. The author signs the public part, and the object is stored at its content address. The format is shared: every writing tool produces it, every publication reads it, and the renderer builds pages from it, so nothing about a manuscript depends on the tool that made it.
+In Soul2Soul, a manuscript is a JSON object with a public part, which anyone can read, and a body, which the author can encrypt. The author's Safe authorizes the public part on chain, and the object is stored at its content address. The format is shared: every writing tool produces it, every publication reads it, and the renderer builds pages from it, so nothing about a manuscript depends on the tool that made it.
 
-## Format: a signed JSON object
+## Format: a JSON object
 
 ```ts
 interface S2SContentItem {
-  public: S2SPublicContent;   // signed, readable by anyone
+  public: S2SPublicContent;   // readable by anyone
   objectId: string;           // EIP-712 digest of the public part
-  proof: { type: 'eip712'; signer: `0x${string}`; signature: `0x${string}` };
   encryption: boolean;        // true: each body is ciphertext
   bodies: Record<string, string>; // key holder name → ciphertext, or JSON.stringify({ title, slug, content, custom })
 }
@@ -38,11 +37,11 @@ interface S2SPublicContent {
   position: string;           // for ordering
   publication: string;        // the publication's name
   locale: string;             // language
-  creationDate: number;       // unix seconds, when the first version was signed
-  modifiedDate: number;       // unix seconds, when this version was signed
+  creationDate: number;       // unix seconds, when the first version was recorded
+  modifiedDate: number;       // unix seconds, when this version was recorded
   tags: string[];
   plaintextHash: string;      // keccak256 of the body before encryption
-  label?: string;             // a short public name; unsigned, so no signature covers it
+  label?: string;             // a short public name; left out of the digest
 }
 ```
 
@@ -50,17 +49,19 @@ An item written before the body map carries a single `body` string in place of `
 
 ## Public part and body: split by who needs to read them
 
-The public part holds what a publication needs before it decrypts anything: who wrote the manuscript, for which publication, what kind of post it is, when it was born and when this version was signed, and its tags. A publication can sort and filter what it has been offered without the press, and anyone can see what an author has signed.
+The public part holds what a publication needs before it decrypts anything: who wrote the manuscript, for which publication, what kind of post it is, when it was born and when this version was recorded, and its tags. A publication can sort and filter what it has been offered without the press, and anyone can see what an author has authorized.
 
 The body holds the title, the slug, the text and any custom fields. The author decides per manuscript whether to encrypt it, with a boolean in the note's frontmatter. Encrypted, it can be decrypted only through the press, when a gate passes. The body is stored as a string, so encryption replaces that string and sets `encryption` to true, and the rest of the object is the same either way.
 
-The item carries one body per key holder, keyed by whose key it is. `s2s` is the press's key, and every item has that entry. The layout leaves room for a publication with its own key to add its own ciphertext beside it, and nothing needs signing again when it does: the signature covers the public part and `plaintextHash`, never the body. Only the press's entry is written today, so an item still holds one ciphertext.
+The item carries one body per key holder, keyed by whose key it is. `s2s` is the press's key, and every item has that entry. The layout leaves room for a publication with its own key to add its own ciphertext beside it, and nothing changes the digest when it does: `objectId` covers the public part and `plaintextHash`, never the body. Only the press's entry is written today, so an item still holds one ciphertext.
 
-A manuscript may also carry a label: a short name its author wrote, public and unsigned. The title is inside the body, so an encrypted manuscript has no public name, and a listing would show only a genesis id. The label is that name. It is left out of the signing types on purpose, so an item's objectId and signature are the same bytes with a label and without one, and a blank or missing label writes no key at all. Anyone who relays the item can change the label, so no gate, index, cache key or identity depends on it. When the label is absent, whoever displays the manuscript shows the genesis id instead.
+A manuscript may also carry a label: a short name its author wrote, public and unsigned. The title is inside the body, so an encrypted manuscript has no public name, and a listing would show only a genesis id. The label is that name. It is left out of the digest types on purpose, so an item's objectId is the same bytes with a label and without one, and a blank or missing label writes no key at all. Anyone who relays the item can change the label, so no gate, index, cache key or identity depends on it. When the label is absent, whoever displays the manuscript shows the genesis id instead.
 
-## Signing: EIP-712 over the public part
+## Authorship: the chain record
 
-The author signs the public part as EIP-712 typed data, with a key that is an owner of their Safe. Typed data shows the signer the fields they are signing. The body enters the signature through `plaintextHash`, the hash of the text before encryption, so the signature commits to what the author wrote rather than to a ciphertext, and encryption can happen after signing. After decrypting, the renderer hashes the text again, and a body that doesn't match is not rendered. Tags are signed as a hash, and the chain id binds the signature to Base.
+An item carries no author signature. The EIP-712 type list still defines the canonical fields, and `objectId` is their digest, so a version keeps a stable identity. Authorship comes from the publication's contract: `genesisAuthor` names the Safe on the first append, and each later `Entry.author` is checked against it. The author Safe's append transaction is the authorisation, and a page names that Safe without carrying a proof of its own.
+
+`plaintextHash` is inside the digest, the hash of the text before encryption, so the digest commits to what the author wrote rather than to a ciphertext, and encryption can happen after the item is built. After decrypting, the renderer hashes the text again, and a body that doesn't match is not rendered. Tags are digested as a hash. For a manuscript with one version, the item's `objectId` must equal the genesis id; later versions are not anchored, so a gateway that controls the bytes can serve a forged body under the author's name.
 
 ## Identity: the genesis id
 
@@ -68,7 +69,7 @@ A manuscript is identified by its genesis id: the `objectId` of its first versio
 
 ## Versions: appended, never replaced
 
-A revision is a new signed object with its own `objectId`, published under the same genesis id. It signs a new `modifiedDate` and keeps the `creationDate` of the first version, so the pair dates the document, not the version, and the renderer exposes both to templates as `creationDate` and `modifiedDate`. Each version is stored at its own CID and recorded on the publication's contract as a CID and a timestamp, appended to the manuscript's list of versions. Earlier versions stay at their CIDs and the list only grows, so a manuscript's history can be read but not rewritten. The renderer builds the page from the latest version.
+A revision is a new object with its own `objectId`, published under the same genesis id. It records a new `modifiedDate` and keeps the `creationDate` of the first version, so the pair dates the document, not the version, and the renderer exposes both to templates as `creationDate` and `modifiedDate`. Each version is stored at its own CID and recorded on the publication's contract as a CID and a timestamp, appended to the manuscript's list of versions. Earlier versions stay at their CIDs and the list only grows, so a manuscript's history can be read but not rewritten. The renderer builds the page from the latest version.
 
 ## Roadmap
 

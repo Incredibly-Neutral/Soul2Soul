@@ -655,9 +655,10 @@ interface ItemOpts {
 }
 
 /**
- * Mint a genuine item the way buildSignedContentItem does (JCS body →
- * plaintextHash → EIP-712 digest/objectId → real signature), then apply the
- * tampering lever. A hand-shaped item would not exercise the real checks.
+ * Mint a genuine item the way buildContentItem does (JCS body →
+ * plaintextHash → EIP-712 digest/objectId), then apply the tampering lever. A
+ * hand-shaped item would not exercise the real checks. The item carries no
+ * author signature; authorship is the deal's author.
  */
 const mkItem = (genesis: string, opts?: ItemOpts) => {
   const signer = opts?.signer ?? AUTHOR;
@@ -689,11 +690,6 @@ const mkItem = (genesis: string, opts?: ItemOpts) => {
   const item: Record<string, any> = {
     public: pub,
     objectId: digest,
-    proof: {
-      type: 'eip712',
-      signer: signer.address,
-      signature: signer.signingKey.sign(digest).serialized,
-    },
     encryption,
     body,
   };
@@ -713,7 +709,7 @@ const mkItem = (genesis: string, opts?: ItemOpts) => {
 // initTemplateData: post-decryption integrity gate.
 //
 // The stored encrypted body is ciphertext, so nothing can be checked at rest.
-// The decryptor's RAW STRING is hashed against the author-signed plaintextHash
+// The decryptor's RAW STRING is hashed against the item's plaintextHash
 // (verifyDecrypted → module.factory.verifyDecryptedBody, the same function the
 // collection path in render/main.ts uses). Mismatch fails the job; a decryptor
 // that returns a parsed object falls back to JCS re-canonicalisation (weaker:
@@ -1161,7 +1157,7 @@ describe('fetchCollections: encrypted items and private-field filters', () => {
 // fetchCollections: archive read-path integrity (plaintextHash).
 //
 // The archive stores re-serialised items, so a stored item's cid can never be
-// re-verified by hashing it — the author-signed `public.plaintextHash` is the
+// re-verified by hashing it — `public.plaintextHash` is the
 // substitute. Whoever can write the ENS cache pointer could otherwise serve a
 // schema-valid item claiming a REAL deal cid while carrying a fake body, and it
 // would render. Every served plaintext item is hash-checked; a mismatch is
@@ -1182,7 +1178,7 @@ const PWNED_BODY = jcs({ title: 'pwned', slug: 'pwned', content: 'pwned' });
 /** Real deal cid, FAKE body, honest `public` block (so only the hash check catches it). */
 const forgedItem = (genesis: string) => mkItem(genesis, { body: PWNED_BODY });
 
-/** Whole-item forgery: the attacker's OWN public block (author, hash, proof, objectId). */
+/** Whole-item forgery: the attacker's OWN public block (author, hash, objectId). */
 const forgedWholeItem = (genesis: string) =>
   mkItem(genesis, { signer: ATTACKER, body: PWNED_BODY });
 

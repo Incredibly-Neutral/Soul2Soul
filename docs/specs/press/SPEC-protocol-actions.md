@@ -314,7 +314,7 @@ offer, and a listed reviewer opens the offer. A publish asks `hasAgreement` per 
 run after the run-level admission. A throw on any read fails the page job, as the publish path
 already did; a collection item that fails it
 drops individually through `decryptCollectionItem`. A preview also skips the per-page add gate: the run writes the caller's page into a temp copy of the publication tree and never to its root, so `canPublish` has nothing to protect. `update` is told `preview` for both `dev` and `preview` runs (`shared/src/rendering/sequence.ts` sets it to `mode !== 'publish'`), so this holds for a plaintext page too. For an encrypted body the item gate judges the bytes at the decrypt stage. A plaintext body has no item gate, but the caller admission still runs, and the only output is a temp root CID, never the publication root. `publish` keeps the add gate unchanged. `genesis = toBytes32Id(contentId)` — `toBytes32Id` lives in `@s2s/soul2soul-shared` and is imported at the top of
-`gates.ts`. **Gotchas:** GAP-1 (provenance is now built from real signed data in `render/main.ts`, not literals — only the `S2SContentInfo` type-rename tail remains; see the A3 trust TODO for the planned genesis-as-explicit-signed-field addition); the `assets_gateway` shape mismatch (see Gotchas); **GAP-13** (informational) — the Bun shim has no `Lit.Actions.Decrypt`, so a `dev` render cannot open an encrypted body and the app does not offer it for one. A `preview` render runs on Lit for exactly that reason and passes `unsigned: true`, so it decrypts without signing, and that preview is also how a publication reviews an offer. The separate `decrypt` action serves a draft's author and is not a publication read (A1 library table, `libs/author-draft.ts`).
+`gates.ts`. **Gotchas:** GAP-1 (provenance is now built from the item's public metadata in `render/main.ts`, not literals — only the `S2SContentInfo` type-rename tail remains; see the A3 trust TODO for the planned genesis-as-explicit-signed-field addition); the `assets_gateway` shape mismatch (see Gotchas); **GAP-13** (informational) — the Bun shim has no `Lit.Actions.Decrypt`, so a `dev` render cannot open an encrypted body and the app does not offer it for one. A `preview` render runs on Lit for exactly that reason and passes `unsigned: true`, so it decrypts without signing, and that preview is also how a publication reviews an offer. The separate `decrypt` action serves a draft's author and is not a publication read (A1 library table, `libs/author-draft.ts`).
 
 ---
 
@@ -629,7 +629,7 @@ section is relied upon.
 
 ### Collection bundles
 
-A folder collection is a signed manuscript, not a template `collections[]` declaration: its
+A folder collection is a manuscript, not a template `collections[]` declaration: its
 `public.mediaType` is `application/vnd.s2s.collection+json` and its body carries `collection.items[]`.
 Render decrypts the bundle once per job, expands it with shared's `expandCollection`
 ([SPEC-shared](../system/SPEC-shared.md)), and lays out the member that job is for. A member's id is
@@ -709,18 +709,16 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
 
 ## Local gotchas (component-specific, beyond SPEC-00 gaps)
 
-- **A stored item's proof is checked by scheme.** `inspectItemIntegrity` (`libs/item-integrity.ts`)
-  binds the body to the author, the hash, the objectId and the proof. The proof's `scheme` decides
-  the last step: an EOA signature is recovered and must equal `proof.signer`; an `erc1271` proof
-  (a Safe, which is what an author signs with) has no recoverable EOA, so the pure verdict says
-  `signature-1271-unchecked` and the DIRECT read path asks the wallet itself —
-  `isValidSignature(digest, signature)` through `evmRead`, accepting only `0x1626ba7e`. A refusal
-  is `signature-1271-invalid` (never served); a failed read keeps the item served as a doubt. The
-  wallet must be `public.author`; an item signed by a different wallet is refused before any read.
-  Collection readers keep the cheap verdict on purpose: they render many items inside the Lit
+- **A stored item's integrity is checked in one order, and none of it is a signature.**
+  `inspectItemIntegrity` (`libs/item-integrity.ts`) checks, in order: the shape, `public.author`
+  against the deal's author, `plaintextHash` against the stored body, and `objectId` against the
+  EIP-712 digest of `public`. There is no author proof to recover or ask a Safe about. On the
+  direct read path a first-version item is also anchored: when `getVersionCount(genesis) === 1`,
+  its `objectId` must equal the genesis id. That anchor is the only check the ledger can supply,
+  because the ledger records the CID and the author, not the objectId; a later version is
+  unanchored, so a gateway that controls the bytes can serve a forged body under the real author's
+  name. Collection readers keep the pure verdict on purpose: they render many items inside the Lit
   session's 50-request budget, and those items are still bound by the on-chain deal author.
-  ecrecover on a contract signature yields an unrelated address on every item, so a scheme-blind
-  check refuses every Safe-signed manuscript — the failure this rule replaced.
 
 - **Root txt mirror (update action, not an invariant).** The owner-controlled `assetsCid` may carry a
   `txt/` directory; every FILE in it is mirrored to the tree root, so the site answers both
@@ -930,8 +928,8 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
   (handoff §6) + rotate the previously-exposed keys. See SPEC-00 GAP-9.
 - **Lens gone from the action path (GAP-10 ✅):** `api.testnet.lens.xyz` is no longer called by
   actions (`lens.factory.ts` → `module.factory.ts`). Lens remains only on the authoring side.
-- **Provenance (GAP-1):** `render/main.ts` builds the metadata from real signed data (`author.address`
-  from the signed `S2SPublicContent`, `contentCid = body.id`, `isBasedOn.genesis = toBytes32Id(body.parent)`);
+- **Provenance (GAP-1):** `render/main.ts` builds the metadata from the item's public metadata
+  (`author.address` from the digested `S2SPublicContent`, `contentCid = body.id`, `isBasedOn.genesis = toBytes32Id(body.parent)`);
   PKP-signed in `render/metadata.ts`. The author identifier is a JSON-LD `PropertyValue` node
   naming a CAIP-10 account id: `propertyID: 'CAIP-10'`, `name: 'Safe smart account'`,
   `value: 'eip155:8453:<authorSafeAddress>'` — the address exactly as the item carries it, chain
@@ -946,7 +944,7 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
   shared's `accountAddress()` and selects by value shape, not by term, so a page pinned before
   either change still reads as the same address. GAP-1's only remaining tail is the
   `S2SContentInfo` type-rename.
-  The A3 trust TODO plans adding the genesis as an explicit signed field (currently implicit via
+  The A3 trust TODO plans adding the genesis as an explicit field in the page's PKP-signed metadata (currently implicit via
   `contentUrl`'s `body.cid || body.id` fallback).
 - **Canonicalization (GAP-2):** `render/metadata.ts` sorts only top-level keys.
 - **Dead code:** `__renderer/`, most dag/cbor helpers in `ipfs.factory.ts`,

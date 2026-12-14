@@ -22,9 +22,9 @@ import { accountAddress } from '../../../../shared/dist/manuscript/identity/auth
 const CHAIN_ID = 8453;
 
 /**
- * `S2SContentInfo` plus the v2 signed dates. Shared's interface predates the v2
+ * `S2SContentInfo` plus the v2 recorded dates. Shared's interface predates the v2
  * envelope and is out of scope here; the two dates ride alongside it so the
- * page can name the genesis and this version's signing time separately.
+ * page can name the genesis and this version's record time separately.
  * Both unix seconds, as strings, matching the author node's `dateCreated`.
  */
 export type S2SContentInfoWithDates = S2SContentInfo & {
@@ -84,8 +84,8 @@ export const addAndSignMetadata = async (
     identifier: id,
   };
 
-  // The document's own dates, from the SIGNED envelope (never the chain
-  // timestamp): dateCreated is the genesis version's signing time, and
+  // The document's own dates, from the digested envelope (never the chain
+  // timestamp): dateCreated is the genesis version's record time, and
   // dateModified is this version's — a republication moves only the latter.
   if (contentInfo?.creationDate) {
     schema.dateCreated = contentInfo.creationDate;
@@ -94,8 +94,9 @@ export const addAndSignMetadata = async (
     schema.dateModified = contentInfo.modifiedDate;
   }
 
-  // Author (provenance). The author's EIP-712 proof is nested HERE, not on
-  // the top-level proof — the top-level proof is the PKP's DataIntegrityProof.
+  // Author (provenance). The node names the author Safe and nothing more:
+  // authorship is the chain record, and the manuscript carries no signature.
+  // The top-level proof is the PKP's DataIntegrityProof.
   //
   // The identifier is a CAIP-10 account id: the chain, then the author Safe's
   // address exactly as the item carries it (a checksummed address is emitted
@@ -112,26 +113,10 @@ export const addAndSignMetadata = async (
       },
     };
 
-    // The author node keeps the genesis signing time: who authored the
+    // The author node keeps the genesis record time: who authored the
     // document, and when it was born, do not change on republication.
     if (contentInfo.author.createdAt) {
       author.dateCreated = contentInfo.author.createdAt;
-    }
-
-    if (contentInfo.author.proof) {
-      const authorProof = contentInfo.author.proof;
-      // The item's `objectId` is a SIBLING of `proof`, not part of it (a real
-      // mint emits proof = {type, signer, signature}). Render copies it onto
-      // the nested proof — falling back to the contentInfo sibling here — so
-      // the page carries the exact digest the author signed and a reader can
-      // verify the attestation without re-fetching the item.
-      const objectId = authorProof.objectId ?? contentInfo.objectId;
-      author.proof = {
-        type: authorProof.type,
-        ...(objectId ? { objectId } : {}),
-        signer: authorProof.signer,
-        signature: authorProof.signature,
-      };
     }
 
     schema.author = author;
@@ -190,7 +175,7 @@ export const addAndSignMetadata = async (
   }
   schema.encoding = encoding;
 
-  // Canonical plaintext identity (specVersion "1"): what the author signed,
+  // Canonical plaintext identity (specVersion "1"): what the digest commits to,
   // independent of this render. Emitted only when the body hash is known.
   if (contentInfo?.plaintextHash) {
     const sdContent: Record<string, unknown> = {

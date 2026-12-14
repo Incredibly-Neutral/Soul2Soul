@@ -26,8 +26,8 @@ export {
 // ───────────────────────────────────────────────────────────────────────────
 // Per-publication IPFS content archive.
 //
-// Stores the FULL canonical content item (any storage layout — signed public
-// metadata + body + proof + objectId + encryption) for each genesis keyed by
+// Stores the FULL canonical content item (any storage layout — public
+// metadata + body + objectId + encryption) for each genesis keyed by
 // genesis, together with the source cid it was built from. This is the
 // "freshness oracle" consumer: a given genesis entry is FRESH when its stored
 // cid still matches the latest cid returned by getAgreements(); otherwise it is
@@ -44,7 +44,7 @@ export {
 // INTEGRITY — see libs/item-integrity.ts
 // ---------------------------------------
 // What makes a stored item trustworthy (author binding, plaintext hash,
-// objectId digest, proof signer) is defined ONCE in `item-integrity.ts`, which
+// objectId digest) is defined ONCE in `item-integrity.ts`, which
 // documents what each check proves, what it does not, and the residuals. This
 // module only wires that verdict to the cache: a 'mismatch' entry is never
 // served, it is reported as a MISS and refetched from the on-chain cid. The
@@ -157,7 +157,7 @@ export interface IntegrityIssue {
  *  - no entry → MISS; item.cid !== deal.cid → STALE; malformed / invalid item
  *    → MISS (bias toward inclusion: refetch rather than serve a broken entry).
  *  - verdict 'mismatch' (author mismatch, missing hash on a specVersion item,
- *    body-vs-plaintextHash mismatch, objectId mismatch, proof-signer mismatch)
+ *    body-vs-plaintextHash mismatch, objectId mismatch, genesis anchor mismatch)
  *    → MISS, NEVER served, and recorded in `integrityIssues` so the caller can
  *    surface it through the availability channel. Refetched from the
  *    content-addressed on-chain deal cid, which the pointer writer cannot

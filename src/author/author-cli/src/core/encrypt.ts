@@ -66,7 +66,7 @@ import { bodyForKey, noOpEncrypt, type AnyS2SContentItem } from '@s2s/soul2soul-
 import { CliError, UsageError } from '../lib/errors';
 import { requireSetting } from './config';
 
-/** The encrypt function shape `buildSignedContentItem` accepts. */
+/** The encrypt function shape `buildContentItem` accepts. */
 export type EncryptFn = (plaintext: string) => Promise<string> | string;
 
 /** The subset of `CliContext` encryption needs. Structural, so tests can fake it. */

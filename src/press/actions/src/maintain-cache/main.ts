@@ -172,8 +172,8 @@ async function main(input: MaintainCacheInput): Promise<ActionResult<MaintainCac
     // merge them into the archive — same as writeBackArchiveCache.
     //
     // ONE POLICY, SHARED WITH THE RENDER: every refetched item goes through
-    // judgeRefetchedItem() (shape → author binding → plaintextHash → objectId →
-    // proof signer), the same verdict the render read path applies before it
+    // judgeRefetchedItem() (shape → author binding → plaintextHash → objectId),
+    // the same verdict the render read path applies before it
     // serves an item. A 'mismatch' is NEVER cached: caching it would both serve
     // it to readers later and, because a re-serialised archive gets a new CID,
     // turn every invocation into another pin + setText write for an item that

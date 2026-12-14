@@ -71,7 +71,7 @@ instances of the pattern (extend, don't replace):
 - `S2SIPFSMethods` (+ `backupToProviders`, `runFilecoinLeg` with `onFailure` callback) — `shared/src/ipfs/index.ts`
 - `backupRenderCids` (+ injected Filecoin leg and warning sink) — `shared/src/rendering/durability.ts`
 - `NewPublicationDeps` + `buildNewPublicationDeps` — `shared/src/publication/new.ts`
-- `TypedDataSigner` / `decryptFn` — `shared/src/identity/*`
+- `decryptFn` — `shared/src/identity/*`
 - `FilecoinCarBuilder` browser/node subpath split — `shared/src/filecoin/car-builder/*`
 
 **Do NOT** relocate the oxo controller object graph into shared — that drags obsidian in and

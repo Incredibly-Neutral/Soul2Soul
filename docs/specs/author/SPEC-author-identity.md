@@ -242,17 +242,19 @@ the plugin bundle — part of this package's code.
 
 ## Invariants this component preserves
 
-- **INV-1 origin:** authority is the author Safe's, and the proof says so. A manuscript's `proof` is
-  `{ signer: <author Safe>, signature, scheme: 'erc1271' }`: `signer` is the Safe, and `signature`
-  is the packed owner signatures over the Safe's `SafeMessage` of the EIP-712 digest. The
-  `"lit actions auth"` proof has the same shape over `hashMessage("lit actions auth")`, and every
-  Lit input carries `signatureScheme: 'erc1271'`. A gate hands the proof and the digest to the
-  host's verifier, which asks the Safe's own `isValidSignature`; the Safe's threshold decides, so no
-  owner set is read at a block. A reviewer, or any other EOA identity the publication admitted,
-  signs for itself with `scheme` absent or `'eoa'`.
+- **INV-1 origin:** authority is the author Safe's. A manuscript carries no author signature:
+  authorship is the chain record, the publication module's `authorOf(genesis)` and the `Entry.author`
+  of the append that published the item, and the Safe's own append transaction is the authorisation.
+  The `"lit actions auth"` proof remains: it is the packed owner signatures over the Safe's
+  `SafeMessage` of `hashMessage("lit actions auth")`, and every Lit input carries
+  `signatureScheme: 'erc1271'`. A gate hands that proof and digest to the host's verifier, which
+  asks the Safe's own `isValidSignature`; the Safe's threshold decides, so no owner set is read at a
+  block. A reviewer, or any other EOA identity the publication admitted, signs for itself with
+  `scheme` absent or `'eoa'`.
 - **INV-10 (the actor split):** the Safe acts and a key signs. The author's key signs the Safe's
-  message; the Safe is `public.author`, the identity the gate checks, and `msg.sender` for its
-  writes. A proof that names the key instead of the Safe is refused for the author path.
+  messages and the Safe's own transactions; the Safe is `public.author`, the identity the gate
+  checks, and `msg.sender` for its writes. The manuscript does not carry the key's signature, so
+  there is no proof field to name the wrong signer.
 - **Cross-chain same-address (SPEC-contracts-ens):** the author Safe address must be consistent so
   it can be the ENS subnode owner (L1) and the gated identity (L2). Safe-address determinism is owned
   here (4337 Safe deployment) — do not change derivation casually.

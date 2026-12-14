@@ -1,7 +1,7 @@
 // ============================================================================
 // Author write path — the CLI port of neutralpress' publishToPublication.
 //
-// Flow (upload/publish):  parse note → buildSignedContentItem (shared) →
+// Flow (upload/publish):  parse note → buildContentItem (shared) →
 //   Kubo upload (2-space JSON to match the Filecoin CAR rootCid) →
 //   frontmatter identity block → drafts-log append (real writes only) →
 //   on-chain makeOffer → the rest of the frontmatter write-back → durability legs.
@@ -20,7 +20,7 @@ import {
   COLLECTION_MEDIA_TYPE,
   authorAddress,
   backupRenderCids,
-  buildSignedContentItem,
+  buildContentItem,
   collectionMemberId,
   parseMarkdownNote,
   renderwithLitActions,
@@ -155,9 +155,9 @@ export function rootTxFromTrace(trace: unknown[] | undefined): RootTxOutcome | u
 export interface AuthorWriteResult {
   /** Stable on-chain identity (genesis objectId). */
   objectId: string;
-  /** The note's own title, as parsed for the render and the signed body. */
+  /** The note's own title, as parsed for the render and the body. */
   title: string;
-  /** Kubo root CID of the signed content JSON. */
+  /** Kubo root CID of the content JSON. */
   kuboCid: string;
   /** Publication ENS name (e.g. name.soul2soul.eth). */
   publication: string;
@@ -242,15 +242,15 @@ export interface NoteSigningInputs {
 }
 
 /**
- * The values one upload signs for a parsed note.
+ * The values one upload digests for a parsed note.
  *
  * Pure and exported so a test can run the write path's own mapping instead of
  * a copy of it: `drafts fetch` rebuilds a note from a stored item, and the only
- * proof that the rebuild is faithful is that this function turns the rebuilt
+ * check that the rebuild is faithful is that this function turns the rebuilt
  * note back into the item it came from.
  *
  * `modifiedDate` is this upload's time by construction, and `attributes` are
- * never signed by this CLI; everything else comes off the note.
+ * never recorded by this CLI; everything else comes off the note.
  */
 export function noteSigningInputs(
   parsed: ParsedNote,
@@ -259,7 +259,7 @@ export function noteSigningInputs(
 ): NoteSigningInputs {
   const custom = { ...parsed.custom };
   // `publications` is addressing metadata consumed by resolvePublication, not
-  // template data. Keep it out of the signed body for the same reason `label`
+  // template data. Keep it out of the body for the same reason `label`
   // stays out: it would change the objectId of any note that carries it.
   delete custom.publications;
   if (parsed.summary !== undefined) custom.summary = parsed.summary;
@@ -356,7 +356,7 @@ export async function authorWrite(
   // parser's default before anything signs it, so the item and the write-back
   // below agree on the type that was published.
   if (missingPostType(parsed.frontmatter)) parsed.postType = 'post';
-  // A folder is one signed manuscript: its manifest is the note, and its
+  // A folder is one manuscript: its manifest is the note, and its
   // members travel in the body. Loaded before any chain or IPFS work, so a
   // folder that cannot be read as a collection fails as a usage error.
   const collection =
@@ -376,8 +376,8 @@ export async function authorWrite(
   await guardEncryptionDowngrade(ctx, parsed, notePath, opts);
 
   // The author id is the author Safe's bare address, not the EOA — that is what
-  // the plugin writes and what the manuscript's owner is. The proof inside the
-  // item is the Safe's ERC-1271 signature; the key only owns the Safe.
+  // the plugin writes and what the manuscript's owner is. The item carries no
+  // author proof; the key only signs the action auth and owns the Safe.
   // Resolved before the service so an on-chain append can be sent by the Safe.
   const author = await authorSafeState(ctx);
   if (!author.deployed && !opts.publish) {
@@ -456,7 +456,7 @@ export async function authorWrite(
 
   // `publish` promises the note appears on the site, and only an agreement is
   // served: an unlisted author's append is an offer. Checked before the note is
-  // signed, encrypted or pinned, so a refusal leaves no bytes behind. The final
+  // encrypted or pinned, so a refusal leaves no bytes behind. The final
   // objectId does not exist yet; a first publish has no genesis, so it cannot
   // be an admitted document either.
   if (opts.requireListing && service) {
@@ -464,7 +464,7 @@ export async function authorWrite(
   }
 
   const now = Math.floor(Date.now() / 1000);
-  // The two signed dates. `modifiedDate` is this upload; `creationDate` is the
+  // The two recorded dates. `modifiedDate` is this upload; `creationDate` is the
   // note's own birth and must stay put across revisions. The chain is the same
   // one the write-back below uses — `creation_date`, else the `modified_date`
   // the note already had (a lower bound on how long it has existed), else now —
@@ -481,7 +481,7 @@ export async function authorWrite(
     frontmatterDateToUnix(declaredCreation) === undefined
   ) {
     // Falling back to `now` here would re-birth the note on every publish and
-    // change its signature each time, so refuse and name the value.
+    // change its objectId each time, so refuse and name the value.
     throw new UsageError(
       `refusing to publish ${notePath}: frontmatter \`creation_date\` is ${JSON.stringify(declaredCreation)}, which is not a date. Fix it to \`YYYY-MM-DDTHH:mm:ss\` (UTC) or remove the key.`,
     );
@@ -497,19 +497,12 @@ export async function authorWrite(
   );
   const authorSigner = ctx.safeAuthorSigner(author.address);
   await authorSigner.assertCanSign();
-  const signedItem = await buildSignedContentItem(
-    pub,
-    body,
-    ctx.signer,
-    encryptFn,
-    author.address,
-    authorSigner,
-  );
+  const contentItem = await buildContentItem(pub, body, encryptFn, author.address);
 
-  const objectId = parsed.genesis ?? signedItem.objectId;
+  const objectId = parsed.genesis ?? contentItem.objectId;
   // 2-space JSON.stringify is load-bearing: filecoin-pin builds the CAR from
   // the same serialized bytes, so Kubo CID == Filecoin rootCid (CID parity).
-  const kuboCid = await ctx.ipfs.addToKubo(JSON.stringify(signedItem, null, 2), 'content.json');
+  const kuboCid = await ctx.ipfs.addToKubo(JSON.stringify(contentItem, null, 2), 'content.json');
   ctx.out.log(`✓ uploaded ${kuboCid} (${objectId.slice(0, 12)}… → ${subdomain})`);
 
   // The identity block is written BEFORE the append: the note has to name its
@@ -525,7 +518,7 @@ export async function authorWrite(
   // never did. There is no way to recover the real first-write time from the
   // file, so an existing note is stamped with the modified time it already had
   // (a lower bound on how long it has existed) rather than with `now`. Write
-  // back the signed value itself, so the next revision signs the same birth.
+  // back the recorded value itself, so the next revision records the same birth.
   if (!nonEmptyString(parsed.frontmatter['creation_date'])) {
     identityUpdates.creation_date = new Date(creationDate * 1000).toISOString().slice(0, 19);
   }
@@ -557,7 +550,7 @@ export async function authorWrite(
       { genesis: objectId, cid: kuboCid, ...(draftsModule ? { module: draftsModule } : {}) },
       {
         // The Safe was resolved above this run; a second read could only
-        // disagree with the id the item was signed with.
+        // disagree with the id the item carries.
         safeState: () => Promise.resolve(author),
         ...(deps.draftsSeam ? { seam: deps.draftsSeam } : {}),
       },
@@ -614,7 +607,7 @@ export async function authorWrite(
 
   // Durability — real upload/publish only (never preview-only renders).
   if (opts.publish) {
-    scheduleDurability(ctx, publication, signedItem, kuboCid, author.address);
+    scheduleDurability(ctx, publication, contentItem, kuboCid, author.address);
   }
 
   let render: RenderOutcome | undefined;
@@ -907,7 +900,7 @@ async function assertStoredItemEncrypted(
  * distinguishable from the outside: `plaintextHash` is computed over the
  * canonical plaintext before `encryptFn` runs
  * (`shared/src/identity/sign-content.ts:53-73`), so both revisions share
- * `objectId`, `plaintextHash` and therefore the author's signature — only the
+ * `objectId` and `plaintextHash` — only the
  * body (and its `encryption` flag) differ. The previous item's flag is the only
  * trustworthy record; it is read from the CID the last upload recorded.
  *
@@ -1258,12 +1251,12 @@ export const defaultRepublishSeams: RepublishSeams = { render: renderwithLitActi
  * that the same config names. No note is uploaded and no offer is made. Nothing
  * is reset, so the rest of the tree is left as it stands.
  *
- * `authorSafeAddress` is the identity the proof names, passed through to the
- * action as its gate identity. `s2s publish` names the agreement's author Safe;
+ * `authorSafeAddress` is the identity the action auth names, passed through to
+ * the action as its gate identity. `s2s publish` names the agreement's author Safe;
  * `s2s publication publish` names the publication Safe, the same identity the
  * Safe App signs as, and asks the module `canPublish(publicationSafe)` — true
  * for the publication itself. When that Safe is owned by a contract Safe, the
- * proof nests through the author Safe, which lists the key. A page already at
+ * signature nests through the author Safe, which lists the key. A page already at
  * its destination is a refresh and asks nothing.
  */
 export async function republishManuscript(
@@ -1399,7 +1392,7 @@ function scheduleRenderDurability(
 function scheduleDurability(
   ctx: CliContext,
   publication: string,
-  signedItem: unknown,
+  contentItem: unknown,
   kuboCid: string,
   /** The author Safe — the Filecoin piece's author attribution, not the EOA. */
   authorSafe: Address,
@@ -1441,7 +1434,7 @@ function scheduleDurability(
                       publication,
                     );
                     return storage.uploadJson(
-                      signedItem,
+                      contentItem,
                       // Both identities, and both Safes: the piece is attributed to the
                       // publication and to the author — never to the signing EOA.
                       [service.getMultiSig(), authorSafe],

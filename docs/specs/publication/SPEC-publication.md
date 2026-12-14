@@ -87,10 +87,10 @@ revision is carried at once and cannot be stopped — its remaining recourse is 
 A publication MUST keep a record of everything it has published and every byline it has carried.
 An ended agreement MUST be marked as ended and MUST NOT be removed.
 
-## PUBLICATION-12 — carried as signed
+## PUBLICATION-12 — carried as written
 
-A publication MUST carry every manuscript exactly as its author signed it. No one, the publication
-included, MAY alter a manuscript.
+A publication MUST carry every manuscript exactly as its author wrote it. No one, the publication
+included, MAY alter a manuscript. Authorship is the chain record, not a signature on the bytes.
 
 ## PUBLICATION-13 — paid where it says
 

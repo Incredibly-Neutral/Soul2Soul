@@ -1,7 +1,6 @@
 /// <reference path="../action_globals.ts" />
 
 import {
-  S2SContentInfo,
   ActionResult,
   SingleInput,
   SingleData,
@@ -137,15 +136,14 @@ const RECORDS_CONTRACT_ABI = ['function getText(bytes32 node, string key) view r
 const MODULES_UNRESOLVED =
   'publication modules unresolved: the factory named no module with code at it, or did not answer moduleAddress at all, as an older factory cannot, so a publication from an earlier factory is refused';
 
-type AuthorProof = NonNullable<NonNullable<S2SContentInfo['author']>['proof']>;
 
 /**
  * Warn-once latch for decrypted plaintexts that can only be called a DOUBT.
  *
  * `verifyDecryptedBody` returns a verdict, not a boolean:
- *   'verified'    — the raw bytes hash to the author-signed plaintextHash;
+ *   'verified'    — the raw bytes hash to the item's plaintextHash;
  *   'mismatch'    — they do not (tampering: the item is dropped below);
- *   'weak'        — the signed digest is not a keccak hex, so it cannot be
+ *   'weak'        — the expected digest is not a keccak hex, so it cannot be
  *                   checked with keccak (a third-party hash algorithm — the same
  *                   carve-out as inspectItemIntegrity's 'hash-malformed');
  *   'uncheckable' — there is nothing to check against (legacy item).
@@ -161,44 +159,6 @@ const warnUnverifiedDecrypted = (verdict: string, genesis: string): void => {
   );
 };
 
-/**
- * Project an item's `proof` onto the metadata author proof, but ONLY when it is
- * a complete EIP-712 author proof (type + signer + signature). Legacy items
- * without a proof contribute nothing — a half-formed proof is not emitted.
- */
-/**
- * Rebuild the author's EIP-712 attestation for the page.
- *
- * A REAL item's proof is `{type, signer, signature}` — `objectId` is a SIBLING
- * field on the item (see toBody), not a member of proof. It is threaded in
- * explicitly so the page carries the digest the author actually signed; reading
- * it off `proof.objectId` alone (as this used to) produced nothing in
- * production and only ever worked against a hand-shaped test fixture.
- */
-const toAuthorProof = (proof: unknown, itemObjectId?: unknown): AuthorProof | undefined => {
-  if (proof == null || typeof proof !== 'object') return undefined;
-  const p = proof as {
-    type?: unknown;
-    objectId?: unknown;
-    signer?: unknown;
-    signature?: unknown;
-  };
-  if (p.type !== 'eip712' || typeof p.signer !== 'string' || typeof p.signature !== 'string') {
-    return undefined;
-  }
-  const objectId =
-    typeof p.objectId === 'string'
-      ? p.objectId
-      : typeof itemObjectId === 'string'
-        ? itemObjectId
-        : undefined;
-  return {
-    type: 'eip712',
-    ...(objectId ? { objectId } : {}),
-    signer: p.signer,
-    signature: p.signature,
-  };
-};
 
 async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
   // One invocation, one budget. Identical reads share one request for the rest
@@ -505,7 +465,7 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
       // several collections (a bundle, a post appearing in two feeds), and the
       // decrypt, the integrity verdict and the availability error are the same
       // answer each time. The CID is part of the key: the same genesis at two
-      // different CIDs is two different plaintexts, each with its own signed
+      // different CIDs is two different plaintexts, each with its own
       // plaintextHash, so they must be decrypted and verified separately. The
       // PROMISE is what is cached, so collections visited in parallel share one
       // in-flight decrypt and the availability entry is logged once. A failed
@@ -538,16 +498,16 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
             return null;
           }
           // Integrity: the decrypted plaintext must hash to the
-          // author-signed plaintextHash (the stored body is ciphertext, so
+          // item's plaintextHash (the stored body is ciphertext, so
           // the check in readItemByEntry cannot apply). Hash the RAW bytes
           // the decryptor returned (d.raw) — never JSON.stringify(d.parsed),
-          // which is not the string the author signed. A mismatch is
+          // which is not the string the digest commits to. A mismatch is
           // handled exactly like a decrypt failure — non-fatal to the page
           // (the item is dropped), because the remaining collections can
           // still render honestly. The unverified plaintext is NEVER used.
           const plaintextVerdict = verifyDecryptedBody(item, d.raw);
           if (plaintextVerdict === 'mismatch') {
-            const errorMsg = `Plaintext hash mismatch for item ${item.id || 'unknown'}${item.cid ? ` (${item.cid})` : ''}: decrypted body does not match the author-signed plaintextHash`;
+            const errorMsg = `Plaintext hash mismatch for item ${item.id || 'unknown'}${item.cid ? ` (${item.cid})` : ''}: decrypted body does not match the item's plaintextHash`;
             console.log(errorMsg);
             errors.push(errorMsg);
             availability.push({
@@ -560,7 +520,7 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
             return null;
           }
           if (plaintextVerdict !== 'verified') {
-            // Doubt, not tampering: 'weak' (the signed digest is not a
+            // Doubt, not tampering: 'weak' (the expected digest is not a
             // keccak hex — a third-party hash algorithm, which
             // inspectItemIntegrity also serves as 'unverifiable') or
             // 'uncheckable' (nothing to check against). Dropping these
@@ -666,18 +626,16 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
         // that was fetched, never from guesswork. `body.cid` is the real deal
         // CID carried by toBody (the old `body.cid || body.id` fallback emitted
         // `ipfs://0x…` for the bytes32 genesis, which is not a CID).
-        const authorProof = toAuthorProof(body.proof, body.objectId);
         const metadata: S2SContentInfoWithDates = {
           author: {
-            // The item's own `public.author`, passed through as signed: an item
+            // The item's own `public.author`, passed through as stored: an item
             // pinned before the author became a bare address still carries the
             // old form here, and addAndSignMetadata normalises the value it
             // writes into the page.
             address: body.author || '',
-            // Genesis signing time: the author node's dateCreated does not move
+            // Genesis record time: the author node's dateCreated does not move
             // when the document is republished.
             createdAt: body.creationDate || '',
-            ...(authorProof ? { proof: authorProof } : {}),
           },
           publisher: {
             // The publication's Safe, not the render signer. `multisig` is
@@ -690,7 +648,7 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
             url: body.publication || '',
           },
           contentGenesis: signerId,
-          // The page's two signed dates: genesis signing time and this
+          // The page's two recorded dates: genesis record time and this
           // version's. On a v1 item both are the item's single createdAt.
           creationDate: body.creationDate || '',
           modifiedDate: body.modifiedDate || '',
@@ -706,7 +664,7 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
                 genesis: toBytes32Id(body.parent),
                 contentHash: '',
                 // NOT the parent's timestamp: the flat body carries this
-                // document's genesis signing time, and the parent's dates are
+                // document's genesis record time, and the parent's dates are
                 // never read. Kept as-is so the emitted isBasedOn node does not
                 // change shape.
                 timestamp: body.creationDate || '',
@@ -728,7 +686,7 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
           trace.push(`signed: ${((t6 - t0) / 1000).toFixed(3)} seconds`);
         }
 
-        const htmlCid = await uploadFile(gateway!, html!);
+        const htmlCid = await uploadFile(gateway!, html);
         job.html = htmlCid;
 
         // Cache-drift signal: compute whether the maintain-cache action should

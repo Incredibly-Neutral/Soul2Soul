@@ -4,10 +4,10 @@
  * v1 is frozen: the golden type hash and digest below were taken from the code
  * before the v2 struct existed, so any drift in S2S_TYPES, the signing view or
  * the domain shows up here as a changed constant. v2 signs the S2SContentV2
- * struct with two dates, and both versions round-trip through verifyAuthorship.
+ * struct with two dates, and both versions digest to distinct objectIds.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
-import { utils, Wallet } from 'ethers';
+import { utils } from 'ethers';
 import {
   S2S_DOMAIN,
   S2S_TYPES,
@@ -16,32 +16,16 @@ import {
   type S2SPublicContent,
   type S2SPublicContentV2,
   type Address,
-  bodyForKey,
 } from '../types';
 import { buildSigningView, buildSigningViewV2, signingEnvelope } from './signing-view';
 import { LEGACY_AUTHOR_PREFIX } from './author-address';
-import {
-  buildSignedContentItem,
-  computeObjectId,
-  noOpEncrypt,
-  type TypedDataSigner,
-} from './sign-content';
-import { verifyAuthorship } from './verify-content';
+import { buildContentItem, computeObjectId, noOpEncrypt } from './sign-content';
 
 // The identity modules read ethers v5 from the ambient global (a Lit Action gets
 // it injected); a Node test must publish it once.
 beforeAll(() => {
   (globalThis as { ethers?: unknown }).ethers = { utils };
 });
-
-/** ethers v5 Wallet as the TypedDataSigner the signer accepts. */
-function signerOf(wallet: Wallet): TypedDataSigner {
-  return {
-    getAddress: () => wallet.address,
-    signTypedData: (domain, types, value) =>
-      wallet._signTypedData(domain as never, types as never, value),
-  };
-}
 
 const BODY: S2SContentBody = { title: 'Hello', slug: 'hello', content: '# Hello' };
 
@@ -104,9 +88,8 @@ describe('v1 envelope is unchanged', () => {
     expect(computeObjectId(V1_PINNED)).toBe(V1_OBJECT_ID);
   });
 
-  it('signs and verifies through the v1 struct and view', async () => {
-    const wallet = new Wallet('0x' + '11'.repeat(32));
-    const item = await buildSignedContentItem(
+  it('builds through the v1 struct and view', async () => {
+    const item = await buildContentItem(
       {
         specVersion: '1',
         postType: 'post',
@@ -120,26 +103,21 @@ describe('v1 envelope is unchanged', () => {
         attributes: { x: 1 },
       },
       BODY,
-      signerOf(wallet),
       noOpEncrypt,
-      wallet.address,
+      V1_AUTHOR,
     );
 
     expect(item.public).toMatchObject({ specVersion: '1', createdAt: 1700000000 });
     expect('creationDate' in item.public).toBe(false);
     expect(item.objectId).toBe(computeObjectId(item.public));
-    const body = bodyForKey(item);
-    expect(body).toBeDefined();
-    expect(await verifyAuthorship(item, async () => body as string)).toBe(true);
+    expect('proof' in item).toBe(false);
   });
 });
 
 describe('v2 envelope', () => {
-  const wallet = new Wallet('0x' + '22'.repeat(32));
-
   async function signV2(over: Partial<S2SPublicContentV2> = {}) {
     const pub = v2Public(over);
-    return buildSignedContentItem(
+    return buildContentItem(
       {
         specVersion: '2',
         postType: pub.postType,
@@ -154,9 +132,8 @@ describe('v2 envelope', () => {
         attributes: pub.attributes,
       },
       BODY,
-      signerOf(wallet),
       noOpEncrypt,
-      wallet.address,
+      V1_AUTHOR,
     );
   }
 
@@ -167,12 +144,10 @@ describe('v2 envelope', () => {
     expect('createdAt' in item.public).toBe(false);
   });
 
-  it('signs and verifies a round trip', async () => {
+  it('carries no author signature', async () => {
     const item = await signV2();
 
-    const body = bodyForKey(item);
-    expect(body).toBeDefined();
-    expect(await verifyAuthorship(item, async () => body as string)).toBe(true);
+    expect('proof' in item).toBe(false);
   });
 
   it('digests through the S2SContentV2 struct', async () => {
@@ -207,18 +182,17 @@ describe('v2 envelope', () => {
     expect(computeObjectId(modified)).toBe(v2Digest(modified));
   });
 
-  it('rejects a tampered v2 item', async () => {
+  it('changes objectId when the public part is tampered with', async () => {
     const item = await signV2();
-    const tampered = { ...item, public: { ...item.public, modifiedDate: item.public.modifiedDate + 1 } };
+    const tampered = { ...item.public, modifiedDate: item.public.modifiedDate + 1 };
 
-    expect(await verifyAuthorship(tampered, async () => bodyForKey(tampered) as string)).toBe(false);
+    expect(computeObjectId(tampered)).not.toBe(item.objectId);
   });
 });
 
 describe('items pinned in the pre-change author form', () => {
-  it('still verifies, because the comparison strips the prefix', async () => {
-    const wallet = new Wallet('0x' + '11'.repeat(32));
-    const item = await buildSignedContentItem(
+  it('keeps the authored bytes, because the digest covers them', async () => {
+    const item = await buildContentItem(
       {
         specVersion: '1',
         postType: 'post',
@@ -232,13 +206,13 @@ describe('items pinned in the pre-change author form', () => {
         attributes: { x: 1 },
       },
       BODY,
-      signerOf(wallet),
       noOpEncrypt,
-      LEGACY_AUTHOR_PREFIX + wallet.address,
+      LEGACY_AUTHOR_PREFIX + V1_AUTHOR,
     );
 
-    // The signed bytes really do carry the prefixed form, so the digest covers it.
-    expect(item.public.author).toBe(LEGACY_AUTHOR_PREFIX + wallet.address);
-    expect(await verifyAuthorship(item, async () => item.body)).toBe(true);
+    // The authored bytes really do carry the prefixed form, so the digest
+    // covers it; nothing normalises it.
+    expect(item.public.author).toBe(LEGACY_AUTHOR_PREFIX + V1_AUTHOR);
+    expect(item.objectId).toBe(computeObjectId(item.public));
   });
 });

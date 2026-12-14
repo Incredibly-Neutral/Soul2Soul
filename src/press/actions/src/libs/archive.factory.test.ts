@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { Wallet, TypedDataEncoder, keccak256, recoverAddress, toUtf8Bytes } from 'ethers';
+import { Wallet, TypedDataEncoder, keccak256, toUtf8Bytes } from 'ethers';
 import {
   ARCHIVE_FORMAT,
   addressOf,
@@ -32,22 +32,21 @@ import { S2S_DOMAIN, S2S_TYPES } from '../../../../shared/dist/manuscript/types'
 // corrupt/cached blob (fail open to an empty archive), and NEVER serve an item
 // that fails the integrity verdict.
 //
-// Fixtures are MINTED, not hand-shaped: plaintextHash/objectId/proof.signature
-// are produced the way the real mint produces them (JCS body → keccak256 →
-// EIP-712 digest → real signature), so the tests exercise the same bytes a
-// publication actually stores. An item built with JSON.stringify would not.
+// Fixtures are MINTED, not hand-shaped: plaintextHash/objectId are produced the
+// way the real mint produces them (JCS body → keccak256 → EIP-712 digest), so
+// the tests exercise the same bytes a publication actually stores. An item
+// built with JSON.stringify would not.
 // ============================================================================
 
 // The ambient ethers v5 global a Lit Action provides (`ethers.utils`). It is
-// absent under vitest, so the signature checks would downgrade to
-// 'signature-unrecoverable'; stub the functions the verdict uses, backed by
-// ethers v6 (identical EIP-712/ecrecover semantics), plus the keccak helpers
+// absent under vitest, so the objectId check would downgrade to
+// 'objectid-uncheckable'; stub the functions the verdict uses, backed by
+// ethers v6 (identical EIP-712 semantics), plus the keccak helpers
 // JCS/canonicalisation call.
 beforeAll(() => {
   vi.stubGlobal('ethers', {
     utils: {
       _TypedDataEncoder: { hash: TypedDataEncoder.hash },
-      recoverAddress,
       keccak256,
       toUtf8Bytes,
     },
@@ -94,21 +93,18 @@ interface ItemOpts {
   legacy?: boolean;
   /** Corrupt objectId after minting. */
   objectId?: string;
-  /** Omit the proof entirely. */
-  noProof?: boolean;
-  /** Override proof.signer after minting. */
-  proofSigner?: string;
 }
 
 /**
  * Mint a genuine content item: JCS body → plaintextHash → EIP-712 digest
- * (= objectId) → real signature over the signing view. Everything is produced
- * the way buildSignedContentItem produces it, so 'verified' means "the real
- * mint verifies", not "the fixture was shaped to pass".
+ * (= objectId). Everything is produced the way buildContentItem
+ * produces it, so 'verified' means "the real mint verifies", not "the fixture
+ * was shaped to pass". The item carries no author signature; authorship is the
+ * deal's author.
  *
- * Tampering levers (plaintextHash/legacy/objectId/proof/body) are applied
- * AFTER minting, exactly like an attacker rewriting the stored blob — a public
- * block with a non-bytes32 hash could not have been signed at all.
+ * Tampering levers (plaintextHash/legacy/objectId/body) are applied AFTER
+ * minting, exactly like an attacker rewriting the stored blob — a public block
+ * with a non-bytes32 hash could not have been minted at all.
  */
 const mkItem = (genesis: string, opts?: ItemOpts): S2SContentItem => {
   const signer = opts?.signer ?? AUTHOR;
@@ -138,16 +134,10 @@ const mkItem = (genesis: string, opts?: ItemOpts): S2SContentItem => {
     S2S_TYPES as any,
     buildSigningView(pub as any),
   );
-  const signature = signer.signingKey.sign(digest).serialized;
 
   const item: Record<string, any> = {
     public: pub,
     objectId: digest,
-    proof: {
-      type: 'eip712' as const,
-      signer: signer.address,
-      signature,
-    },
     encryption,
     // Encrypted items store ciphertext (the plaintextHash covers the plaintext).
     body: encryption ? `ciphertext-${genesis}` : bodyJson,
@@ -161,8 +151,6 @@ const mkItem = (genesis: string, opts?: ItemOpts): S2SContentItem => {
     delete item.public.plaintextHash;
   }
   if (opts?.objectId !== undefined) item.objectId = opts.objectId;
-  if (opts?.noProof) delete item.proof;
-  else if (opts?.proofSigner !== undefined) item.proof.signer = opts.proofSigner;
   if (opts?.body !== undefined) item.body = opts.body;
 
   return item as unknown as S2SContentItem;
@@ -218,7 +206,8 @@ describe('parseArchive', () => {
   it('validates each item against the existing content-item schema (schema-invalid → dropped)', () => {
     const badAuthor = { ...mkItem('g1'), public: { ...mkItem('g1').public, author: 'not-an-address' } };
     const badEncryption = { ...mkItem('g2'), encryption: 'yes' as unknown as boolean };
-    const missingProof = { ...mkItem('g3'), proof: undefined };
+    const missingObjectId = { ...mkItem('g3') } as Record<string, unknown>;
+    delete missingObjectId.objectId;
     const json = JSON.stringify({
       format: ARCHIVE_FORMAT,
       publication: 'pub',
@@ -226,7 +215,7 @@ describe('parseArchive', () => {
       items: {
         g1: { cid: 'cid1', item: badAuthor }, // author is not an address → dropped
         g2: { cid: 'cid2', item: badEncryption }, // encryption not boolean → dropped
-        g3: { cid: 'cid3', item: missingProof }, // proof missing → dropped
+        g3: { cid: 'cid3', item: missingObjectId }, // objectId missing → dropped
         g4: { cid: 'cid4', item: mkItem('g4') }, // valid → kept
       },
     });
@@ -376,11 +365,10 @@ describe('archive integrity verdict (bound to the on-chain deal author)', () => 
     expect(integrityIssues).toEqual([]);
   });
 
-  it('REFUSES a whole-item forgery: attacker’s own public block (author, hash, proof) at a real deal cid', () => {
-    // The attack the previous round could not catch: every check inside the
-    // blob is self-consistent — attacker's author, attacker's plaintextHash,
-    // attacker's valid signature, correct objectId. Only the on-chain deal
-    // author can refute it.
+  it('REFUSES a whole-item forgery: attacker’s own public block (author, hash) at a real deal cid', () => {
+    // Every check inside the blob is self-consistent — attacker's author,
+    // attacker's plaintextHash, correct objectId. Only the on-chain deal author
+    // can refute it.
     const deal = mkEntry('g1', 'cid1');
     const forged = mkItem('g1', {
       signer: ATTACKER,
@@ -535,50 +523,15 @@ describe('archive integrity verdict (bound to the on-chain deal author)', () => 
     });
   });
 
-  it('REFUSES an item whose recovered signer contradicts proof.signer', () => {
-    const deal = mkEntry('g1', 'cid1');
-    const item = mkItem('g1', { proofSigner: ATTACKER.address });
-    expect(inspectItemIntegrity(item, deal.author)).toMatchObject({
-      level: 'mismatch',
-      code: 'proof-signer-mismatch',
-    });
-  });
-
-  it('REFUSES a specVersion item with no proof at all', () => {
-    const deal = mkEntry('g1', 'cid1');
-    const item = mkItem('g1', { noProof: true });
-    expect(inspectItemIntegrity(item, deal.author)).toMatchObject({
-      level: 'mismatch',
-      code: 'proof-missing',
-    });
-  });
-
-  it('RESIDUAL: a stolen author + attacker signature is served (unverifiable), never verified', () => {
-    // Documented residual (see the module header): a Safe/contract-authored item
-    // is signed by an owner EOA, so "recovered != author" cannot be treated as
-    // fraud without an on-chain isOwner read. The verdict must say so instead of
-    // claiming 'verified'; closing this needs the RPC follow-up.
-    const deal = mkEntry('g1', 'cid1');
-    const impersonation = mkItem('g1', {
-      signer: ATTACKER,
-      author: AUTHOR.address,
-      bodyObject: { title: 'pwned', slug: 'pwned', content: 'pwned' },
-    });
-    const verdict = inspectItemIntegrity(impersonation, deal.author);
-    expect(verdict.level).toBe('unverifiable');
-    expect(verdict.code).toBe('signature-not-author');
-    expect(verdict.reason).toMatch(/contract-authored|author-bound only/);
-  });
-
-  it('without a typed-data signer in the runtime, hash + author binding still apply', () => {
+  it('without a typed-data hash function in the runtime, hash + author binding still apply', () => {
     vi.unstubAllGlobals();
     try {
       const deal = mkEntry('g1', 'cid1');
       expect(inspectItemIntegrity(mkItem('g1'), deal.author)).toMatchObject({
         level: 'unverifiable',
-        code: 'signature-unrecoverable',
+        code: 'objectid-uncheckable',
       });
-      // a body/hash mismatch is still refused without any signature machinery
+      // a body/hash mismatch is still refused without any digest machinery
       expect(
         inspectItemIntegrity(
           mkItem('g1', { body: jcs({ title: 'x', slug: 'x', content: 'x' }) }),
@@ -587,14 +540,14 @@ describe('archive integrity verdict (bound to the on-chain deal author)', () => 
       ).toMatchObject({ level: 'mismatch', code: 'hash-mismatch' });
     } finally {
       vi.stubGlobal('ethers', {
-        utils: { _TypedDataEncoder: { hash: TypedDataEncoder.hash }, recoverAddress },
+        utils: { _TypedDataEncoder: { hash: TypedDataEncoder.hash } },
       });
     }
   });
 });
 
 describe('refetched-item policy (judgeRefetchedItem)', () => {
-  it('is the one shared verdict: shape → author binding → hash → digest → proof', () => {
+  it('is the one shared verdict: shape → author binding → hash → digest', () => {
     const deal = mkEntry('g1', 'cid1');
     const honest = judgeRefetchedItem(mkItem('g1'), deal.author, 'g1', 'cid1');
     expect(honest.usable).toBe(true);

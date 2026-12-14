@@ -6,7 +6,7 @@ import {
   LitService,
   authorAddress,
   bodyForKey,
-  buildSignedContentItem,
+  buildContentItem,
   noOpEncrypt,
   parseMarkdownNote,
   type AnyS2SContentItem,
@@ -89,12 +89,6 @@ const AUTHOR_ADDR = '0x2222222222222222222222222222222222222222';
 // pinned before the change is read back through authorAddress(); nothing writes
 // the retired spelling now.
 const AUTHOR = AUTHOR_ADDR;
-
-/** A TypedDataSigner that produces a well-formed dummy signature (no keys). */
-const fakeSigner = {
-  getAddress: () => AUTHOR_ADDR,
-  signTypedData: () => Promise.resolve('0x' + '33'.repeat(65)),
-};
 
 const FAKE_SAFE = {
   address: AUTHOR_ADDR as `0x${string}`,
@@ -252,7 +246,7 @@ describe('buildEncryptFn', () => {
     expect(encrypt).toHaveBeenCalledWith('lit-key', PKP, '{"a":1}');
   });
 
-  it('reaches buildSignedContentItem as real ciphertext and flags the item as encrypted', async () => {
+  it('reaches buildContentItem as real ciphertext and flags the item as encrypted', async () => {
     const CIPHER = JSON.stringify('gAAAAABciphertext-' + 'z'.repeat(32));
     const encrypt = vi.fn((_key: string, _pkpId: string, _message: string) =>
       Promise.resolve(CIPHER),
@@ -262,7 +256,7 @@ describe('buildEncryptFn', () => {
       { encryption: true },
     );
 
-    const item = await buildSignedContentItem(pub, body, fakeSigner, fn, AUTHOR);
+    const item = await buildContentItem(pub, body, fn, AUTHOR);
 
     expect(item.encryption).toBe(true);
     expect(bodyForKey(item)).toBe(CIPHER);
@@ -300,7 +294,7 @@ describe('buildEncryptFn', () => {
     const fn = buildEncryptFn({ config: { lit: {} }, protocolInfo: {}, lit: { encrypt: vi.fn() } }, {
       encryption: false,
     });
-    const item = await buildSignedContentItem(pub, body, fakeSigner, fn, AUTHOR);
+    const item = await buildContentItem(pub, body, fn, AUTHOR);
     expect(item.encryption).toBe(false);
     expect(JSON.parse(bodyForKey(item) ?? '')).toMatchObject({ title: 'Hello' });
   });
@@ -507,7 +501,7 @@ describe('LitService.encrypt executes the bundle fetched by CID', () => {
       { config: { lit: { usageKey: 'usage-key' } }, protocolInfo: { pkp: PKP }, lit: svc },
       { encryption: true },
     );
-    const item = await buildSignedContentItem(pub, body, fakeSigner, fn, AUTHOR);
+    const item = await buildContentItem(pub, body, fn, AUTHOR);
     expect(item.encryption).toBe(true);
     expect(bodyForKey(item)).toBe(cipher);
   });
@@ -555,7 +549,6 @@ describe('authorWrite honors frontmatter encryption', () => {
       },
       protocolInfo: { pkp: overrides.pkp },
       lit: { encrypt: overrides.encrypt ?? vi.fn() },
-      signer: fakeSigner,
       safeAuthorSigner: (safe: string) => fakeSafeAuthorSigner(safe),
       // only reached on the `offer: true` path (the service mock ignores it)
       authorRunner: () => Promise.resolve({}),

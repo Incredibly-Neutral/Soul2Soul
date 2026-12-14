@@ -4,17 +4,16 @@
  *
  * Contract under test:
  *   - toBody keeps every legacy field and ADDITIVELY carries cid/objectId/
- *     plaintextHash/specVersion/mediaType/proof;
+ *     plaintextHash/specVersion/mediaType;
  *   - legacy items (no identity envelope) neither throw nor get identity fields;
  *   - fetchItemById performs exactly ONE cat and returns entry + item;
  *   - fetchById is fetchItemById + toBody (one cat, undefined when no cid);
- *   - an item that fails the integrity verdict (hash / author / objectId /
- *     proof — the ONE verdict in item-integrity.ts, shared with the archive
- *     path) THROWS ContentIntegrityError (the caller must fail the job, never
- *     render it);
+ *   - an item that fails the integrity verdict (hash / author / objectId — the
+ *     ONE verdict in item-integrity.ts, shared with the archive path) THROWS
+ *     ContentIntegrityError (the caller must fail the job, never render it);
  *   - an item the verdict can only call 'unverifiable' (legacy item, encrypted
- *     body, no typed-data signer in the runtime, contract-authored signer) is
- *     SERVED, and the doubt is logged once per code;
+ *     body, no typed-data hash function in the runtime) is SERVED, and the
+ *     doubt is logged once per code;
  *   - the COLLECTION readers (fetchByPublication*, incl. the archive drift
  *     refetch) go through the same choke point: a forged body is never a body,
  *     only an ItemSkip whose `cause` distinguishes integrity from unavailable;
@@ -32,6 +31,8 @@ vi.mock('./ipfs.factory', () => ({ catFile: vi.fn() }));
 
 import { evmRead } from './evm';
 import { LEGACY_AUTHOR_PREFIX } from '../../../../shared/dist/manuscript/identity/author-address';
+import { buildSigningView } from '../../../../shared/dist/manuscript/identity/signing-view';
+import { S2S_DOMAIN, S2S_TYPES } from '../../../../shared/dist/manuscript/types';
 import { catFile } from './ipfs.factory';
 import {
   ContentIntegrityError,
@@ -59,6 +60,33 @@ const PLAINTEXT_HASH = ethers.utils.keccak256(ethers.utils.toUtf8Bytes(PLAINTEXT
 
 const ENTRY: Entry = { genesis: GENESIS, author: '0xauthor', cid: CID, timestamp: 1700000000 };
 
+/** Answer the two chain reads `fetchItemById` makes, by method. */
+const mockChainReads = (entry: Entry, versionCount = 2): void => {
+  const impl = (
+    _chain: unknown,
+    _module: unknown,
+    _abi: unknown,
+    method: string,
+  ): Promise<unknown> => {
+    if (method === 'getLatest') return Promise.resolve(entry);
+    if (method === 'getVersionCount') return Promise.resolve(versionCount);
+    throw new Error(`unexpected chain read: ${method}`);
+  };
+  vi.mocked(evmRead).mockImplementation(impl as never);
+};
+
+/** Mint the honest first version: objectId is the public part's EIP-712 digest. */
+const honestFirstVersion = (): { item: StoredContentItem; genesis: string } => {
+  const item = mkItem();
+  const digest = ethers.utils._TypedDataEncoder.hash(
+    S2S_DOMAIN,
+    S2S_TYPES,
+    buildSigningView(item.public as never),
+  );
+  item.objectId = digest;
+  return { item, genesis: digest };
+};
+
 const mkItem = (overrides: Partial<StoredContentItem> = {}): StoredContentItem => ({
   public: {
     specVersion: '1',
@@ -74,11 +102,6 @@ const mkItem = (overrides: Partial<StoredContentItem> = {}): StoredContentItem =
     plaintextHash: PLAINTEXT_HASH,
   },
   objectId: '0x' + 'de'.repeat(32),
-  proof: {
-    type: 'eip712',
-    signer: ('0x' + 'b'.repeat(40)) as `0x${string}`,
-    signature: ('0x' + 'cc'.repeat(65)) as `0x${string}`,
-  },
   encryption: false,
   body: PLAINTEXT,
   ...overrides,
@@ -101,17 +124,12 @@ const mkItemV2 = (overrides: Partial<StoredContentItem> = {}): StoredContentItem
     plaintextHash: PLAINTEXT_HASH,
   },
   objectId: '0x' + 'df'.repeat(32),
-  proof: {
-    type: 'eip712',
-    signer: ('0x' + 'b'.repeat(40)) as `0x${string}`,
-    signature: ('0x' + 'cc'.repeat(65)) as `0x${string}`,
-  },
   encryption: false,
   body: PLAINTEXT,
   ...overrides,
 });
 
-/** A pre-specVersion-1 item: no objectId/proof/plaintextHash/specVersion/mediaType. */
+/** A pre-specVersion-1 item: no objectId/plaintextHash/specVersion/mediaType. */
 const legacyItem = (body = PLAINTEXT): StoredContentItem => ({
   public: {
     author: AUTHOR,
@@ -132,7 +150,7 @@ beforeEach(() => {
 });
 
 describe('toBody — additive identity', () => {
-  it('carries cid/objectId/plaintextHash/specVersion/mediaType/proof alongside the legacy fields', () => {
+  it('carries cid/objectId/plaintextHash/specVersion/mediaType alongside the legacy fields', () => {
     const item = mkItem();
     const body = toBody(ENTRY, item);
 
@@ -142,14 +160,14 @@ describe('toBody — additive identity', () => {
     expect(body.plaintextHash).toBe(PLAINTEXT_HASH);
     expect(body.specVersion).toBe('1');
     expect(body.mediaType).toBe('text/markdown');
-    expect(body.proof).toEqual(item.proof);
+    expect(body).not.toHaveProperty('proof');
 
     // legacy shape is untouched: same names, same values
     expect(body.id).toBe(GENESIS);
     expect(body.author).toBe(AUTHOR);
     expect(body.locale).toBe('en');
     expect(body.postType).toBe('post');
-    // v1: one signed date, so both flat dates carry it.
+    // v1: one recorded date, so both flat dates carry it.
     expect(body.creationDate).toBe('1700000000');
     expect(body.modifiedDate).toBe('1700000000');
     expect(body.publication).toBe('test.soul2soul.eth');
@@ -162,7 +180,7 @@ describe('toBody — additive identity', () => {
 
   it('maps a v1 item both dates from createdAt, never from the chain timestamp', () => {
     // The chain entry says a different instant on purpose: the flat dates are
-    // the signed ones, so Entry.timestamp must not leak into either.
+    // the recorded ones, so Entry.timestamp must not leak into either.
     const chainEntry: Entry = { ...ENTRY, timestamp: 999 };
     const body = toBody(chainEntry, mkItem());
 
@@ -174,8 +192,8 @@ describe('toBody — additive identity', () => {
     const chainEntry: Entry = { ...ENTRY, timestamp: 999 };
     const body = toBody(chainEntry, mkItemV2());
 
-    expect(body.creationDate).toBe('1600000000'); // genesis signing time
-    expect(body.modifiedDate).toBe('1700000100'); // this version's signing time
+    expect(body.creationDate).toBe('1600000000'); // genesis record time
+    expect(body.modifiedDate).toBe('1700000100'); // this version's record time
     expect(body.creationDate).not.toBe(body.modifiedDate);
     expect(body.specVersion).toBe('2');
   });
@@ -188,7 +206,7 @@ describe('toBody — additive identity', () => {
     expect(body.content).toBe('ciphertext-blob');
     expect(body.cid).toBe(CID);
     expect(body.plaintextHash).toBe(PLAINTEXT_HASH);
-    expect(body.proof).toEqual(item.proof);
+    expect(body).not.toHaveProperty('proof');
   });
 
   it('does not throw on a legacy item and leaves missing identity undefined', () => {
@@ -202,13 +220,12 @@ describe('toBody — additive identity', () => {
     expect(body.plaintextHash).toBeUndefined();
     expect(body.specVersion).toBeUndefined();
     expect(body.mediaType).toBeUndefined();
-    expect(body.proof).toBeUndefined();
   });
 });
 
 describe('fetchItemById', () => {
   beforeEach(() => {
-    vi.mocked(evmRead).mockResolvedValue(ENTRY);
+    mockChainReads(ENTRY);
   });
 
   it('cats exactly once and returns both the deal entry and the content item', async () => {
@@ -222,11 +239,11 @@ describe('fetchItemById', () => {
     expect(res.item.public.plaintextHash).toBe(PLAINTEXT_HASH);
     expect(vi.mocked(catFile)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(catFile)).toHaveBeenCalledWith(GATEWAY, CID);
-    expect(vi.mocked(evmRead)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(evmRead)).toHaveBeenCalledTimes(2);
   });
 
   it('returns undefined (and cats nothing) when the module has no cid', async () => {
-    vi.mocked(evmRead).mockResolvedValue({ ...ENTRY, cid: '' });
+    mockChainReads({ ...ENTRY, cid: '' });
 
     const res = await fetchItemById(GENESIS, PUBLICATION_MODULE, undefined, GATEWAY);
 
@@ -274,11 +291,31 @@ describe('fetchItemById', () => {
       fetchItemById(GENESIS, PUBLICATION_MODULE, undefined, GATEWAY),
     ).resolves.toBeDefined();
   });
+
+  it('serves an honest first-version item whose objectId is the genesis', async () => {
+    const { item, genesis } = honestFirstVersion();
+    mockChainReads({ ...ENTRY, genesis, author: AUTHOR }, 1);
+    vi.mocked(catFile).mockResolvedValue(JSON.stringify(item));
+
+    const res = await fetchItemById(genesis, PUBLICATION_MODULE, undefined, GATEWAY);
+
+    expect(res?.item.objectId).toBe(genesis);
+  });
+
+  it('serves a count-1 legacy item without an objectId as legacy-item', async () => {
+    mockChainReads({ ...ENTRY, author: AUTHOR }, 1);
+    vi.mocked(catFile).mockResolvedValue(JSON.stringify(legacyItem()));
+
+    const res = await fetchItemById(GENESIS, PUBLICATION_MODULE, undefined, GATEWAY);
+
+    expect(res?.item.public).not.toHaveProperty('specVersion');
+    expect(res?.item).not.toHaveProperty('objectId');
+  });
 });
 
 describe('fetchById', () => {
   beforeEach(() => {
-    vi.mocked(evmRead).mockResolvedValue(ENTRY);
+    mockChainReads(ENTRY);
   });
 
   it('is exactly one cat and returns the flat toBody shape', async () => {
@@ -291,11 +328,11 @@ describe('fetchById', () => {
     expect(body.cid).toBe(CID);
   });
 
-  it('serves an item pinned in the pre-change author form, author exactly as signed', async () => {
+  it('serves an item pinned in the pre-change author form, author exactly as stored', async () => {
     // The shared schema accepts the bare address only, so a pre-change item
-    // fails it. That is not a shape defect: the item was signed over those
+    // fails it. That is not a shape defect: the item was digested with those
     // bytes and must still be read. The deal author is compared as an address.
-    vi.mocked(evmRead).mockResolvedValue({ ...ENTRY, author: AUTHOR });
+    mockChainReads({ ...ENTRY, author: AUTHOR });
     // The old form is not representable in today's types (that is the point);
     // what goes on the wire is just JSON, so build it as a stored blob.
     const legacyBlob = {
@@ -321,7 +358,7 @@ describe('fetchById', () => {
   });
 
   it('returns undefined when there is no cid', async () => {
-    vi.mocked(evmRead).mockResolvedValue({ ...ENTRY, cid: '' });
+    mockChainReads({ ...ENTRY, cid: '' });
 
     await expect(
       fetchById(GENESIS, PUBLICATION_MODULE, undefined, GATEWAY),
@@ -334,7 +371,7 @@ describe('verifyDecryptedBody — raw bytes only, verdict not boolean', () => {
   // The verdict is the SAME vocabulary the archive / item verdict uses, so the
   // render page path can distinguish "tampered" (fail the job) from "cannot
   // check" (a doubt: warn and render) exactly as data.ctrlr does.
-  it('accepts the raw plaintext string that hashes to the signed plaintextHash', () => {
+  it('accepts the raw plaintext string that hashes to the item plaintextHash', () => {
     expect(verifyDecryptedBody(mkItem(), PLAINTEXT)).toBe('verified');
   });
 
@@ -347,7 +384,7 @@ describe('verifyDecryptedBody — raw bytes only, verdict not boolean', () => {
   it('accepts JCS-ordered plaintext with integer-like keys that JSON.stringify would reorder', () => {
     // JCS sorts keys lexically: "10" before "2". JSON.stringify emits them
     // numerically ("2" before "10"), so hashing a re-serialisation would FAIL a
-    // correctly signed item. Raw bytes are the only thing that passes.
+    // correctly digested item. Raw bytes are the only thing that passes.
     const jcsBody = '{"content":"x","custom":{"10":"a","2":"b"}}';
     const jcsHash = ethers.utils.keccak256(ethers.utils.toUtf8Bytes(jcsBody));
     expect(JSON.stringify(JSON.parse(jcsBody))).not.toBe(jcsBody); // the trap is real
@@ -361,7 +398,7 @@ describe('verifyDecryptedBody — raw bytes only, verdict not boolean', () => {
     expect(verifyDecryptedBody(mkItem(), pretty)).toBe('mismatch');
   });
 
-  it('rejects decrypted plaintext that does not match the signed hash', () => {
+  it('rejects decrypted plaintext that does not match the item hash', () => {
     const forged = JSON.stringify({ ...JSON.parse(PLAINTEXT), content: 'EXPLOIT' });
     expect(verifyDecryptedBody(mkItem(), forged)).toBe('mismatch');
   });
@@ -456,7 +493,7 @@ describe('collection readers — the same choke point (C1)', () => {
       deal(GOOD_GENESIS, GOOD_CID),
       deal(FORGED_GENESIS, FORGED_CID),
       deal(GONE_GENESIS, GONE_CID),
-    ] as never);
+    ]);
     vi.mocked(catFile).mockImplementation(((gateway: string, cid: string) => {
       if (cid === GOOD_CID) return Promise.resolve(JSON.stringify(mkItem()));
       if (cid === FORGED_CID) {
@@ -465,7 +502,7 @@ describe('collection readers — the same choke point (C1)', () => {
         );
       }
       return Promise.reject(new Error('gateway 504'));
-    }) as never);
+    }));
   });
 
   it('never returns a forged body: it becomes a skip with cause integrity', async () => {

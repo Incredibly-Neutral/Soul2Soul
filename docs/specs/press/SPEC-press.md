@@ -107,7 +107,7 @@ The actions are `prep`, `render`, `update`, `maintain-cache`, `repoint-archive`,
 the ciphertext. `decrypt` opens an author's draft: it asks GATES-1's gate, reads the draft entry at
 the block the gate judged it at, cats that entry's CID, parses the item's `s2s` body as JSON
 (`bodies.s2s` on a v3 item, `body` on a v1/v2 item; an item carrying neither, or one that does not
-parse, is refused), decrypts it, and releases the plaintext only if it hashes to the signed
+parse, is refused), decrypts it, and releases the plaintext only if it hashes to
 `public.plaintextHash`. `maintain-cache` and `repoint-archive` maintain the per-publication cache
 pointer, and `render-dev` renders an injected template, partials and plaintext body with no chain,
 key or upload, for the starter dev kit.
@@ -115,8 +115,9 @@ key or upload, for the starter dev kit.
 ## Readings
 
 - **PRESS-8's colophon** is the signed JSON-LD block the renderer injects into every page: a SHA-256
-  of the hashed page region, the manuscript's genesis and CID, the author's own EIP-712 proof, the
-  publication's identity, and the publication module as the licence. The hash covers the page
+  of the hashed page region, the manuscript's genesis and CID, the author Safe the publication
+  module's `authorOf(genesis)` names, the publication's identity, and the publication module as the
+  licence. The page carries no author signature: the genesis record is the authorisation. The hash covers the page
   *without* the colophon, and the colophon is inserted outside the hashed region by construction, so
   signing does not invalidate the hash it carries.
 - **PRESS-9's "one hash"** is an IPFS directory root: the press assembles the site as a directory in
@@ -163,7 +164,7 @@ absent from the public docs.
 
 ## The name a listing shows
 
-A v2 manuscript may carry `label`, a short name its author wrote that no signature covers
+A v2 manuscript may carry `label`, a short name its author wrote that sits outside the digest
 (ADR-003). `toBody` carries it into template data through `publicLabel(specVersion, label)`: v2
 only, a non-blank string, trimmed, and no key at all when there is none. That gives a template a
 name for an item whose title is inside the ciphertext; a plaintext item carries both, its `label`
