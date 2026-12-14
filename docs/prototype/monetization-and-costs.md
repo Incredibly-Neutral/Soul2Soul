@@ -16,16 +16,16 @@ encrypted: true
 
 In the white paper, the protocol lays three rails for direct payment: a wallet for every author and publication, a division of revenue recorded in the agreement and carried out on the ledger, and the reader gate. Whether a publication uses them is up to its business model. Using the protocol also costs something, and an implementation can pay those costs for its users or leave them with the users. [White paper, section 8: Monetization and costs](https://polyphony.eth.link/monetization-and-costs)
 
-## Monetization: the wallet, not yet the rest
+## Monetization: no rail is built
 
-The first rail is already there: every author and every publication has a Safe, and a Safe on the ledger can receive a payment directly, with no party in between. The other two are not built yet: no agreement records a division, and there is no reader gate. Every page Soul2Soul publishes is free to read.
+The first rail is not built: every author and every publication has a Safe, and a Safe on the ledger can receive a payment, but nothing names a payee. No account, name, publication or agreement carries one. No agreement records a division, and no page asks a reader gate. Every page Soul2Soul publishes is free to read.
 
-## Costs: the developer pays
+## Costs: who pays
 
-The developer pays for Pinata, Filebase, Filecoin, DRPC, Pimlico and Lit, with the keys built into the code. Lit is the expensive part: one cent per second of compute, or 10 to 20 cents to publish a new page. These costs make Soul2Soul a niche product.
+The developer pays for Pinata, Kubo, dRPC and Pimlico, and for the Filecoin storage account and the press's Filebase archive. The author supplies the Filebase token for backup pinning, their own RPC keys, and the Lit usage key. Lit is the expensive part: one cent per second of compute, or 10 to 20 cents to publish a new page. These costs make Soul2Soul a niche product.
 
 ## Roadmap
 
 - **A first monetized publication.** A publication on Soul2Soul runs a monetization model on the three rails.
-- **Their own services.** Authors and publications bring their own keys for IPFS and RPC services.
+- **Fully self-supplied storage and RPC.** Authors and publications bring every IPFS and RPC key themselves, with no assisted-access gateway.
 - **Away from Lit.** The press moves off Lit, and with it goes the largest cost.
