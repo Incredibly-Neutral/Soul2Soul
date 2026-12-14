@@ -98,15 +98,15 @@ site as a whole, not to a listing of pages that could disagree with it.
 
 Built as actions executed inside a TEE enclave (Lit V3, Chipotle): the key is derived in-sandbox and
 never leaves it, and the key, the permitted action CIDs and the usage key are bound on the ledger as
-a Lit Group on Base. The actions are bundled deterministically and registered by the hash of their
-build.
+a Lit Group on Base.
 
-Seven actions are registered in the group: `prep`, `render`, `update`, `maintain-cache`,
-`repoint-archive`, `encrypt` and `decrypt`. An eighth, `render-dev`, is a dev-only bundle that the
-group does not register. `prep` builds the job list, `render` turns one manuscript into one page,
-`update` assembles the tree and records its root. `encrypt` seals a body under the PKP and returns
-the ciphertext. `decrypt` opens an author's draft: it asks GATES-1's gate, reads the draft entry at
-the block the gate judged it at, cats that entry's CID, parses the item's `s2s` body as JSON
+The actions are `prep`, `render`, `update`, `maintain-cache`, `repoint-archive`, `render-dev`,
+`encrypt` and `decrypt`. Seven are Lit actions, bundled deterministically and registered by the hash
+of their build; `render-dev` is built and pinned the same way but is not registered, because it runs
+on the Bun runner with no key. `prep` builds the job list, `render` turns one manuscript into one
+page, `update` assembles the tree and records its root. `encrypt` seals a body under the PKP and
+returns the ciphertext. `decrypt` opens an author's draft: it asks GATES-1's gate, reads the draft
+entry at the block the gate judged it at, cats that entry's CID, parses the item's `s2s` body as JSON
 (`bodies.s2s` on a v3 item, `body` on a v1/v2 item; an item carrying neither, or one that does not
 parse, is refused), decrypts it, and releases the plaintext only if it hashes to
 `public.plaintextHash`. `maintain-cache` and `repoint-archive` maintain the per-publication cache
@@ -187,10 +187,11 @@ press decision may key on a label: it is unsigned, so any relayer can rewrite it
   public, and the reader gate never sees it. The invariant stands; the implementation is behind it.
 - **PRESS-6 is unbuilt for configuration.** The renderer prefers the config recorded on the module
   when no CID is supplied, but it accepts a config CID from the request and never compares it with
-  the recorded one. Everything the render reads from the config — templates, template paths and
-  locale paths — can therefore be chosen by whoever triggers the build, and the page that results
-  still carries a valid press signature. The templates themselves are fetched by content address,
-  as required; it is the choice of *which* config that is unguarded.
+  the recorded one. The templates, template paths, locale paths and the paths a page takes can
+  therefore be chosen by whoever triggers the build, and the page that results still carries a
+  valid press signature. The templates themselves are fetched by content address, as required; it
+  is the choice of *which* config that is unguarded. The update action reads the recorded config
+  for the assets and aliases it writes, so those are not the request's to choose.
 
 ## Not yet established
 
