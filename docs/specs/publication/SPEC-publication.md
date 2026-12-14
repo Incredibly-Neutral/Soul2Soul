@@ -44,8 +44,9 @@ A publication MUST be able to read any manuscript offered to it, through the rev
 authorised, from the moment the manuscript is offered until it declines it or the author withdraws
 it. The right ends when the offer ends; nothing already read is recalled.
 
-Note (this implementation): the press admits a preview's caller once through `canPreview`, and
-decrypts each item while the module's `canRead(genesis, safe)` holds it. `canPreview` admits a
+Note (this implementation): the press asks `dealInForce` once for the preview trigger (the module's
+`canRead(genesis, safe)`), admits its caller through `canPreview`, and decrypts each item through
+`hasAgreement`, falling through to `canPreview` for an offer. `canPreview` admits a
 listed reviewer through the module's `canReview` and the publication Safe itself, each proving its
 identity by signature, and it
 requires an agreement or an offer, so the reviewer's right ends when the offer does. It also admits
@@ -127,10 +128,13 @@ Read against `src/publication/` (contracts), `src/press/actions` (the press),
 - **PUBLICATION-10 — no notification.** Revisions are appended to the log and a revision by a
   trusted author is carried immediately, so the seeing half holds. Nothing notifies: no event
   subscription, no outbound channel, nothing in the CMS that raises a revision.
-- **PUBLICATION-11 — "ended" exists only as an event.** The version log is append-only and
-  survives everything, so what was carried is retrievable in principle. But retracting removes the
-  entry from the deal and offer sets, and nothing reads `Retracted`: a publication's own state
-  cannot list ended agreements, and no byline record is kept beyond the log's author field.
+- **PUBLICATION-11 — an ending is a flag, and only one verb sets it.** The version log is
+  append-only and survives everything, so what was carried is retrievable in principle. `retract`
+  sets `_ended`, which `hasEnded(genesis)` answers. `reject` removes the agreement and returns it to
+  the offers without setting the flag, so a work the publication declined and a work it never
+  admitted answer the same to `hasEnded`. Nothing enumerates ended agreements and nothing reads the
+  `Retracted` event: a publication's own state cannot list what it has ended, and no byline record is
+  kept beyond the log's author field.
 - **PUBLICATION-13 — no payee exists.** There is no payment address, split, or royalty field
   anywhere in the contracts, the actions, or the CMS. This is the mirror of the author's gap, and
   the author at least has a proposal (`../../rfc/RFC-002-payee-wallet.md`); the publication side has
@@ -138,10 +142,11 @@ Read against `src/publication/` (contracts), `src/press/actions` (the press),
 
 ## Decisions not yet written up
 
-- The asymmetry of `retract`: the author withdraws entirely and the entry disappears; the
-  publication ending an agreement demotes the deal back to an offer, so the manuscript stays in its
-  queue and can be re-admitted without the author signing again. It satisfies PUBLICATION-6 as
-  written, but it is a choice, and it is the first ADR this domain should have.
+- The split of the two verbs: `retract` is the genesis author's, sets `_ended`, and is terminal on
+  an agreement; `reject` is the publication's, removes the agreement and returns it to the offers
+  without setting `_ended`, so the manuscript stays in the queue and can be re-admitted without the
+  author signing again. The publication can end a work, but its ending leaves no ended mark, which is
+  the PUBLICATION-11 gap and the first ADR this domain should have.
 
 ## Not yet established
 

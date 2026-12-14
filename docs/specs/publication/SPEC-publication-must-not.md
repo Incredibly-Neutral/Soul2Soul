@@ -10,8 +10,8 @@
 > id is extended. Where a row derives from a requirement, it names the existing one.
 >
 > **Audited against live code:** 2026-11-15 (`S2SPublicationModuleV5.sol` on
-> `agent/v5-immutable-factory`, and `S2SPublicationModuleV4.sol`,
-> `S2SPublicationModuleV4Create2Factory.sol`, both read on `agent/c2-v4-contracts` at `0fb1f71`,
+> `origin/agent/v5-immutable-factory`, and `S2SPublicationModuleV4.sol`,
+> `S2SPublicationModuleV4Create2Factory.sol`, both read on `agent/c2-integration` at `0fb1f71` (in its history),
 > including the `factory()` capability check that guards the approved set; and the reader-side check of
 > the same pass, the `factory()` probes in `shared/src/authoring/publication.ts`,
 > `shared/src/protocol/index.ts`, `publication/safe-app/src/lib/publication-init.ts` and
@@ -27,13 +27,26 @@
 > approved set is a fact about the chain, not about this tree. Nothing in this file's upgrade rows has
 > run against a live V5 instance.
 >
-> **Test coverage:** 83 pass in `publication/contracts/test/`: 39 in
+> **Test coverage:** the audited branches carry 83 cases: 39 in
 > `S2SPublicationModuleV4Create2Factory.test.ts`, 16 in `S2SPublicationModuleV3Factory.test.ts`, 9 in
 > `S2SPublicationModuleV4.test.ts`, 15 in `S2SPublicationModuleV5.test.ts`, and 4 in
-> `implementation-gate.test.ts`, which covers the gate check the factory makes on what it approves. At
-> the 2026-11-10 pass the module had no unit test in this tree.
-> Rows that cite a code line and no test name are unproven by a suite, and say so. A row marked
-> `[GAP]` is a claim the code does not enforce.
+> `implementation-gate.test.ts`. This checkout's build carries 23: 5 in
+> `S2SPublicationModuleV0_1.test.ts`, 11 in `S2SPublicationModulesFactoryV0_1.test.ts`, 3 in
+> `S2SRecordsModuleV0_1.test.ts`, and 4 in `implementation-gate.test.ts`, which covers the deploy
+> script's `hasUpgradeGate` pre-check; the factory's `setImplementation` gate is covered in
+> `S2SPublicationModulesFactoryV0_1.test.ts`. These are the tests present in this checkout; they do not
+> prove each row below. Rows that cite a code line and no test name are unproven by a suite, and say
+> so. A row marked `[GAP]` is a claim the code does not enforce.
+>
+> **Scope on this checkout.** None of `S2SPublicationModuleV2` through `V5` is in this tree; the
+> audited generation lives on `origin/agent/v5-immutable-factory` and `agent/c2-integration`. This
+> tree's build is `S2SPublicationModuleV0_1` with `S2SPublicationModulesFactoryV0_1`. The
+> state-machine and read rows below apply to it. The Factory rows are stated against
+> `S2SPublicationModuleV3Factory` and its successors, and the current factory differs: one
+> kind-keyed `createModule(safe, kind, params)`, one approval set per kind, and no
+> `createModuleEmpty`. Read those rows as the audited generation's, not as claims about this build.
+> `no-stranded-v2-or-v3-publication` has no V0_1 analogue. Line cites in a row are to the audited
+> generation, not to this build, and the V2/V3 history in the rows is that generation's.
 
 ---
 
@@ -44,9 +57,9 @@ V3 removes that right, and these rows are everything else of the same shape: a p
 state where the record and the byline disagree.
 
 Each row is a MUST NOT, stated against the mechanism. Cites are to
-`src/publication/contracts/src/S2SPublicationModuleV3.sol` unless a path is given; V4 keeps that
-surface and adds the `factory()` getter and two errors, but the two files are not line-aligned, so a
-row whose behaviour is V4's names the file and not a line.
+`src/publication/contracts/src/S2SPublicationModuleV3.sol` unless a path is given; those files are not
+in this checkout. V4 keeps that surface and adds the `factory()` getter and two errors, but the two
+files are not line-aligned, so a row whose behaviour is V4's names the file and not a line.
 
 ## Ending
 
@@ -82,8 +95,9 @@ cleared. `retract` makes exactly two writes: the flag, and the tombstone on the 
 
 **`only-safe-admits`** — Only the publication safe admits or declines. Admission is the publication's
 act alone; no author can let themselves in.
-Mechanism: `admit` and `reject` are `onlySafe` (`:240`, `:277`); `acceptOffer` is a deprecated alias
-that goes through `admit` and carries the same modifier (`:249`). Evidence: `onlySafe` reverts
+Mechanism: `admit` and `reject` are `onlySafe` (`:240`, `:277`); in the audited generation
+`acceptOffer` is a deprecated alias that goes through `admit` and carries the same modifier (`:249`),
+and the V0_1 build in this tree has no alias. Evidence: `onlySafe` reverts
 `OnlySafe()` at `:155-157`; the app binds a module by its KIND, not by a probed version: the
 publication kind gets `S2SPublicationModuleV0_1` and is called `admit`/`reject` by name
 (`src/publication/safe-app/src/lib/safe-integration.ts`, `moduleWrapper`), tested in
@@ -140,7 +154,7 @@ Evidence: `:410-415`, `:297-312`; code only. The shape invites the mistake, so i
 ## Factory
 
 The rows below are stated against `S2SPublicationModuleV3Factory`, whose file and lines they cite.
-`S2SPublicationModuleV4Create2Factory` is the generation that ships: a copy of the same surface, not a
+`S2SPublicationModuleV4Create2Factory` is the later generation audited here: a copy of the same surface, not a
 subclass, so it **re-implements** `implementation-by-protocol-safe-only` and
 `no-module-for-another-safe` in its own file rather than inheriting them, and each row carries a
 second receipt. `upgrade-only-by-own-safe` is no longer inherited unchanged: the `onlySafe` half lives

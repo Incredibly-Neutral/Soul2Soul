@@ -9,8 +9,10 @@
 > **Type:** component spec. It owns *where the site is and who can serve it* — the MFS tree, the copies,
 > the preview roots, and the observability surfaces.
 >
-> **Audited against live code:** 2026-10-30 (`protocol/actions/src/update/main.ts`,
-> `shared/src/ipfs/index.ts`, `shared/src/heal/heal.ts`, `shared/src/cid-view/*`, `cid-mirror/`).
+> **Audited against live code:** 2026-12-14 for the ENS records contract and write path
+> (`src/press/actions/src/libs/records.ts`, `src/publication/ens-contracts/`); the tree, heal and
+> cid-view sections retain the 2026-10-30 reading (`src/press/actions/src/update/main.ts`,
+> `src/shared/src/ipfs/index.ts`, `src/shared/src/heal/heal.ts`, `src/shared/src/cid-view/*`).
 >
 > **Folded from:** the storage-lifecycle parts of `SPEC-safe-app`, plus the tree/root material in
 > `SPEC-contracts-publication`'s ENS coupling section.
@@ -21,13 +23,13 @@
 
 Owns the **rendered tree**: the MFS directory under a root CID, the copies made of it, the pointers to it
 (ENS `contenthash_wrapped`, aliases), and the tools a publication uses to check that it still exists
-somewhere. It does not own rendering (the press) or the records contract (`ens_records`,
-`contenthash_wrapped` encoding — [SPEC-contracts-ens](SPEC-contracts-ens.md)).
+somewhere. It does not own rendering (the press) or the ENS records contract
+(`ENSSubdomainRecordsContract`, `contenthash_wrapped` encoding — [SPEC-contracts-ens](SPEC-contracts-ens.md)).
 
 ## One tree, one node
 
 A publication's site is not a directory that belongs to the publication. It is the MFS tree under a root
-CID inside **one Kubo node** — the one named by the `data_gateway` protocol record — shared by every
+CID inside **one Kubo node** — the one named by `protocolInfo.gateway` — shared by every
 publication on the deployment:
 
 ```
@@ -70,9 +72,12 @@ a skipped alias keeps pointing at an old root forever.
 
 **Who signs the write:** not the publication. `msg.sender` on `ENSL2nRecords` must be an authorised caller,
 and the authorised caller is the protocol's **PKP** — the press's own key, granted by
-`authorizeCaller(pkp, true)` in `protocol/scripts/lit/update-protocol.ts`. The publication Safe is not on
-that list and cannot add itself. Holders authorised the *render*; the protocol authorised the *write*.
-That is INV-12 and it is the single most consequential coupling in the storage story.
+`authorizeCaller(pkp, true)`, which the L1 deploy script prints as a step
+(`src/publication/ens-contracts/scripts/deploy-l1.ts`); no script in this tree makes the call. The ENS
+records contract (C3) lives on mainnet; the press writes it through the `RECORDS_CHAIN`/`RECORDS_ADDRESS` constants in
+`src/press/actions/src/libs/records.ts`. The publication Safe is not on that list and cannot add itself.
+Holders authorised the *render*; the protocol authorised the *write*. That is INV-12 and it is the single
+most consequential coupling in the storage story.
 
 **Contenthash encoding:** `0xe3` (ipfs-ns) + `0x01` (CIDv1) + raw CID bytes. Clients strip six hex
 characters (`onchainHash.slice(6)`) before decoding.
