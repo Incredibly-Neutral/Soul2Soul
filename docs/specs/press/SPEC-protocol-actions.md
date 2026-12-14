@@ -864,8 +864,8 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
   on Base at `0x0CbCB9FbbEA0A8DE0547fDb5389b24edB447873F`. The readers read the document there; a
   publication's records module keeps its `manifest_version` pin and the `config` record the render
   reads for the publication's config CID.
-- **Read cost and gate ordering.** Every action except `encrypt`, `decrypt` and `render-dev` starts
-  with `getManifest` — one `getManifest()` on
+- **Read cost and gate ordering.** Every action except `encrypt`, `decrypt` and `render-dev` reads
+  `getManifest` before discovery — one `getManifest()` on
   the hardcoded module — and discovery takes its factory from that document, so there is no
   separate factory read and nothing to reconcile. An action that gates after discovery pays the
   document read before the gate: one request, where `main` paid the full walk.
@@ -949,11 +949,11 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
   three constants: four pages with no withdrawal, three with one, two with two. It fills one
   batch in job order until adding the next page would pass 50, capped at the size the pending
   withdrawals allow. Six pages therefore ride as 4 + 2, and a render with one withdrawal as
-  3 + 3. Each batch runs sequentially: each call writes a contenthash and the next copies that
-  tree forward. A later publish batch passes the previous batch's root as `baseCid`; the action
-  refuses before copying or writing when `contenthash_wrapped` names a different root; preview
-  and dev pass none, and a failed later batch now reports the last landed root with `success:false`
-  rather than dropping it. A removal rides with the batch that carries the genesis named in its
+  3 + 3. On a publish, each batch runs sequentially: each call writes a contenthash and the next
+  copies that tree forward. A later publish batch passes the previous batch's root as `baseCid`;
+  the action refuses before copying or writing when `contenthash_wrapped` names a different root;
+  preview and dev pass none, and a failed later batch now reports the last landed root with
+  `success:false` rather than dropping it. A removal rides with the batch that carries the genesis named in its
   `replacedBy` (the update only applies
   it when that genesis is among its own jobs), and one whose replacement appears in no batch rides
   the last batch so the update traces the skip rather than dropping it; a revoke rides with the
