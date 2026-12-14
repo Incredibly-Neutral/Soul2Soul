@@ -218,8 +218,10 @@ export interface AuthorContracts {
  * enable;
  * 'already' = the drafts module is already enabled and nothing was to do for it
  * (a records write this run sent does not change this);
- * 'pending-safe' = the drafts module is not enabled yet (owner signatures still
- * to propose, a submitted tx not visible, one that may have reverted);
+ * 'pending-safe' = the install is not settled: the drafts module is not enabled
+ * yet (owner signatures still to propose, a submitted tx not visible, one that
+ * may have reverted), or the drafts module is enabled on a multisig and the
+ * records calls are still to propose;
  * 'skipped' = no chain reachable/configured, or the Safe is not deployed.
  *
  * `installed` and `already` always mean the drafts module was read back from the
@@ -239,7 +241,7 @@ export interface InstallResult extends AuthorContracts {
   state: InstallState;
   /** transaction hashes in the order they were sent; empty when nothing was sent. */
   txs: string[];
-  /** one human line explaining 'pending-safe' / 'skipped'. */
+  /** one human line explaining 'pending-safe' / 'skipped', or a read that failed without stopping the run. */
   note?: string;
   /**
    * when 'pending-safe': the last Safe self-call the owners must propose — the
@@ -1226,6 +1228,12 @@ export async function installAuthorContracts(
     ownerHistory: null,
     guard: null,
   };
+  /**
+   * Why the guard slot could not be read, when that read failed without
+   * stopping the run. The slot is report-only here, so a flaky read leaves the
+   * guard reported as absent; it does not fail the drafts install.
+   */
+  let guardNote: string | undefined;
   /** One userOp; its hash is recorded in send order for the caller's report. */
   const send = async (
     to: `0x${string}`,
@@ -1245,12 +1253,22 @@ export async function installAuthorContracts(
     //    guard. A guard is ours only when its own immutables name that enabled
     //    module and this Safe; anything else in the slot is left alone and
     //    reported as absent, not as a reason to stop.
-    const slotGuard = await seam.readGuard({ safe, rpcUrl });
+    //
+    //    Both reads are best-effort: the guard is report-only, so a flaky
+    //    `getStorageAt` must not turn a drafts install into `skipped`.
     const ownerHistory = enabled.ownerHistory;
-    const proof =
-      slotGuard === null || ownerHistory === null
-        ? null
-        : await proveInstalledGuard({ safe, guard: slotGuard, rpcUrl }, seam);
+    let slotGuard: Address | null = null;
+    let proof: { module: Address; guard: Address } | null = null;
+    try {
+      slotGuard = await seam.readGuard({ safe, rpcUrl });
+      if (slotGuard !== null && ownerHistory !== null) {
+        proof = await proveInstalledGuard({ safe, guard: slotGuard, rpcUrl }, seam);
+      }
+    } catch (err) {
+      slotGuard = null;
+      proof = null;
+      guardNote = `the Safe's guard slot could not be read (${describeError(err)}); the guard is reported as absent`;
+    }
     const guard: Address | null =
       slotGuard !== null &&
       proof !== null &&
@@ -1260,12 +1278,14 @@ export async function installAuthorContracts(
         : null;
     carried = { ownerHistory, guard };
 
-    // 2. Create the drafts module when the factory index lacks it. A re-read
-    //    after the send is the only proof it landed — `genericTx` resolves with
-    //    the hash of a userOp that may have reverted.
+    // 2. Create the drafts module when neither the Safe's enabled list nor the
+    //    factory index knows one. The enabled list wins: the index is forgeable
+    //    and a newer griefed entry must not make this run enable a second, empty
+    //    drafts module. A re-read after the send is the only proof it landed —
+    //    `genericTx` resolves with the hash of a userOp that may have reverted.
     let current: AuthorContracts = index;
 
-    let draftsModule: Address | null = current.drafts;
+    let draftsModule: Address | null = enabled.drafts ?? current.drafts;
     if (draftsModule === null) {
       out.log(`installing the drafts module for ${safe}…`);
       await send(factory, JSON.stringify(AuthorFactory), 'createDraftsModule', [safe]);
@@ -1385,6 +1405,7 @@ export async function installAuthorContracts(
         ...(recordsNote ? { recordsNote } : {}),
         state: 'already',
         txs,
+        ...(guardNote ? { note: guardNote } : {}),
       };
     }
 
@@ -1469,6 +1490,7 @@ export async function installAuthorContracts(
       ...(recordsNote ? { recordsNote } : {}),
       state: 'installed',
       txs,
+      ...(guardNote ? { note: guardNote } : {}),
     };
   } catch (err) {
     // A bundler that refused, an encode error, a dead RPC mid-run: report the

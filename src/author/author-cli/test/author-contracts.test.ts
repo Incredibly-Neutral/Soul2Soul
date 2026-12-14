@@ -705,6 +705,23 @@ describe('installAuthorContracts', () => {
     expect(state.slotGuard).toBe(FOREIGN_GUARD);
   });
 
+  it('enables the drafts module the Safe has enabled, not a newer griefed index entry', async () => {
+    // Any address can append to the factory index. The enabled list is the one
+    // a gate reads, so the index's newer entry must not become a second, empty
+    // drafts module this run enables.
+    const { seam, calls, state } = fakeChain({
+      drafts: [DRAFTS, FOREIGN_MODULE],
+      enabled: [DRAFTS],
+    });
+
+    const result = await installAuthorContracts(installArgs(), seam);
+
+    expect(result.state).toBe('already');
+    expect(result.drafts).toBe(DRAFTS);
+    expect(calls).toHaveLength(0);
+    expect(state.enabled).toEqual([DRAFTS]);
+  });
+
   it('is `already` when a griefer appends a module to the factory index', async () => {
     // Any address can push an index entry. The guard's own immutables are what
     // decide, so the healthy author stays installed and nothing is sent.
@@ -746,24 +763,26 @@ describe('installAuthorContracts', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('does not call an unreadable guard foreign — a transport error is reported', async () => {
-    // A flaky RPC read is not an answer from the chain. It must reach the
-    // caller's note, not the "remove that guard" advice.
+  it('reports a flaky guard read as absent and still installs the drafts module', async () => {
+    // The guard slot is report-only: a transport error on its proof reads must
+    // not turn a drafts install into `skipped`.
     const { seam, calls } = fakeChain({
-      drafts: [DRAFTS],
       history: [HISTORY],
-      enabled: [DRAFTS, HISTORY],
+      enabled: [HISTORY],
       slotGuard: GUARD,
       guardReadFails: true,
     });
 
     const result = await installAuthorContracts(installArgs(), seam);
 
-    expect(result.state).toBe('skipped');
+    expect(result.state).toBe('installed');
+    expect(result.guard).toBeNull();
+    expect(result.ownerHistory).toBe(HISTORY);
     expect(result.note).toContain('ECONNRESET');
-    expect(result.note).not.toMatch(/did not install/);
-    expect(result.safeTx).toBeUndefined();
-    expect(calls).toHaveLength(0);
+    expect(result.note).toContain('guard');
+    // The drafts module was still created and enabled.
+    expect(calls.map((call) => call.functionName)).toEqual(['createDraftsModule', 'enableModule']);
+    expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
   });
 
   it('creates a missing drafts module on a Safe that already carries the guard', async () => {
@@ -1111,6 +1130,94 @@ describe('migrateAuthorContracts', () => {
     expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
     expect(state.slotGuard).toBeNull();
     expect(state.enabled).toEqual([NEW_DRAFTS]);
+  });
+
+  it('absorbs the old drafts log on a drafts-only migration', async () => {
+    const { seam, calls, state } = oldInstall({
+      drafts: [DRAFTS],
+      history: [],
+      enabled: [DRAFTS],
+      slotGuard: null,
+      draftsCounts: { [DRAFTS]: 250 },
+    });
+
+    const result = await migrateAuthorContracts(installArgs(), seam);
+
+    expect(result.state).toBe('installed');
+    expect(calls.map((call) => call.functionName)).toEqual([
+      'createDraftsModule',
+      'absorb',
+      'absorb',
+      'absorb',
+      'enableModule',
+      'disableModule',
+    ]);
+    // The pages read the old drafts module and write the new one.
+    expect(calls[1]?.to).toBe(NEW_DRAFTS);
+    expect(calls[1]?.args).toEqual([DRAFTS, 0n, 100n]);
+    expect(calls[2]?.args).toEqual([DRAFTS, 100n, 100n]);
+    expect(calls[3]?.args).toEqual([DRAFTS, 200n, 50n]);
+    expect(result.pages).toBe(3);
+    expect(result.oldDrafts).toBe(DRAFTS);
+    expect(result.oldOwnerHistory).toBeNull();
+    expect(calls.some((call) => call.functionName === 'createOwnerHistoryModule')).toBe(false);
+    expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
+    expect(state.enabled).toEqual([NEW_DRAFTS]);
+  });
+
+  it('is a no-op on a second drafts-only migration', async () => {
+    const { seam, calls } = oldInstall({
+      drafts: [DRAFTS],
+      history: [],
+      enabled: [DRAFTS],
+      slotGuard: null,
+      draftsCounts: { [DRAFTS]: 250 },
+    });
+
+    const first = await migrateAuthorContracts(installArgs(), seam);
+    const sent = calls.length;
+    const second = await migrateAuthorContracts(installArgs(), seam);
+
+    expect(first.state).toBe('installed');
+    expect(second.state).toBe('already');
+    expect(second.txs).toEqual([]);
+    expect(calls).toHaveLength(sent);
+  });
+
+  it('proposes the drafts-only migration calls to a multisig, in order', async () => {
+    const { seam, calls } = oldInstall({
+      drafts: [DRAFTS],
+      history: [],
+      enabled: [DRAFTS],
+      slotGuard: null,
+      draftsCounts: { [DRAFTS]: 250 },
+      owners: [PRIVATE_KEY_ADDRESS, OTHER_SAFE],
+      threshold: 2,
+    });
+
+    const result = await migrateAuthorContracts(installArgs(), seam);
+
+    expect(result.state).toBe('pending-safe');
+    // The create is permissionless: it goes out before the gate.
+    expect(calls.map((call) => call.functionName)).toEqual(['createDraftsModule']);
+    // 3 absorb pages, then enable the new drafts module, then disable the old.
+    expect(result.safeTxs).toHaveLength(5);
+    expect(result.safeTx).toBe(result.safeTxs?.[4]);
+    expect(result.safeTxs?.slice(0, 3).map((call) => call.to)).toEqual([
+      NEW_DRAFTS,
+      NEW_DRAFTS,
+      NEW_DRAFTS,
+    ]);
+    const enable = decodeFunctionData({ abi: safeAbi, data: result.safeTxs?.[3]?.data ?? '0x' });
+    expect(enable.functionName).toBe('enableModule');
+    expect((enable.args as readonly string[])[0]?.toLowerCase()).toBe(NEW_DRAFTS.toLowerCase());
+    const disable = decodeFunctionData({ abi: safeAbi, data: result.safeTxs?.[4]?.data ?? '0x' });
+    expect(disable.functionName).toBe('disableModule');
+    expect(disable.args).toEqual([
+      '0x0000000000000000000000000000000000000001',
+      DRAFTS.toLowerCase(),
+    ]);
+    expect(result.oldOwnerHistory).toBeNull();
   });
 
   it('stops at the multisig gate and hands over every call, in order', async () => {
