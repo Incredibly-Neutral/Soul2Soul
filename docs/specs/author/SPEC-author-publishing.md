@@ -43,7 +43,7 @@ render-pipeline invocations.
 ## Shared surface consumed (bundled into the esbuild output)
 
 Entry point: **`@s2s/soul2soul-shared`** (full index). Imports: `getManifest`,
-`S2SManifest`, `S2SPublication`, `buildSignedContentItem`, `noOpEncrypt`, content
+`S2SManifest`, `S2SPublication`, `buildContentItem`, `noOpEncrypt`, content
 type `S2SContentItem`, **`renderwithLitActions`** (the orchestrator),
 **`runFilecoinLeg`** (Filecoin durability-leg runner: lifecycle logging + timeout +
 `onFailure` callback — relocated from `publication/filecoin.ts`, see SPEC-shared), and the
@@ -76,7 +76,7 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
   add owners + **remove temp creation signer**. Long async background job.
 - **Publish** (`proposeContent` = upload intent, `publishContent` = publish intent → `runIntent` →
   `publication/publish.ts publishToPublication`): `parseNote` → `{contentId, encryption, title, slug,
-  label, content, summary, custom}` → **no encryption step**: `buildSignedContentItem` is passed
+  label, content, summary, custom}` → **no encryption step**: `buildContentItem` is passed
   `noOpEncrypt` (`content.ctrlr.ts:174`), so the body is stored as a plain JSON string and
   `S2SContentItem.encryption` comes out `false` — `shared/src/identity/sign-content.ts:104` derives
   the flag from the encrypt function's identity, not from the frontmatter (which `parseNote`

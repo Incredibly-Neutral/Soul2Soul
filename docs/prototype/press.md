@@ -14,7 +14,7 @@ encrypted: true
 ---
 # The press
 
-In the white paper, the press turns an author's signed manuscript into a page, and every decryption happens inside it. It runs in sealed environments, holds the keys for decryption and signing, and runs only pure functions that the implementation's governance publishes by their content address. Two things about it are trusted, the hardware and its owners; everything else it does can be checked. [White paper, section 7: The press](https://polyphony.eth.link/press)
+In the white paper, the press turns an author's manuscript into a page, and every decryption happens inside it. It runs in sealed environments, holds the keys for decryption and signing, and runs only pure functions that the implementation's governance publishes by their content address. Two things about it are trusted, the hardware and its owners; everything else it does can be checked. [White paper, section 7: The press](https://polyphony.eth.link/press)
 
 The press in Soul2Soul is a set of Lit actions bound to one key. Why Lit, and what that choice trusts, is argued in the [introduction](introduction.md#the-press-lit-actions).
 
@@ -38,7 +38,7 @@ A build is three action calls. Prep decides what to build, render builds each pa
 
 Prep takes the manuscripts the author asks to publish, reads the publication's config from its records, and returns a list of jobs, one per page, ripples included: a home page, for example, depends on a new post. When a manuscript's slug has changed, prep marks the old path for removal. Prep uses no key and writes nothing; its output is a list of requests.
 
-Render runs once per job. It looks up the manuscript's latest version in the publication module, fetches it by CID, decrypts it if the gate for the run passes, and checks the plaintext against the hash the author signed. A manuscript that doesn't match is left off the page. Render then lays out the page with the templates and config the publication recorded, signs the colophon and stores the page by CID. If the agreement for a manuscript the author published has ended, render returns that page's path for removal instead; a preview does not treat an offer still waiting as an end.
+Render runs once per job. It looks up the manuscript's latest version in the publication module, fetches it by CID, decrypts it if the gate for the run passes, and checks the plaintext against the hash the item commits to. A manuscript that doesn't match is left off the page. Render then lays out the page with the templates and config the publication recorded, signs the colophon and stores the page by CID. If the agreement for a manuscript the author published has ended, render returns that page's path for removal instead; a preview does not treat an offer still waiting as an end.
 
 A folder collection is one manuscript that becomes several pages. Render opens the bundle and lays out each member as its own page, and a member whose type the publication does not template is not published.
 

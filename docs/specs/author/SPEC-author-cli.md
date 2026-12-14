@@ -64,7 +64,7 @@
 `s2s author <action>` is a node CLI that drives the same author flows neutralpress drives in the
 Obsidian plugin — **upload, preview, publish, revoke** — plus **new** (fresh full publication
 creation, which the other two hosts cannot express, SPEC-author-hosts AD-4). All pure orchestration lives
-in `@s2s/soul2soul-shared` (the `authoring` module: note parsing, signed-content building, tag →
+in `@s2s/soul2soul-shared` (the `authoring` module: note parsing, content-item building, tag →
 publication resolution, revoke path derivation, publication-safe deployment sequencing); the CLI
 writes only the thin node adapters: a viem EOA signer, a permissionless Safe runner (Pimlico,
 all-HTTP), a Kubo client, a LitService, a Filecoin storage client, and the env config. It is built
@@ -148,12 +148,12 @@ The five bare forms are the same commands as their `s2s author <verb>` counterpa
 positional, same flags, same run. The `s2s author <verb>` form stays canonical — the author
 group help lists it and the editor plugins call it.
 
-The **upload ↔ offer split**: `upload` signs, uploads to Kubo, fires the pinning
+The **upload ↔ offer split**: `upload` builds, uploads to Kubo, fires the pinning
 legs, writes `genesis`/`author` back, and appends the CID to the author Safe's
 drafts log — but **never makes an offer**. `author`
 in that frontmatter is the **author Safe** as a bare `0x…` address, not the signing EOA — the same
-value the signed item carries in `public.author`, so note and item cannot drift;
-`author` sits inside the EIP-712 signing view, so it is part of `genesis`. The on-chain
+value the item carries in `public.author`, so note and item cannot drift;
+`author` sits inside the EIP-712 view, so it is part of `objectId` and `genesis`. The on-chain
 `makeOffer` is the separate **`offer`** step, which takes the `cid` that `upload`
 reported (`--cid`) and the note's stable on-chain identity (frontmatter `genesis`, else
 `content_id`, mirroring neutralpress' revoke genesis resolution). `upload` also writes the
@@ -976,8 +976,8 @@ accepted proposal shortens the path, it does not replace the confirming owners.
 
 ### The author identity: a counterfactual Safe
 
-`upload` signs as the Safe, over its owner's key, and the manuscript's owner — the author id written
-into the signed item — is that same **Safe**, exactly as in
+`upload` writes as the Safe, over its owner's key, and the manuscript's owner — the author id written
+into the item — is that same **Safe**, exactly as in
 0xobsidian/neutralpress (`user.safe`). Its address is counterfactual, so it can
 be quoted before anything is deployed:
 
@@ -2083,7 +2083,7 @@ lists the env names; every one is also settable in a config file as a dotted pat
 
 | Env var | Required | Default | Purpose |
 |---|---|---|---|
-| `S2S_PRIVATE_KEY` | authoring | — | EOA signer key. Signs the Safe's messages (EIP-712 content items, `lit actions auth`) and **owns the author Safe** — it is never the on-chain author identity (that is the Safe, INV-10); the proof names the Safe. |
+| `S2S_PRIVATE_KEY` | authoring | — | EOA signer key. Signs the Safe's messages (`lit actions auth`, Safe transaction hashes) and **owns the author Safe** — it is never the on-chain author identity (that is the Safe, INV-10); the action auth names the Safe. |
 | `LIT_ACCOUNT_KEY` | authoring | — | Lit master/network key (LitService account). |
 | `LIT_USAGE_KEY` | render paths; `encryption: true` notes | — | Lit usage key passed to the action runs, and the key the encrypt seam (`core/encrypt.ts`) passes to `LitService.encrypt`. |
 | `GITHUB_TOKEN` / `S2S_GITHUB_TOKEN` | `new` | — | GitHub token for the assets/config build (`ConfigBuilder`). |
@@ -2118,11 +2118,11 @@ src/
   cli.ts            top-level dispatch (s2s <group> <action>), json/help/version, error envelope
   lib/              args parser, command spec, errors, output contract, frontmatter write-back
   core/             configschema (the nested shape + field registry), config (the merger), configfile (config-file IO), defaults (the shipped layer — S2S_DEFAULTS_FILE seam), authors (the multi-identity store), publications (the publication store), publication-create (the kind-factory creation flow), context (clients), service, author write/revoke, encrypt seam, preview-mode (the render mode decision, pure)
-  adapters/         signer (viem EOA), tx-runner (EOA + permissionless Safe), safe-tx (Safe Transaction Service + the signed struct), ipfs, lit, rpc, filecoin
+  adapters/         tx-runner (EOA + permissionless Safe), safe-tx (Safe Transaction Service + the signed struct), ipfs, lit, rpc, filecoin
   commands/         upload / offer / preview / publish / revoke (author), new / switch / list / rm (author store), list / new (publication), config set/get/unset/list/path, setup
 ```
 
-Reused from shared (only): `parseMarkdownNote`, `extractFrontmatter`, `buildSignedContentItem`,
+Reused from shared (only): `parseMarkdownNote`, `extractFrontmatter`, `buildContentItem`,
 `noOpEncrypt`, `renderwithLitActions`, `revokedPathFor`, `runFilecoinLeg`,
 `toPreviewLabel`, `resolvePublicationSafe`, `resolvePublicationModules`, `subdomainOf`,
 `TxRunner`, `buildFallbackRpcs`,
@@ -2130,9 +2130,6 @@ and the protocol generated ABIs, `toBytes32Id`.
 
 Written fresh (nothing imported from neutralpress/0xobsidian):
 
-- **EOA signer** (`adapters/signer.ts`) — viem `privateKeyToAccount`, EIP-712 typed signing for
-  `buildSignedContentItem` (`proof.signer` = the EOA, `public.author` = the author Safe's bare
-  address).
 - **TxRunner ×3** (`adapters/tx-runner.ts`, `core/author-safe.ts`) — a plain EOA runner used for
   **reads** only (genericTx encodes calldata from the protocol ABIs; the EOA runner never sends an
   author write), `createAuthorWriteRunner` (permissionless `toSafeSmartAccount` + Pimlico, pinned
@@ -2153,9 +2150,8 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
 - **offer / publish / revoke** — the **author Safe** (`0x7907…`, derived from `s2s_${eoa}`,
   owned by the EOA) is the actor. `makeOffer`/`retract` are ERC-4337 userOps through the bundler,
   so `msg.sender` — and therefore `genesisAuthor` — is the Safe. The key is the **signer only**: it
-  signs the Safe's `SafeMessage` for the content item and for `lit actions auth`, and the proof the
-  gates see names the Safe (`scheme: 'erc1271'`), so the verifier asks the Safe and the Safe's
-  threshold answers. A Safe over threshold is refused before signing (`assertCanSign`). Sending an author
+  signs the Safe's `SafeMessage` for `lit actions auth`, and the item carries no author proof of
+  its own. The gate verifier asks the Safe and the Safe's threshold answers. A Safe over threshold is refused before signing (`assertCanSign`). Sending an author
   write from the EOA reverts `OnlySafe()` on a genesis's first version and would permanently
   write `genesisAuthor = EOA`, locking the Safe and 0xobsidian out of that document.
   (`preview` writes nothing on chain and asks no gate: it reads the publication module's `getLatest`
@@ -2172,8 +2168,8 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
 
 ## Flow notes
 
-- **Signed content**: `buildSignedContentItem`; `objectId` = frontmatter `genesis` when present, else
-  the signed item's objectId. `genesis` is written back to the note's frontmatter (`upsertFrontmatter`)
+- **Content item**: `buildContentItem`; `objectId` = frontmatter `genesis` when present, else
+  the item's objectId. `genesis` is written back to the note's frontmatter (`upsertFrontmatter`)
   when it was missing. This write path is the missing half of the port: `author.ts:2` calls it the CLI
   port of neutralpress' `publishToPublication`, the step `SPEC-neutralpress.md:73-75` records as never
   wired there — that package publishes plaintext.
@@ -2181,22 +2177,22 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   encryption is the default write, AUTHOR-2; plaintext is the stated opt-out `encrypted: false`. The
   legacy `encryption` spelling is still read): `core/encrypt.ts buildEncryptFn`
   returns a Lit encryptor bound to `ctx.protocolInfo.pkp` with `LIT_USAGE_KEY`; shared's
-  `buildSignedContentItem` calls it **after signing, before upload**. That order is safe because the
-  signature covers `plaintextHash`, not the body: `plaintextHash` is the keccak of the JCS-canonical
-  body — `jcs` over `{title, slug, content, custom}` (`shared/src/identity/sign-content.ts:54`) —
-  fixed in `publicPart` before the EIP-712 signature (`:51-99`), so a ciphertext body still
-  satisfies the commitment. The signed item carries `encryption: true`; a note that opts out with
+  `buildContentItem` calls it **after the digest, before upload**. That order is safe because the
+  digest covers `plaintextHash`, not the body: `plaintextHash` is the keccak of the JCS-canonical
+  body — `jcs` over `{title, slug, content, custom}` (`shared/src/manuscript/identity/sign-content.ts:54`) —
+  fixed in `publicPart` before the objectId digest (`:51-99`), so a ciphertext body still
+  satisfies the commitment. The item carries `encryption: true`; a note that opts out with
   `encrypted: false` keeps `noOpEncrypt`, so the body is that canonical JSON in the clear. A note
   with neither key is **not** an opt-out: `resolveEncryption` returns `true`, so a missing
   `LIT_USAGE_KEY` or `protocolInfo.pkp` fails the write as a `UsageError` instead of publishing the
   body in the clear because a flag was absent. The stored body sits under a
-  key holder's name in the item's `bodies` map — `buildSignedContentItem` writes the `s2s` entry for
+  key holder's name in the item's `bodies` map — `buildContentItem` writes the `s2s` entry for
   the press — and a reader resolves it with `bodyForKey(item)` rather than by field. Four checks at
   three call sites, in this order, all before any IPFS or chain side effect: `buildEncryptFn`
   resolves the credentials (`author.ts:109` → `encrypt.ts:240`) and a missing or empty
   `LIT_USAGE_KEY`/`protocolInfo.pkp` is a `UsageError`; the downgrade guard runs next
-  (`author.ts:112`), so on a plaintext note it has already decided before anything is signed; then
-  the write signs and encrypts (`author.ts:154` → `encrypt.ts:254`). `assertCiphertext` carries two of
+  (`author.ts:112`), so on a plaintext note it has already decided before anything is uploaded; then
+  the write builds and encrypts (`author.ts:154` → `encrypt.ts:254`). `assertCiphertext` carries two of
   the checks in its single call: Lit's swallowed error strings are rejected instead of published, and
   an encryptor that echoes the plaintext back (directly, as a JSON string, or re-serialised) is
   refused rather than publishing the body in the clear under a lying `encryption: true`. It also

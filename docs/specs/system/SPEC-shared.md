@@ -68,7 +68,7 @@ These types are the **single source of truth** for stored content items. They li
 
 | type | file | shape |
 |---|---|---|
-| `S2SPublicContent` | `manuscript/types.ts` | signed public metadata: `specVersion, author(0x address), postType, mediaType, parent, position, publication, locale, creationDate(number unixts, signing time of the genesis version), modifiedDate(number unixts, signing time of this version), base?, tags[], attributes?(Record), plaintextHash` — a v1 item carries a single `createdAt` in place of the two dates, and never a `label`; a v2 item may carry `label?` (a public, UNSIGNED display name — ADR-003) |
+| `S2SPublicContent` | `manuscript/types.ts` | digested public metadata: `specVersion, author(0x address), postType, mediaType, parent, position, publication, locale, creationDate(number unixts, record time of the genesis version), modifiedDate(number unixts, record time of this version), base?, tags[], attributes?(Record), plaintextHash` — a v1 item carries a single `createdAt` in place of the two dates, and never a `label`; a v2 item may carry `label?` (a public display name outside the digest — ADR-003) |
 | `S2SContentItem` | `manuscript/types.ts` | **flat stored object** (storage layout v3): `public(S2SPublicContent), objectId, encryption(boolean), bodies(Record<string,string>)` — `bodies` holds one body per key holder, keyed by the key holder's name; `s2s` is the protocol PKP's and every item has it. A v1/v2 item stores a single `body` string instead. |
 | `S2SContentBody` | `manuscript/types.ts` | what goes inside a body: `title, slug, content, custom?(Record), collection?(S2SCollectionDocument)` |
 
@@ -84,7 +84,7 @@ Key design decisions (from HANDOFF-content-item):
 
 ### Collection bundle types
 
-A folder collection is one signed manuscript whose body carries a `collection` document. Nothing in
+A folder collection is one manuscript whose body carries a `collection` document. Nothing in
 the signed envelope changes: `collection` is a body field, the EIP-712 structs do not name it, and
 `plaintextHash` still commits the canonical body that holds it. The types live in
 `manuscript/types.ts`; `manuscript/collection.ts` holds the constants and the pure expander.
@@ -108,7 +108,7 @@ the signed envelope changes: `collection` is a body field, the EIP-712 structs d
 
 | module | file | exports | role |
 |---|---|---|---|
-| `identity/` | `sign-content.ts` | `buildSignedContentItem`, `computeObjectId`, `TypedDataSigner`, `SafeSignatureSigner`, `noOpEncrypt` | Produce an S2SContentItem from raw inputs: body hash, objectId, encryption; no author signature |
+| `identity/` | `sign-content.ts` | `buildContentItem`, `computeObjectId`, `TypedDataSigner`, `SafeSignatureSigner`, `noOpEncrypt` | Produce an S2SContentItem from raw inputs: body hash, objectId, encryption; no author signature |
 | `identity/` | `verify-content.ts` | `verifyBodyHash`, `verifyPlaintextHash`, `resolveLatest`, `getHistory`, `authorAddress`, `VersionRecord` | Verify a body hash + resolve append log |
 | `identity/` | `jcs.ts` | `jcs`, `keccakOfJson` | RFC 8785 canonical JSON + keccak256 |
 | `identity/` | `author-address.ts` | `authorAddress`, `accountAddress` | `authorAddress`: the bare lowercase address an author value names — the one reader-side tolerance for the retired prefix. `accountAddress`: the address a page identity names — a CAIP-10 account id strips to its address (case kept), a bare address passes through, a pre-change prefixed value goes through `authorAddress()` |
@@ -124,7 +124,7 @@ Nothing writes the prefix; when no readable item carries it, the module goes.
 | `S2SBody` | `protocol/types.ts` | **discriminated union**: `S2SBodyBase` + `S2SBodyPlain` (`encryption: false`, `content`, `title`, `slug`, `custom?`) / `S2SBodyEncrypted` (`encryption: true`, no plaintext fields) | 🔸 Lens-era — superseded by `S2SContentItem` (`protocol/types.ts`). Actions still use it. |
 | `S2SPublicContent` | `content/types.ts` | Lens-era shape (`creationDate`, `modifiedDate`, `language`, ...) | 🔸 Deprecated — replaced by `protocol/types.ts` version |
 | `S2SContentItem` | `content/types.ts` | empty extension of Lens-era `S2SPublicContent` | 🔸 Deprecated — no purpose |
-| `S2SContentInfo` | `metadata/types.ts` | provenance metadata for rendered HTML (`author.address`, legacy-only `author.proof` (no writer), `publisher.address`, `publisher.safe` (unwritten), `publisher.url`, `contentGenesis`, `objectId`, `contentCid`, `plaintextHash`, `mediaType`, `specVersion`, `licenseContract`, `isBasedOn`) | 🟢 Still active — rendered provenance is separate from stored content item |
+| `S2SContentInfo` | `metadata/types.ts` | provenance metadata for rendered HTML (`author.address`, `publisher.address`, `publisher.safe` (unwritten), `publisher.url`, `contentGenesis`, `objectId`, `contentCid`, `plaintextHash`, `mediaType`, `specVersion`, `licenseContract`, `isBasedOn`) | 🟢 Still active — rendered provenance is separate from stored content item |
 
 On the page, the author identifier is a JSON-LD `PropertyValue` node naming a CAIP-10 account id: `propertyID: 'CAIP-10'`, `name: 'Safe smart account'`, `value: 'eip155:8453:<authorSafeAddress>'`. The address is emitted as the item carries it, case included, and the chain id is Base mainnet (8453). The `publication` node carries one identifier of the same form, naming the publication Safe (the Safe that owns the ENS name) rather than the render signer, and a `name` holding the publication's ENS name; `name` is omitted when the publication name is empty, the identifier is not. The key was `publisher` before; old pages keep it, and nothing reads the emitted term. The two-value `address` / `address:safe` form is retired, and so is its input: `publisher.safe` is retained in `S2SContentInfo` with no writer, so the type is what it was. A reader takes the identity from whichever PropertyValue on the author node names an address, through `accountAddress()`, so the term is never load-bearing: an old page and a new one read as the same address.
 
@@ -155,7 +155,7 @@ On the page, the author identifier is a JSON-LD `PropertyValue` node naming a CA
 | `ens/` | ENS abi + helpers (namehash, node) | shared `node` convention (INV-6) |
 | `ipfs/`, `pin/` | IPFS add/cat/dag + pinning | client-side counterpart to in-action `ipfs.factory` |
 | `metadata/` | `S2SContentInfo` type (+ client-side provenance helpers) | signing itself is in the action (`render/metadata.ts`, INV-5) |
-| `identity/` | **NEW** — sign-content, verify-content, JCS canonical JSON | EIP-712 digest construction and body-hash verification. `buildSignedContentItem` computes the body hash and objectId and encrypts; it takes the author address and does not sign. The `TypedDataSigner` interface is implemented by `PermissionlessSimpleService` in 0xobsidian (which already has `signTypedData`), and `SafeSignatureSigner` still carries the Lit action-auth signature. |
+| `identity/` | **NEW** — sign-content, verify-content, JCS canonical JSON | EIP-712 digest construction and body-hash verification. `buildContentItem` computes the body hash and objectId and encrypts; it takes the author address and does not sign. The `TypedDataSigner` interface is implemented by `PermissionlessSimpleService` in 0xobsidian (which already has `signTypedData`), and `SafeSignatureSigner` still carries the Lit action-auth signature. |
 | `helpers/` | `withRetry`, `callWithTimeout` | |
 | `eth-rpc/` | RPC helpers |
 | `cid-view/` | **NEW** — the unified "all CIDs a publication uses" inventory + per-CID retrievability monitoring (dedicated section below) | exported wholesale via the `./safe-app` entry; collectors + coordinator + parser + ipfs-check client |

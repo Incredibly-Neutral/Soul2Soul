@@ -164,7 +164,7 @@ absent from the public docs.
 
 ## The name a listing shows
 
-A v2 manuscript may carry `label`, a short name its author wrote that no signature covers
+A v2 manuscript may carry `label`, a short name its author wrote that sits outside the digest
 (ADR-003). `toBody` carries it into template data through `publicLabel(specVersion, label)`: v2
 only, a non-blank string, trimmed, and no key at all when there is none. That gives a template a
 name for an item whose title is inside the ciphertext; a plaintext item carries both, its `label`
