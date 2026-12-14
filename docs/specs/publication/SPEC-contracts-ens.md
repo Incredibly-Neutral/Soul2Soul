@@ -71,9 +71,10 @@ records contract fixed at construction. The client calls the **`ccip_gateway`**,
 contract behind C5 receives no writes, so this path does not return a current record. **Wrapped
 names use `_wrapped`-suffixed keys** — origin of the literal `contenthash_wrapped` (INV-6).
 
-**Gotchas:** contract name misspelled `ENSResolverWthCCIP`. Generic `text(bytes32,string)` is
-**stubbed** (hardcoded `"default"` key), and the text branch of `resolve` uses that key too, so a
-generic text lookup ignores the key it was given. Contenthash, name and addr resolve correctly.
+**Gotchas:** contract name misspelled `ENSResolverWthCCIP`. The text branch of `resolve` is
+**stubbed**: it passes the hardcoded `"default"` key instead of the key in the call
+(`ENSResolverWithCCIP.sol:136`). The direct `text(bytes32,string)` uses the caller's key. Contenthash,
+name and addr resolve correctly.
 Custom contenthash codec (no dag-pb byte) → only C5, C6 and the gateway resolve reliably; generic ENS
 tooling may not.
 
@@ -106,7 +107,7 @@ NameWrapper ownership walk), cross-chain same-address.
 
 ## Local gotchas / gaps
 
-- C5 contract-name typo; C5 generic `text` stub.
+- C5 contract-name typo; C5 `resolve` text stub.
 - Custom contenthash codec resolvable only by C5, C6 and `ccip_gateway` (INV-6).
 - INV-12 desync (PKP rotated but not re-`authorizeCaller`’d) → publish-time `setText` revert.
 - `ccip_gateway` lives at `src/reader/gateway` (Docker service).
