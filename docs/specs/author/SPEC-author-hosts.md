@@ -105,11 +105,12 @@ install case):
    registry has code on chain 1 only, and a Safe transaction is single-chain).
 4. safe-app proposes **batch 1** from the Safe:
    `createModule(safe, records, params)` + `createModule(safe, publication, params)`.
-5. Poll `moduleAddress(safe, kind)` until each answer has code.
-6. Owner executes; safe-app proposes **batch 2**: `enableModule(records)` +
-   `enableModule(publication)` + `setRecord("name", name)` +
-   `setRecord("manifest_version", "0.1.0")`.
-7. Owner executes once more; the modules are enabled and the publication is named.
+5. The create batch waits for the owner to execute it; safe-app polls `moduleAddress(safe, kind)`
+   until each answer has code.
+6. safe-app proposes **batch 2**: `enableModule(records)` + `enableModule(publication)` +
+   `setRecord("name", name)` + `setRecord("manifest_version", "0.1.0")`.
+7. The owner executes once more; the modules are enabled and the publication is named.
+8. safe-app proposes the config record from the records tab; the owner executes it.
 
 ## AD-4. Division of labor
 

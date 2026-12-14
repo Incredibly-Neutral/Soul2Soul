@@ -7,7 +7,9 @@
 > the headless binary from [SPEC-author-cli](SPEC-author-cli.md).
 >
 > **Status:** IMPLEMENTED — the plugin is `src/author/nvim-s2s/`, pure Lua with no build step; the
-> format/state tests and the fake-binary harness run under `nvim --headless`.
+> format/state tests and the fake-binary harness run under `nvim --headless`. One action is not yet
+> wired: `:S2S propose` still spawns `author propose`, which the CLI does not register; the action is
+> `author offer` (`src/author/nvim-s2s/lua/s2s/init.lua:435`).
 >
 > **Companion:** [SPEC-author-cli](SPEC-author-cli.md) — the **Binary API reference** section is
 > the fixed contract this plugin is built against. Where the two disagree, the binary wins.
@@ -160,6 +162,10 @@ This is the only place the plugin cares that the note is also a file on disk.
 | `:S2sHealth` | no spawn — `health.lua` |
 | `:S2sHelp` | no spawn — prints `setup` opts + command list |
 
+The table is the binary contract. The current plugin code for `:S2S propose` sends `author propose`
+(`src/author/nvim-s2s/lua/s2s/init.lua:435`); the CLI registers only `offer`
+(`src/author/author-cli/src/commands/index.ts:57-61`), so that action fails until the spelling is fixed.
+
 - `:S2sNew` and `:S2sConfig*` pass trailing args through to the binary verbatim (no flag
   re-implementation, no validation); `flag completion` is read from the binary's `-h` output once
   per session and cached in memory.
@@ -202,9 +208,9 @@ anything that would (publication, keys, RPC) is `s2s config`'s job and stays the
 | `format.lua` | Pure table-in/strings-out tests. Fixtures: one canned result per action (`upload`, `offer`, `preview`, `publish`, `revoke`, `publication new`), the failure envelope, an empty `{}`, and a **future-shaped** result with unknown scalars + an unknown nested object (must not error, must pass the scalars through, must drop the nested one). |
 | `spawn.lua` | Integration against a **fake `s2s`** shell script on `PATH` (or `bin = <script>`): ok / exit 1 / exit 2 / exit 3 / non-JSON stdout / empty stdout / huge stdout. Assert argv shape (note is absolute, `--json` present, trailing args in order) and cwd. No live chain, no real binary. |
 | `state.lua` | last-result-per-buffer + busy flag lifecycle (set on spawn, cleared on exit, survives buffer switch, dropped on `BufWipeout`). |
-| manual smoke | `:S2sUpload` on a fixture note against the real binary, to the point it fails on missing env (exit 1) → clean ERROR notify, no stack trace. Then `:S2sPropose` / `:S2sPreview` the same way. |
+| manual smoke | `:S2S upload` on a fixture note against the real binary, to the point it fails on missing env (exit 1) → clean ERROR notify, no stack trace. Then `:S2S preview` the same way. |
 
-Test runner: `plenary.nvim`'s busted shim, invoked as `nvim --headless -l test/run.lua`
+Test runner: a plain-Lua assert harness, invoked as `nvim --headless -l test/run.lua`
 (`-l` needs 0.9+, fine at the 0.10 floor); no external test dependency in the plugin's own runtime
 path. CI is out of scope for now — the gate is "runs in this VM's 0.12.6".
 
