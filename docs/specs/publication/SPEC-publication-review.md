@@ -10,8 +10,9 @@
 > gates themselves, and what makes each of them impossible to weaken, are in
 > [SPEC-publication-must-not](SPEC-publication-must-not.md).
 >
-> **Audited against live code:** 2026-11-10, partially, and re-read 2026-11-24 for the preview gate.
-> Verified: `src/shared/src/gates/index.ts`, `src/press/actions/src/libs/gates.ts`,
+> **Audited against live code:** 2026-12-14 for the module gate lines and the press gate order
+> (2026-11-10 in part, 2026-11-24 for the preview gate). Verified:
+> `src/shared/src/gates/index.ts`, `src/press/actions/src/libs/gates.ts`,
 > `src/press/actions/src/libs/decrypt.ts`, and the module's `canRead`/`canReview` at
 > `src/publication/contracts/src/S2SPublicationModuleV0_1.sol:386-400` (`canReview` at
 > `:398-400`). Not re-audited: the `shared/src/cid-view` consumers, which still carry the
@@ -52,7 +53,7 @@ log names that Safe but the proof does not verify, it is refused: a named author
 through to a generic proof. Otherwise the proof stands alone — a reviewer and the publication Safe
 sign for themselves, and term 1 already admitted the identity it named.
 
-**What the module answers.** V3 exposes the per-genesis gates: `canRead(bytes32 genesis, address
+**What the module answers.** The module exposes the per-genesis gates: `canRead(bytes32 genesis, address
 reader)` and `canReview(bytes32 genesis, address who)`
 (`src/publication/contracts/src/S2SPublicationModuleV0_1.sol:386-400`). Both admit an agreement
 **or** an offer. `canRead` admits the safe, the genesis author, and any address in
@@ -123,7 +124,7 @@ reader.
 | the publication learns of it | the app's deals tab lists it from `getOffers` |
 | the publication reads it | from the deals row's Preview: one Lit render admitted on the trigger; an encrypted body decrypts through `hasAgreement`, or `canPreview` for an offer. A row is also listed from the cache without a key, so a plaintext item is readable without the press |
 | a reviewer reads it | the same Preview. The gate is the module's `canReview` inside `canPreview`, so a listed reviewer reads while the genesis is offered or agreed. No scoped read, no expiry |
-| the decision | `admit` or `reject` on a V3 module (`acceptOffer` / `retract` on V2), both Safe transactions |
+| the decision | `admit` or `reject` on the `S2SPublicationModuleV0_1` module, both Safe transactions |
 
 An offer may still be uploaded in the clear, and the app lists it without a key; that is a choice on
 the authoring side, not a limit of the press. An encrypted offer is no longer an object nobody can
@@ -164,7 +165,7 @@ Recorded here, decided elsewhere (an RFC, not a spec — per `docs/conventions.m
 - **`canRead` and `canPreview` are fail-closed.** A read returning false refuses the question it
   answers; an RPC failure throws in `canRead` and answers false in `canPreview`, so neither defaults
   to allow.
-- **A preview asks the deal question and the reviewer first, then the author's own question, and the
+- **A preview asks the agreement question and the reviewer first, then the author's own question, and the
   publication Safe's ownership last.** `canPreview` asks `canReview`, `hasAgreement` and `hasOffer`
   together, refuses before any further read when neither the agreement nor the offer holds, then asks
   `authorOf` and `safe()` together. It asks `canAuthor` when `authorOf` names a usable Safe, and asks
@@ -182,7 +183,7 @@ Recorded here, decided elsewhere (an RFC, not a spec — per `docs/conventions.m
 
 ## Test seams
 
-- Gate truth table over {deal, offer, unknown} × {listed reviewer, publication owner, the author,
+- Gate truth table over {agreement, offer, unknown} × {listed reviewer, publication owner, the author,
   neither} × {hasAgreement, hasOffer}: an offer answers true for the reviewer, the owner and the
   author, and false for a signer the module lists nowhere and who wrote nothing. The unknown-genesis
   row is false on every path.
@@ -191,6 +192,6 @@ Recorded here, decided elsewhere (an RFC, not a spec — per `docs/conventions.m
 - `canReview` against an offer: the module answers true for a listed reviewer, `canPreview` carries
   that answer, and no further read follows it.
 - A failed `canReview`, `hasAgreement` or `hasOffer` read in a preview refuses only the question it was
-  asked: a `canReview` yes still admits, and either deal answer true still reaches the author and
+  asked: a `canReview` yes still admits, and either agreement answer true still reaches the author and
   owner paths.
 - An unencrypted offer: assert the app shows a title and no proof verification occurs on that path.

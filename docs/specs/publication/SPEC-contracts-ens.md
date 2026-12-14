@@ -1,6 +1,6 @@
 # SPEC-contracts-ens
 
-> **Audited against live code:** 2026-08-03.
+> **Audited against live code:** 2026-12-14.
 >
 > Protocol-wide naming + resolution + site-root layer. Read **SPEC-00** first. Sibling:
 > **[SPEC-publication](SPEC-publication.md)** (the publication, incl. its site tree —
@@ -14,14 +14,15 @@
 
 Owns: subdomain issuance, ENS resolution, and the **site-root pointer** (`contenthash_wrapped`)
 for *all* publications. Deployed **once** for the protocol (not per publication). Spans **L1**
-(registry, resolver) and **L2/Base** (records). High blast radius — controls naming and the root
-pointer for every publication. Reusable as a standalone "neutral hosting" primitive.
+(registry, resolver, records). High blast radius — controls naming and the root pointer for every
+publication. Reusable as a standalone "neutral hosting" primitive.
 
 ## Interface to the publication layer (the coupling)
 
-The publication records module hands the actions the **`ens_records`** address (C3). The actions'
-PKP must be `authorizedCaller` on C3 (INV-12). Shared conventions: `node = namehash(name)`, key
-`contenthash_wrapped` (INV-6).
+The actions read C3's address from `RECORDS_ADDRESS` in `src/press/actions/src/libs/records.ts` and
+write on `RECORDS_CHAIN` (`L1`); the manifest's `ensRecords` field is kept and still names the Base
+deployment, but it is not the address the write path uses. The actions' PKP must be `authorizedCaller` on C3 (INV-12). Shared conventions:
+`node = namehash(name)`, key `contenthash_wrapped` (INV-6).
 
 ## Cross-chain identity requirement
 
@@ -32,19 +33,21 @@ SPEC-protocol deploy/rocketh).
 
 ---
 
-### C3 — `ENSSubdomainRecordsContract` (`ENSL2nRecords.sol`, Base) = `protocolInfo.ensRecords`
+### C3 — `ENSSubdomainRecordsContract` (`ENSL2nRecords.sol`, mainnet)
 
-The L2 store the published **site root** lives in: `textRecords[node]["contenthash_wrapped"]`.
+The L1 store the published **site root** lives in: `textRecords[node]["contenthash_wrapped"]`.
 
 | fn | who | note |
 |---|---|---|
 | `setText(node,key,value)` / `setAddress` / `batchSetRecords` | `onlyAuthorized` (authorizedCallers ∨ owner) | **the PKP writes the root here** |
-| `authorizeCaller(addr,bool)` | owner ∨ `protocolAddress` | grants write rights (done by `update-protocol.ts`) |
-| `getText(node,key)` / `getRecords` / `getAddress` | view | read by the CCIP gateway |
+| `authorizeCaller(addr,bool)` | owner ∨ `protocolAddress` | grants write rights; the L1 deploy script prints the call and no script in this tree makes it |
+| `getText(node,key)` / `getAddress` / `getRecords` | view | C6 reads `getText` and `getAddress` in-block; the older CCIP gateway path can read all three |
 
 **INV-12:** the PKP eth address must be an `authorizedCaller` here, *in addition to* the Lit group
-permission (INV-8). `update-protocol.ts` performs the grant (`authorizeCaller(pkp.ethAddress,true)`)
-in the same Safe batch that writes the action-CID records. Rotating the PKP requires re-running it.
+permission (INV-8). The grant is `authorizeCaller(pkp.ethAddress,true)`, and the L1 deploy script
+prints it as a step for the Safe that owns `soul2soul.eth`
+(`src/publication/ens-contracts/scripts/deploy-l1.ts`); no script in this tree makes the call.
+Rotating the PKP requires repeating it.
 Desync (group-permitted but not authorizedCaller) → publish `setText` reverts `"Not authorized"`.
 
 ### C4 — `ENSOpenSubdomainRegistry` (L1)
@@ -55,39 +58,49 @@ Owns wrapped `soul2soul.eth`. `registerSubdomain(label, owner)` is **free/permis
 `reclaimParentDomain`. This is what `getProtocolControllerAndModules` walks: `ownerOf(soul2soul.eth)`
 → registry → `parentDomainController()` → controller Safe → its modules (INV-4 discovery).
 
-### C5 — `ENSResolverWthCCIP` (`ENSResolverWithCCIP.sol`, L1) — read path
+### C5 — `ENSResolverWthCCIP` (`ENSResolverWithCCIP.sol`, L1) — the CCIP path
 
 ENSIP-10 wildcard resolver. `resolve(name,data)` namehashes the DNS name, then for `contenthash`
 (and `addr`) reverts `OffchainLookup(rpcUrls, encode(C3, getText(node, key)))`. The client calls the
-**`ccip_gateway`**, which `eth_call`s `getText` on C3 (Base) and returns the value; the callback
-decodes it. **Wrapped names use `_wrapped`-suffixed keys** — origin of the literal
-`contenthash_wrapped` (INV-6).
+**`ccip_gateway`**, which `eth_call`s `getText` on C3 and returns the value; the callback decodes it.
+**Wrapped names use `_wrapped`-suffixed keys** — origin of the literal `contenthash_wrapped` (INV-6).
 
 **Gotchas:** contract name misspelled `ENSResolverWthCCIP`. Generic `text(bytes32,string)` is
-**stubbed** (hardcoded `"default"` key); only contenthash/addr resolve correctly. Custom contenthash
-codec (no dag-pb byte) → only this resolver + gateway resolve reliably; generic ENS tooling may not.
+**stubbed** (hardcoded `"default"` key); only contenthash/addr resolve correctly on this resolver.
+Custom contenthash codec (no dag-pb byte) → only C5, C6 and the gateway resolve reliably; generic ENS
+tooling may not.
+
+### C6 — `ENSResolverDirect` (`ENSResolverDirect.sol`, L1) — the read path
+
+The direct resolver the L1 deploy script deploys and prints the `setResolver` call for
+(`src/publication/ens-contracts/scripts/deploy-l1.ts`).
+It answers `resolve(bytes,bytes)` and the legacy selectors itself by calling `getText` on C3 in the same
+block: no `OffchainLookup`, no callback and no gateway. Keys follow the same `_wrapped` convention, so
+`contenthash_wrapped` resolves exactly as it did through C5. A client needs no EIP-3668 support.
 
 ---
 
 ## INV-6 full span (write ↔ read)
 
 `updateEvm` `toHexString(cid)` → `evmWrite setText(node,"contenthash_wrapped")` on **C3** with the
-**PKP** (needs INV-8 group **and** INV-12 authorizedCaller) → read: client → **C5** `resolve` →
-`OffchainLookup` → `ccip_gateway` → `getText` on **C3** → `contenthashToIPFS` decode → IPFS fetch.
-`node = namehash(publication)`. Codec custom & unversioned (SPEC-00 Q3 / SPEC-protocol-actions).
+**PKP** (needs INV-8 group **and** INV-12 authorizedCaller) → read: client → **C6** `resolve` →
+`getText` on **C3** in the same block → `contenthashToIPFS` decode → IPFS fetch. The C5 + `ccip_gateway`
+pair is the same write seen through the older read path. `node = namehash(publication)`. Codec custom &
+unversioned (SPEC-00 Q3 / SPEC-protocol-actions).
 
 ## Invariants this component preserves
 
-INV-6 (C3 store + C5 read path + custom codec), INV-12 (PKP authorizedCaller on C3), INV-4 (the
+INV-6 (C3 store + C6/C5 read path + custom codec), INV-12 (PKP authorizedCaller on C3), INV-4 (the
 NameWrapper ownership walk), cross-chain same-address.
 
 ## Local gotchas / gaps
 
 - C5 contract-name typo; C5 generic `text` stub.
-- Custom contenthash codec resolvable only by C5 + `ccip_gateway` (INV-6).
+- Custom contenthash codec resolvable only by C5, C6 and `ccip_gateway` (INV-6).
 - INV-12 desync (PKP rotated but not re-`authorizeCaller`’d) → publish-time `setText` revert.
-- `ccip_gateway` (Docker service, `protocol/ccip_gateway`) is the off-chain half of resolution —
-  spec separately when reached; it is the only off-chain trusted component in the read path.
+- `ccip_gateway` (Docker service; the deploy script is `src/press/scripts/ens/deploy_ccip_gateway.sh`)
+  is the off-chain half of the older read path — it is the only off-chain trusted component in that
+  path, and C6 removes it.
 
 ## Safe-to-change vs do-not-touch
 
@@ -101,7 +114,7 @@ NameWrapper ownership walk), cross-chain same-address.
 - **C3 (Foundry/Hardhat):** `onlyAuthorized` enforcement; `getText`/`setText` round-trip;
   `authorizeCaller` by owner/protocol only.
 - **INV-6 cross-layer (fork):** `toHexString` write → `getText` → `contenthashToIPFS` == original
-  CIDv0; resolve through C5 + a local gateway returns the same bytes.
+  CIDv0; resolve through C6 (and through C5 + a local gateway) returns the same bytes.
 - **INV-12 (fork):** deauthorize the PKP on C3 → `updateEvm` `setText` reverts; prove it is
   *independent* of the Lit group (group-permitted yet unauthorized still fails).
 - **INV-4:** deploy registry + controller Safe; assert the ownership walk resolves modules.
