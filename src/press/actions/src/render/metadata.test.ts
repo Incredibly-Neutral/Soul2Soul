@@ -9,8 +9,8 @@
  *     only real CIDs become ipfs:// URLs, never ipfs://0x…
  *   - sdContent carries plaintextHash (as identifier, with digestMethod) +
  *     mediaType + specVersion
- *   - author.proof (EIP-712) nests on the author node; top-level proof stays
- *     the PKP DataIntegrityProof
+ *   - the author node names the Safe as a CAIP-10 account id, with no
+ *     signature; the top-level proof stays the PKP DataIntegrityProof
  *   - signing uses JCS-RFC8785, and the emitted page verifies byte-for-byte
  *     against the same canonicalisation (and NOT against the legacy one)
  */
@@ -299,36 +299,17 @@ describe('addAndSignMetadata — contentUrl', () => {
   });
 });
 
-describe('addAndSignMetadata — author proof nesting', () => {
-  // THE REAL SHAPE: a minted item's proof is {type, signer, signature}; the
-  // objectId is a SIBLING field on the item. Fixtures used to put objectId
-  // inside proof, which pinned a shape production never emits (and hid the
-  // fact that the page never carried the digest at all).
-  const ITEM_OBJECT_ID = '0x' + 'de'.repeat(32);
-  const authorProof = {
-    type: 'eip712' as const,
-    signer: '0x9999999999999999999999999999999999999999',
-    signature: '0xsig',
-  };
-
-  it('nests the author EIP-712 proof on the author node', async () => {
+describe('addAndSignMetadata — author node', () => {
+  it('names the author as a CAIP-10 account id', async () => {
     const { schema } = await render(
       contentInfo({
-        objectId: ITEM_OBJECT_ID,
         author: {
           address: '0x1111111111111111111111111111111111111111',
           createdAt: '2025-01-02T03:04:05.000Z',
-          proof: authorProof,
         },
       }),
     );
-    expect(schema.author.proof).toEqual({
-      type: 'eip712',
-      objectId: ITEM_OBJECT_ID,
-      signer: authorProof.signer,
-      signature: authorProof.signature,
-    });
-    // The author is named as a CAIP-10 account id: the chain, then the address.
+    expect(schema.author).not.toHaveProperty('proof');
     expect(schema.author.identifier).toEqual({
       '@type': 'PropertyValue',
       propertyID: 'CAIP-10',
@@ -389,63 +370,17 @@ describe('addAndSignMetadata — author proof nesting', () => {
     );
   });
 
-  it('lets the page carry the item digest even without a proof.objectId', async () => {
-    // What render/main.ts hands over: proof from the item (no objectId) plus
-    // the sibling objectId. A reader must be able to recover the digest.
-    const { schema } = await render(
-      contentInfo({
-        objectId: ITEM_OBJECT_ID,
-        author: { address: '0x1111111111111111111111111111111111111111', proof: authorProof },
-      }),
-    );
-    expect(schema.author.proof.objectId).toBe(ITEM_OBJECT_ID);
-  });
-
-  it('omits the digest when neither the proof nor the item carries one', async () => {
-    const { schema } = await render(
-      contentInfo({
-        author: { address: '0x1111111111111111111111111111111111111111', proof: authorProof },
-      }),
-    );
-    expect(schema.author.proof).not.toHaveProperty('objectId');
-  });
-
-  it('leaves the top-level proof as the PKP DataIntegrityProof only', async () => {
-    const { schema } = await render(
-      contentInfo({
-        author: {
-          address: '0x1111111111111111111111111111111111111111',
-          proof: authorProof,
-        },
-      }),
-    );
+  it('keeps the top-level proof as the PKP DataIntegrityProof only', async () => {
+    const { schema } = await render(contentInfo());
     expect(schema.proof.type).toBe('DataIntegrityProof');
     expect(schema.proof.proofValue).toMatch(/^0x[0-9a-f]+$/i);
     expect(schema.proof).not.toHaveProperty('signer');
     expect(schema.proof).not.toHaveProperty('signature');
   });
 
-  it('omits author.proof when the author did not sign', async () => {
+  it('carries no author signature on the node', async () => {
     const { schema } = await render(contentInfo());
     expect(schema.author).not.toHaveProperty('proof');
-  });
-
-  it('keeps the nested author proof inside the signed bytes', async () => {
-    // One render, then remove the attestation from a copy: the payload must
-    // move. (Two renders would differ in proof.created and prove nothing.)
-    const { schema } = await render(
-      contentInfo({ author: { address: '0x1111', proof: authorProof } }),
-    );
-    const before = payloadOf(schema);
-
-    const stripped = JSON.parse(JSON.stringify(schema)) as JsonLd;
-    delete stripped.author.proof;
-    expect(payloadOf(stripped)).not.toBe(before);
-
-    // Tampering with the attestation also moves it.
-    const forged = JSON.parse(JSON.stringify(schema)) as JsonLd;
-    forged.author.proof.signature = '0xdeadbeef';
-    expect(payloadOf(forged)).not.toBe(before);
   });
 });
 

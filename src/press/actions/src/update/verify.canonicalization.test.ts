@@ -357,12 +357,6 @@ const contentInfo = (overrides: Partial<S2SContentInfo> = {}): S2SContentInfo =>
   author: {
     address: '0x1111111111111111111111111111111111111111',
     createdAt: '2025-01-02T03:04:05.000Z',
-    proof: {
-      type: 'eip712',
-      objectId: '0x' + 'de'.repeat(32),
-      signer: '0x9999999999999999999999999999999999999999',
-      signature: '0xsig',
-    },
   },
   publisher: {
     address: '0x2222222222222222222222222222222222222222',
@@ -408,10 +402,15 @@ describe('JCS pages — render → verify round-trip', () => {
     ).rejects.toThrow(/Provenance sig mismatch/);
   });
 
-  it('rejects an author.proof tamper', async () => {
+  it('rejects a grafted author.proof (the page carries no author signature)', async () => {
     const html = await renderPage(contentInfo());
     const tampered = rewriteJsonLd(html, (schema) => {
-      schema.author.proof.signature = '0xdeadbeef';
+      schema.author.proof = {
+        type: 'eip712',
+        objectId: '0x' + 'de'.repeat(32),
+        signer: '0x9999999999999999999999999999999999999999',
+        signature: '0xdeadbeef',
+      };
     });
     await expect(
       verifyProvenance(publish(tampered), '0x' + '77'.repeat(32), PKP, gateway),

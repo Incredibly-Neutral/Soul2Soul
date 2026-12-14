@@ -40,8 +40,8 @@ import { addressOf } from './address';
 //     and NO code on either path recomputes the multihash over the bytes it
 //     received. A substituted blob therefore arrives looking exactly like a
 //     real deal's item, and these checks are the SOLE control on both paths.
-//     That is why the residual below (signature-not-author) is live for anyone
-//     who controls the gateway, and why the verdict is not "defence in depth"
+//     That is why the author binding is the check that matters for anyone who
+//     controls the gateway, and why the verdict is not "defence in depth"
 //     anywhere: it is the defence, everywhere.
 //
 // INTEGRITY — what inspectItemIntegrity() actually proves
@@ -53,30 +53,23 @@ import { addressOf } from './address';
 //
 //   1. AUTHOR BINDING: `public.author` must equal the deal's author
 //      (`Entry.author` from getAgreements()/getLatestEntry()). Without this, a
-//      self-consistent forged item (attacker's own author + own hash + own
-//      proof) verifies trivially, because every check below is satisfied
-//      *within* the blob.
+//      self-consistent forged item (attacker's own author + own hash) verifies
+//      trivially, because every check below is satisfied *within* the blob.
 //   2. PLAINTEXT HASH: `keccak256(utf8(bodies.s2s))` must equal the item's own
 //      signed `public.plaintextHash`. This binds the body bytes to the public
-//      block; on its own it does NOT bind them to the author (see 3/4).
+//      block; on its own it does NOT bind them to the author (see 1).
 //   3. OBJECT ID: `item.objectId` must equal the EIP-712 digest of `public` —
-//      so `public` (including plaintextHash) is the block the author actually
-//      attested to, not one rewritten around a new body.
-//   4. PROOF SIGNER: recovering the EIP-712 signer from `proof.signature` must
-//      match `proof.signer`.
+//      so `public` (including plaintextHash) is the block the ledger recorded,
+//      not one rewritten around a new body.
 //
-// RESIDUAL (documented, not hidden): the recovered signer is NOT required to
-// equal `public.author`, because a Safe/contract-authored item is signed by an
-// owner EOA, and proving that EOA owns that Safe needs an RPC read this pure
-// module cannot do. Those items are served at 'unverifiable'
-// (code 'signature-not-author'), bound by the author address only. Consequence:
-// an attacker who copies the real deal author into `public.author`, sets
-// `plaintextHash = keccak(their body)` and signs with their own key satisfies
-// 1–4 and is served. Closing that needs on-chain ownership proof (isOwner) of
-// the signing EOA on the publication Safe — a follow-up at the I/O edge.
+// The item carries no author signature. Authorship is the chain record: the
+// publication module's `authorOf(genesis)` and the `Entry.author` of the append
+// that published this CID. Without the author binding above, a self-consistent
+// forged item (attacker's author + own hash) would satisfy the other checks
+// within the blob; the binding is what ties it to the ledger.
 //
 // ENCRYPTED items: their `s2s` body is ciphertext, so 2 cannot run here (they are
-// served at 'unverifiable' / 'encrypted' after 1, 3, 4). The PLAINTEXT is
+// served at 'unverifiable' / 'encrypted' after 1 and 3). The PLAINTEXT is
 // verified after decryption, against the item's `public.plaintextHash`, at both
 // places it exists: the page body in `render/data.ctrlr.ts`
 // (initTemplateData → verifyDecrypted) and every encrypted item inside a render
@@ -127,18 +120,9 @@ export type ItemIssueCode =
   | 'hash-missing'
   | 'hash-malformed'
   | 'hash-mismatch'
-  | 'proof-missing'
   | 'objectid-mismatch'
   | 'objectid-malformed'
-  | 'proof-signer-mismatch'
-  | 'signature-unrecoverable'
-  | 'signature-not-author'
-  // A contract-wallet proof (Safe/ERC-1271): the signature cannot be checked
-  // by ecrecover at all, and the on-chain `isValidSignature` call is the only
-  // thing that can settle it. 'unchecked' is the live verdict whenever the
-  // read edge did not pass a verifier; 'invalid' is a refusal from the wallet.
-  | 'signature-1271-unchecked'
-  | 'signature-1271-invalid';
+  | 'objectid-uncheckable';
 
 export interface ItemIntegrity {
   level: ItemIntegrityLevel;
@@ -237,23 +221,6 @@ const signingDigest = (pub: Record<string, unknown>): string | null => {
   }
 };
 
-/** The proof scheme an ERC-1271 item carries. */
-export const ERC1271_SCHEME = 'erc1271';
-
-/** Safe's `isValidSignature` magic return value. */
-export const ERC1271_MAGIC = '0x1626ba7e';
-
-/**
- * How a caller at the I/O edge settles an ERC-1271 proof: ask the signing
- * contract whether it accepted the signature over the digest. Must resolve
- * true only for the magic value; a throw is treated as 'cannot check'.
- */
-export type ContractProofVerifier = (proof: {
-  signer: string;
-  digest: string;
-  signature: string;
-}) => Promise<boolean>;
-
 const mismatch = (code: ItemIssueCode, reason: string): ItemIntegrity => ({
   level: 'mismatch',
   code,
@@ -344,7 +311,7 @@ export const inspectItemIntegrity = (item: unknown, dealAuthor?: string | null):
     }
   }
 
-  // ── 3./4. objectId + proof signer ──
+  // ── 3. objectId ──
   //
   // A legacy item (no specVersion) predates the pinned EIP-712 shape: its
   // digest is not reproducible from `public` by construction, so only the
@@ -358,22 +325,11 @@ export const inspectItemIntegrity = (item: unknown, dealAuthor?: string | null):
     return { level, code, reason };
   }
 
-  const proof = it.proof;
-  if (
-    !proof ||
-    typeof proof !== 'object' ||
-    Array.isArray(proof) ||
-    typeof proof.signature !== 'string' ||
-    proof.signature === ''
-  ) {
-    return mismatch('proof-missing', 'proof.signature is missing on a specVersion item');
-  }
-
   const digest = signingDigest(pub);
   if (!digest) {
     flag(
-      'signature-unrecoverable',
-      'no typed-data signer in this runtime: objectId/signature not checked',
+      'objectid-uncheckable',
+      'no typed-data hash function in this runtime: objectId not checked',
     );
     return { level, code, reason };
   }
@@ -389,161 +345,22 @@ export const inspectItemIntegrity = (item: unknown, dealAuthor?: string | null):
     flag('objectid-malformed', 'objectId is not a 32-byte hex digest: unverifiable');
   }
 
-  // ── 4a. ERC-1271: a contract wallet signs for itself ──
-  //
-  // A Safe (or any ERC-1271 wallet) signs with a 65-byte blob that ecrecover
-  // turns into a DIFFERENT address on every item: there is no EOA to recover.
-  // Treating that as a forged signature refused every Safe-signed manuscript,
-  // which is now the normal case, so the scheme decides the check: the signer
-  // is the wallet, and only the wallet's own `isValidSignature` can accept the
-  // proof. This function is pure, so it reports 'unchecked' and the read edge
-  // (which has RPC) settles it via {@link inspectItemIntegrityVerified}.
-  const scheme = typeof (proof as { scheme?: unknown }).scheme === 'string'
-    ? String((proof as { scheme?: unknown }).scheme)
-    : '';
-  if (scheme === ERC1271_SCHEME) {
-    const wallet = addressOf(proof.signer);
-    if (wallet === null) {
-      return mismatch(
-        'proof-signer-mismatch',
-        `ERC-1271 proof carries an unparseable signer: ${String(proof.signer)}`,
-      );
-    }
-    // The wallet must BE the author: an item can only be served under the
-    // address whose wallet signed it.
-    if (wallet !== itemAuthor) {
-      return mismatch(
-        'proof-signer-mismatch',
-        `ERC-1271 signer ${wallet} is not public.author ${itemAuthor}`,
-      );
-    }
-    flag(
-      'signature-1271-unchecked',
-      `ERC-1271 proof by ${wallet}: isValidSignature is settled at the read edge`,
-    );
-    return { level, code, reason };
-  }
-
-  let recovered: string | null = null;
-  try {
-    const rec = ambientEthersUtils()?.recoverAddress?.(digest, proof.signature);
-    recovered = typeof rec === 'string' ? rec.toLowerCase() : null;
-  } catch {
-    recovered = null;
-  }
-
-  if (!recovered) {
-    flag(
-      'signature-unrecoverable',
-      'signature is not EOA-recoverable (contract wallet / EIP-1271?) : unverifiable',
-    );
-    return { level, code, reason };
-  }
-
-  const claimedSigner = addressOf(proof.signer);
-  if (claimedSigner !== null && claimedSigner !== recovered) {
-    return mismatch(
-      'proof-signer-mismatch',
-      `recovered signer ${recovered} does not match proof.signer ${claimedSigner}`,
-    );
-  }
-
-  if (recovered !== itemAuthor) {
-    // Documented residual: Safe / contract-authored items are signed by an
-    // owner EOA. Proving that ownership needs a chain read this module cannot
-    // do, so the item is bound by the author address only.
-    flag(
-      'signature-not-author',
-      `recovered signer ${recovered} is not public.author ${itemAuthor} (contract-authored item?): bound by author address only`,
-    );
-  }
-
   return { level, code, reason };
 };
 
 /**
- * The EIP-712 digest an item's proof signs (null when it cannot be built here).
- * Exported so the read edge's ERC-1271 verifier asks the wallet about exactly
- * the digest the item was signed under.
+ * Convenience: just the level (see inspectItemIntegrity for the reason).
  */
-export const itemProofDigest = (item: unknown): string | null => {
-  const pub = (item as { public?: unknown } | null)?.public;
-  if (!pub || typeof pub !== 'object' || Array.isArray(pub)) return null;
-  return signingDigest(pub as Record<string, unknown>);
-};
-
-/** The scheme an item's proof declares, lower-cased, or '' when absent. */
-export const itemProofScheme = (item: unknown): string => {
-  const scheme = (item as { proof?: { scheme?: unknown } } | null)?.proof?.scheme;
-  return typeof scheme === 'string' ? scheme.toLowerCase() : '';
-};
-
-/**
- * Settle a stored item's ERC-1271 proof at the I/O edge.
- *
- * {@link inspectItemIntegrity} can only say 'signature-1271-unchecked': the
- * wallet that signed the item is a contract, and no pure function can ask it.
- * This wrapper runs the same verdict, then, when the proof declares the
- * `erc1271` scheme, asks the SIGNER (which must already be `public.author`, see
- * below) whether it accepted the digest. Only the wallet's own answer counts;
- * there is no EOA fallback, because a Safe-signed item has no EOA signature to
- * fall back to.
- *
- * Failure shapes, deliberately different:
- *   - the wallet REFUSED the signature   → 'mismatch' / 'signature-1271-invalid'
- *                                          (never served);
- *   - the check could not run (no verifier, no digest, RPC throw) → the base
- *     verdict, unchanged (served as a doubt, never silently upgraded).
- * A wallet that accepts upgrades the verdict to 'verified' only when the base
- * verdict's ONLY doubt was the unchecked proof — an encrypted body still needs
- * its plaintext checked after decryption, and stays 'unverifiable' either way.
- */
-export const inspectItemIntegrityVerified = async (
-  item: unknown,
-  dealAuthor?: string | null,
-  verify?: ContractProofVerifier,
-): Promise<ItemIntegrity> => {
-  const base = inspectItemIntegrity(item, dealAuthor);
-  if (base.level === 'mismatch') return base;
-  if (itemProofScheme(item) !== ERC1271_SCHEME) return base;
-
-  const proof = (item as { proof?: { signer?: unknown; signature?: unknown } }).proof;
-  const signer = addressOf(proof?.signer);
-  const signature = typeof proof?.signature === 'string' ? proof.signature : '';
-  const digest = itemProofDigest(item);
-  if (!verify || signer === null || signature === '' || !digest) return base;
-
-  let accepted: boolean;
-  try {
-    accepted = await verify({ signer, digest, signature });
-  } catch {
-    // RPC down is not a verdict: keep the item served-and-doubted, exactly as
-    // before the 1271 check existed.
-    return base;
-  }
-  if (!accepted) {
-    return mismatch(
-      'signature-1271-invalid',
-      `ERC-1271 wallet ${signer} refused the signature for this item (digest ${digest})`,
-    );
-  }
-  return base.code === 'signature-1271-unchecked'
-    ? { level: 'verified', code: 'verified', reason: '' }
-    : base;
-};
-
-/** Convenience: just the level (see inspectItemIntegrity for the reason). */
 export const checkItemBodyIntegrity = (
   item: unknown,
   dealAuthor?: string | null,
 ): ItemIntegrityLevel => inspectItemIntegrity(item, dealAuthor).level;
 
 // Stand-ins used only to re-validate a legacy item against the shared schema,
-// which requires both fields. Never stored or returned.
+// which requires these fields. Never stored or returned.
 const LEGACY_HASH_PLACEHOLDER = '0x' + '0'.repeat(64);
 const LEGACY_SPEC_VERSION = '0';
 const LEGACY_OBJECT_ID = '0x' + '0'.repeat(64);
-const LEGACY_SIGNER = '0x' + '0'.repeat(40);
 
 /** True when the item carries a non-empty `public.plaintextHash` to check against. */
 const hasPlaintextHash = (item: unknown): boolean => {
@@ -603,14 +420,11 @@ export const isValidContentItem = (item: unknown): item is AnyS2SContentItem => 
     if (typeof patched.public.mediaType !== 'string' || patched.public.mediaType === '') {
       patched.public.mediaType = 'application/octet-stream';
     }
-    // `objectId` and `proof` arrived with the same envelope; without them an item
-    // is legacy by definition (and there is nothing for the digest/signer checks
-    // to run on — inspectItemIntegrity stops at 'legacy-item').
+    // `objectId` arrived with the same envelope; without it an item is legacy
+    // by definition (and there is nothing for the digest check to run on —
+    // inspectItemIntegrity stops at 'legacy-item').
     if (typeof patched.objectId !== 'string' || patched.objectId === '') {
       patched.objectId = LEGACY_OBJECT_ID;
-    }
-    if (!patched.proof || typeof patched.proof !== 'object') {
-      patched.proof = { type: 'eip712', signer: LEGACY_SIGNER, signature: LEGACY_OBJECT_ID };
     }
   }
   if (!hasPlaintextHash(item)) patched.public.plaintextHash = LEGACY_HASH_PLACEHOLDER;

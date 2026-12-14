@@ -4,17 +4,16 @@
  *
  * Contract under test:
  *   - toBody keeps every legacy field and ADDITIVELY carries cid/objectId/
- *     plaintextHash/specVersion/mediaType/proof;
+ *     plaintextHash/specVersion/mediaType;
  *   - legacy items (no identity envelope) neither throw nor get identity fields;
  *   - fetchItemById performs exactly ONE cat and returns entry + item;
  *   - fetchById is fetchItemById + toBody (one cat, undefined when no cid);
- *   - an item that fails the integrity verdict (hash / author / objectId /
- *     proof — the ONE verdict in item-integrity.ts, shared with the archive
- *     path) THROWS ContentIntegrityError (the caller must fail the job, never
- *     render it);
+ *   - an item that fails the integrity verdict (hash / author / objectId — the
+ *     ONE verdict in item-integrity.ts, shared with the archive path) THROWS
+ *     ContentIntegrityError (the caller must fail the job, never render it);
  *   - an item the verdict can only call 'unverifiable' (legacy item, encrypted
- *     body, no typed-data signer in the runtime, contract-authored signer) is
- *     SERVED, and the doubt is logged once per code;
+ *     body, no typed-data hash function in the runtime) is SERVED, and the
+ *     doubt is logged once per code;
  *   - the COLLECTION readers (fetchByPublication*, incl. the archive drift
  *     refetch) go through the same choke point: a forged body is never a body,
  *     only an ItemSkip whose `cause` distinguishes integrity from unavailable;
@@ -74,11 +73,6 @@ const mkItem = (overrides: Partial<StoredContentItem> = {}): StoredContentItem =
     plaintextHash: PLAINTEXT_HASH,
   },
   objectId: '0x' + 'de'.repeat(32),
-  proof: {
-    type: 'eip712',
-    signer: ('0x' + 'b'.repeat(40)) as `0x${string}`,
-    signature: ('0x' + 'cc'.repeat(65)) as `0x${string}`,
-  },
   encryption: false,
   body: PLAINTEXT,
   ...overrides,
@@ -101,17 +95,12 @@ const mkItemV2 = (overrides: Partial<StoredContentItem> = {}): StoredContentItem
     plaintextHash: PLAINTEXT_HASH,
   },
   objectId: '0x' + 'df'.repeat(32),
-  proof: {
-    type: 'eip712',
-    signer: ('0x' + 'b'.repeat(40)) as `0x${string}`,
-    signature: ('0x' + 'cc'.repeat(65)) as `0x${string}`,
-  },
   encryption: false,
   body: PLAINTEXT,
   ...overrides,
 });
 
-/** A pre-specVersion-1 item: no objectId/proof/plaintextHash/specVersion/mediaType. */
+/** A pre-specVersion-1 item: no objectId/plaintextHash/specVersion/mediaType. */
 const legacyItem = (body = PLAINTEXT): StoredContentItem => ({
   public: {
     author: AUTHOR,
@@ -132,7 +121,7 @@ beforeEach(() => {
 });
 
 describe('toBody — additive identity', () => {
-  it('carries cid/objectId/plaintextHash/specVersion/mediaType/proof alongside the legacy fields', () => {
+  it('carries cid/objectId/plaintextHash/specVersion/mediaType alongside the legacy fields', () => {
     const item = mkItem();
     const body = toBody(ENTRY, item);
 
@@ -142,7 +131,7 @@ describe('toBody — additive identity', () => {
     expect(body.plaintextHash).toBe(PLAINTEXT_HASH);
     expect(body.specVersion).toBe('1');
     expect(body.mediaType).toBe('text/markdown');
-    expect(body.proof).toEqual(item.proof);
+    expect(body).not.toHaveProperty('proof');
 
     // legacy shape is untouched: same names, same values
     expect(body.id).toBe(GENESIS);
@@ -188,7 +177,7 @@ describe('toBody — additive identity', () => {
     expect(body.content).toBe('ciphertext-blob');
     expect(body.cid).toBe(CID);
     expect(body.plaintextHash).toBe(PLAINTEXT_HASH);
-    expect(body.proof).toEqual(item.proof);
+    expect(body).not.toHaveProperty('proof');
   });
 
   it('does not throw on a legacy item and leaves missing identity undefined', () => {
@@ -202,7 +191,6 @@ describe('toBody — additive identity', () => {
     expect(body.plaintextHash).toBeUndefined();
     expect(body.specVersion).toBeUndefined();
     expect(body.mediaType).toBeUndefined();
-    expect(body.proof).toBeUndefined();
   });
 });
 

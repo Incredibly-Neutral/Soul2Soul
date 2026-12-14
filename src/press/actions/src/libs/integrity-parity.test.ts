@@ -15,9 +15,7 @@ import {
 } from './module.factory';
 import {
   ARCHIVE_FORMAT,
-  parseArchive,
   reconcile,
-  serialize,
   type Archive,
 } from './archive.factory';
 import { SKIP_REASON_RE, inspectItemIntegrity } from './item-integrity';
@@ -87,7 +85,6 @@ interface ItemOpts {
   legacy?: boolean;
   plaintextHash?: string | null;
   objectId?: string;
-  noProof?: boolean;
 }
 
 /** Mint a genuine content item, then apply (optional) post-signature tampering. */
@@ -116,11 +113,6 @@ const mkItem = (opts: ItemOpts = {}): S2SContentItem => {
   const item: Record<string, any> = {
     public: pub,
     objectId: digest,
-    proof: {
-      type: 'eip712',
-      signer: signer.address,
-      signature: signer.signingKey.sign(digest).serialized,
-    },
     encryption: opts.encryption ?? false,
     body: opts.encryption ? 'ciphertext-blob' : bodyJson,
   };
@@ -131,7 +123,6 @@ const mkItem = (opts: ItemOpts = {}): S2SContentItem => {
     delete item.public.plaintextHash;
   }
   if (opts.objectId !== undefined) item.objectId = opts.objectId;
-  if (opts.noProof) delete item.proof;
   if (opts.body !== undefined) item.body = opts.body;
   return item as unknown as S2SContentItem;
 };
@@ -225,7 +216,7 @@ describe('parity: the two read paths agree about the same item', () => {
 
   it('(b) author-mismatched item — REFUSED by both, same code', async () => {
     // A fully self-consistent item from another author (their own key, their own
-    // hash, their own proof) sitting at this publication's deal.
+    // hash) sitting at this publication's deal.
     const item = mkItem({ signer: ATTACKER });
     const { direct, archive } = await both(item);
 
@@ -280,36 +271,24 @@ describe('parity: the two read paths agree about the same item', () => {
     expect(archive.code).toBe('objectid-mismatch');
   });
 
-  it('stripped proof on a specVersion item — REFUSED by both (no silent third-party pass)', async () => {
-    const item = mkItem({ noProof: true });
-    const { direct, archive } = await both(item);
-
-    // Both refuse — and now for the SAME stated reason: `proof` is required by
-    // the shared content-item schema, so BOTH doors stop at the shape gate
-    // ('malformed-item', cause 'unavailable') before any integrity verdict runs.
-    // The CODE is only available on the direct path, which is a named,
-    // deliberate difference: an archive can never STORE a schema-invalid item
-    // (parseArchive/mergeArchive shape-gate drops it), so on the archive path
-    // this item is simply "no entry" — a MISS with nothing to classify.
-    expect(direct.served).toBe(false);
-    expect(direct.code).toBe('malformed-item');
-    expect(direct.cause).toBe('unavailable');
-    expect(archive.served).toBe(false);
-    expect(archive.code).toBeNull();
-    expect(parseArchive(serialize(mkArchive(item))).items).toEqual({});
-  });
-
-  it('RESIDUAL, both doors: a stolen deal author + attacker signature is SERVED unverified', async () => {
-    // Documented residual (see item-integrity.ts): the recovered signer is not
-    // required to equal public.author, because a Safe/contract-authored item is
-    // signed by an owner EOA. Closing it needs an isOwner read. Both paths
-    // behave identically — which is the point of this file.
-    const item = mkItem({ signer: ATTACKER, author: AUTHOR.address });
+  it('a legacy `proof` on the item is ignored — SERVED by both, not a shape defect', async () => {
+    // Items pinned before the signature was removed still carry one. Unknown
+    // keys are stripped by the schema; the item parses and is served.
+    const item = {
+      ...mkItem(),
+      proof: {
+        type: 'eip712',
+        signer: AUTHOR.address,
+        signature: '0x' + '11'.repeat(65),
+      },
+    };
     const { direct, archive } = await both(item);
 
     expect(direct.served).toBe(true);
     expect(archive.served).toBe(true);
-    expect(inspectItemIntegrity(item, AUTHOR.address).code).toBe('signature-not-author');
+    // The verdict ignores the proof: nothing checks it, and the item is served
+    // on its author binding and digest alone.
+    expect(inspectItemIntegrity(item, AUTHOR.address).level).toBe('verified');
   });
 
   it('encrypted item — SERVED by both (ciphertext cannot be hash-checked here)', async () => {
@@ -323,9 +302,9 @@ describe('parity: the two read paths agree about the same item', () => {
   });
 
   it('the direct path refuses a self-consistent forgery it used to serve', async () => {
-    // Regression pin for the seam this pass closed: attacker's own author, own
-    // hash, own proof — every intra-blob check passes, only the deal author
-    // disagrees. The OLD hash-only check called this 'ok'.
+    // Regression pin for the seam this pass closed: attacker's own author and
+    // own hash — every intra-blob check passes, only the deal author disagrees.
+    // The OLD hash-only check called this 'ok'.
     const item = mkItem({ signer: ATTACKER });
     mockChain(mkEntry());
     vi.mocked(catFile).mockResolvedValue(JSON.stringify(item));
@@ -418,7 +397,7 @@ describe('parity: the shared shape gate (review item #2)', () => {
     expect(direct.served).toBe(false);
     expect(direct.code).toBe('malformed-item');
     expect(direct.cause).toBe('unavailable');
-    // The archive cannot STORE it either: parseArchive's shape gate drops it, so
+    // The archive cannot STORE it either: the shape gate drops it, so
     // the archive door sees "no entry" and asks for the on-chain refetch — where
     // judgeRefetchedItem reaches the identical verdict.
     expect(archive.served).toBe(false);

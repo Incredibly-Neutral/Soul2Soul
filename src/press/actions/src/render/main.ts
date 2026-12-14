@@ -137,7 +137,6 @@ const RECORDS_CONTRACT_ABI = ['function getText(bytes32 node, string key) view r
 const MODULES_UNRESOLVED =
   'publication modules unresolved: the factory named no module with code at it, or did not answer moduleAddress at all, as an older factory cannot, so a publication from an earlier factory is refused';
 
-type AuthorProof = NonNullable<NonNullable<S2SContentInfo['author']>['proof']>;
 
 /**
  * Warn-once latch for decrypted plaintexts that can only be called a DOUBT.
@@ -161,44 +160,6 @@ const warnUnverifiedDecrypted = (verdict: string, genesis: string): void => {
   );
 };
 
-/**
- * Project an item's `proof` onto the metadata author proof, but ONLY when it is
- * a complete EIP-712 author proof (type + signer + signature). Legacy items
- * without a proof contribute nothing — a half-formed proof is not emitted.
- */
-/**
- * Rebuild the author's EIP-712 attestation for the page.
- *
- * A REAL item's proof is `{type, signer, signature}` — `objectId` is a SIBLING
- * field on the item (see toBody), not a member of proof. It is threaded in
- * explicitly so the page carries the digest the author actually signed; reading
- * it off `proof.objectId` alone (as this used to) produced nothing in
- * production and only ever worked against a hand-shaped test fixture.
- */
-const toAuthorProof = (proof: unknown, itemObjectId?: unknown): AuthorProof | undefined => {
-  if (proof == null || typeof proof !== 'object') return undefined;
-  const p = proof as {
-    type?: unknown;
-    objectId?: unknown;
-    signer?: unknown;
-    signature?: unknown;
-  };
-  if (p.type !== 'eip712' || typeof p.signer !== 'string' || typeof p.signature !== 'string') {
-    return undefined;
-  }
-  const objectId =
-    typeof p.objectId === 'string'
-      ? p.objectId
-      : typeof itemObjectId === 'string'
-        ? itemObjectId
-        : undefined;
-  return {
-    type: 'eip712',
-    ...(objectId ? { objectId } : {}),
-    signer: p.signer,
-    signature: p.signature,
-  };
-};
 
 async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
   // One invocation, one budget. Identical reads share one request for the rest
@@ -666,7 +627,6 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
         // that was fetched, never from guesswork. `body.cid` is the real deal
         // CID carried by toBody (the old `body.cid || body.id` fallback emitted
         // `ipfs://0x…` for the bytes32 genesis, which is not a CID).
-        const authorProof = toAuthorProof(body.proof, body.objectId);
         const metadata: S2SContentInfoWithDates = {
           author: {
             // The item's own `public.author`, passed through as signed: an item
@@ -677,7 +637,6 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
             // Genesis signing time: the author node's dateCreated does not move
             // when the document is republished.
             createdAt: body.creationDate || '',
-            ...(authorProof ? { proof: authorProof } : {}),
           },
           publisher: {
             // The publication's Safe, not the render signer. `multisig` is

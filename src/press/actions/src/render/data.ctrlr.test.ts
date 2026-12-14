@@ -656,8 +656,9 @@ interface ItemOpts {
 
 /**
  * Mint a genuine item the way buildSignedContentItem does (JCS body →
- * plaintextHash → EIP-712 digest/objectId → real signature), then apply the
- * tampering lever. A hand-shaped item would not exercise the real checks.
+ * plaintextHash → EIP-712 digest/objectId), then apply the tampering lever. A
+ * hand-shaped item would not exercise the real checks. The item carries no
+ * author signature; authorship is the deal's author.
  */
 const mkItem = (genesis: string, opts?: ItemOpts) => {
   const signer = opts?.signer ?? AUTHOR;
@@ -689,11 +690,6 @@ const mkItem = (genesis: string, opts?: ItemOpts) => {
   const item: Record<string, any> = {
     public: pub,
     objectId: digest,
-    proof: {
-      type: 'eip712',
-      signer: signer.address,
-      signature: signer.signingKey.sign(digest).serialized,
-    },
     encryption,
     body,
   };
@@ -1182,7 +1178,7 @@ const PWNED_BODY = jcs({ title: 'pwned', slug: 'pwned', content: 'pwned' });
 /** Real deal cid, FAKE body, honest `public` block (so only the hash check catches it). */
 const forgedItem = (genesis: string) => mkItem(genesis, { body: PWNED_BODY });
 
-/** Whole-item forgery: the attacker's OWN public block (author, hash, proof, objectId). */
+/** Whole-item forgery: the attacker's OWN public block (author, hash, objectId). */
 const forgedWholeItem = (genesis: string) =>
   mkItem(genesis, { signer: ATTACKER, body: PWNED_BODY });
 

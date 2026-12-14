@@ -94,8 +94,9 @@ export const addAndSignMetadata = async (
     schema.dateModified = contentInfo.modifiedDate;
   }
 
-  // Author (provenance). The author's EIP-712 proof is nested HERE, not on
-  // the top-level proof — the top-level proof is the PKP's DataIntegrityProof.
+  // Author (provenance). The node names the author Safe and nothing more:
+  // authorship is the chain record, and the manuscript carries no signature.
+  // The top-level proof is the PKP's DataIntegrityProof.
   //
   // The identifier is a CAIP-10 account id: the chain, then the author Safe's
   // address exactly as the item carries it (a checksummed address is emitted
@@ -116,22 +117,6 @@ export const addAndSignMetadata = async (
     // document, and when it was born, do not change on republication.
     if (contentInfo.author.createdAt) {
       author.dateCreated = contentInfo.author.createdAt;
-    }
-
-    if (contentInfo.author.proof) {
-      const authorProof = contentInfo.author.proof;
-      // The item's `objectId` is a SIBLING of `proof`, not part of it (a real
-      // mint emits proof = {type, signer, signature}). Render copies it onto
-      // the nested proof — falling back to the contentInfo sibling here — so
-      // the page carries the exact digest the author signed and a reader can
-      // verify the attestation without re-fetching the item.
-      const objectId = authorProof.objectId ?? contentInfo.objectId;
-      author.proof = {
-        type: authorProof.type,
-        ...(objectId ? { objectId } : {}),
-        signer: authorProof.signer,
-        signature: authorProof.signature,
-      };
     }
 
     schema.author = author;

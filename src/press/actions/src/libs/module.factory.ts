@@ -3,7 +3,6 @@ import { catFile } from './ipfs.factory';
 import {
   HASH32_RE as INTEGRITY_HASH32_RE,
   inspectItemIntegrity,
-  inspectItemIntegrityVerified,
   isValidContentItem,
   skipReason,
   storedBody,
@@ -93,7 +92,7 @@ const toEntry = (e: any): Entry => ({
 /**
  * A content item as read from IPFS.
  *
- * Newer items are the full canonical content item (objectId/proof plus
+ * Newer items are the full canonical content item (objectId plus
  * public.plaintextHash/specVersion/mediaType). Legacy items predate that
  * envelope, so those identity fields are OPTIONAL here while the fields the
  * render path has always read (public.author …) stay required.
@@ -104,12 +103,11 @@ const toEntry = (e: any): Entry => ({
  */
 export type StoredContentItem = Omit<
   S2SContentItem,
-  'objectId' | 'proof' | 'public' | 'body'
+  'objectId' | 'public' | 'body'
 > & {
   body?: string;
   bodies?: Record<string, string>;
   objectId?: string;
-  proof?: S2SContentItem['proof'];
   public: Partial<Omit<S2SPublicContent, 'author'>> &
     Pick<S2SPublicContent, 'author'> & {
       /**
@@ -137,9 +135,9 @@ export interface PlaintextHashCarrier {
 }
 
 /**
- * The stored item failed the integrity verdict — it is not what the author
- * signed (see item-integrity.ts: author binding, plaintextHash, objectId
- * digest, proof signer). Thrown by the direct read path
+ * The stored item failed the integrity verdict — it is not what the ledger
+ * records (see item-integrity.ts: author binding, plaintextHash, objectId
+ * digest). Thrown by the direct read path
  * (fetchItemById/fetchById); callers must fail the job instead of rendering or
  * republishing unverified content. The message names the verdict code.
  *
@@ -162,7 +160,7 @@ export class ContentIntegrityError extends Error {
 export type ItemFailureKind =
   /**
    * The item arrived and failed the integrity verdict: a hash / author /
-   * objectId / proof check did not hold. Never served; see item-integrity.ts.
+   * objectId check did not hold. Never served; see item-integrity.ts.
    */
   | 'integrity'
   /** The item could not be read at all (IPFS cat, JSON parse, malformed item). */
@@ -216,9 +214,9 @@ export const publicLabel = (specVersion: unknown, label: unknown): string | unde
     : undefined;
 
 /**
- * Items the direct path serves WITHOUT a full proof — one log line per verdict
- * code per invocation (a Lit Action module is created per render, so this is
- * per render, not per item).
+ * Items the direct path serves as a doubt — one log line per verdict code per
+ * invocation (a Lit Action module is created per render, so this is per render,
+ * not per item).
  */
 const warnedWeakVerdicts = new Set<ItemIssueCode>();
 
@@ -241,10 +239,10 @@ const warnedWeakVerdicts = new Set<ItemIssueCode>();
  * substitutes a blob (or a lying `/api/v0/cat` response) is indistinguishable
  * from an honest one *before* these checks. The archive path is not weaker
  * here either: its pointer is writeable AND its bytes come from the same
- * gateway. Both paths therefore rest on the same three things — the author
- * binding from the chain, the author's signature, and the plaintext hash — and
- * on neither is the check "defence in depth". That is why 'signature-not-author'
- * is a live residual for anyone who controls the gateway (see item-integrity.ts).
+ * gateway. Both paths therefore rest on the same two things — the author
+ * binding from the chain and the plaintext hash, with the objectId tying the
+ * public block to the digest — and on neither is the check "defence in depth".
+ * A gateway that controls the bytes is bounded by those checks alone.
  *
  * WEAKER PATH, BY DESIGN (served, logged once per code per invocation):
  *   - 'encrypted'            — ciphertext body; check the plaintext after
@@ -254,55 +252,13 @@ const warnedWeakVerdicts = new Set<ItemIssueCode>();
  *   - 'hash-malformed' / 'objectid-malformed' — present but not a digest: a
  *                              third-party writer with another encoding must not
  *                              have their content erased forever;
- *   - 'signature-unrecoverable' / 'signature-not-author' — contract wallet or
- *                              no typed-data signer in this runtime (closing the
- *                              latter needs an on-chain isOwner read).
+ *   - 'objectid-uncheckable' — no typed-data hash function in this runtime.
  * Those items are served and reported as doubts, never as tampering. A
  * 'mismatch' is never served: collections skip it (kind 'integrity'), and
  * fetchById/fetchItemById throw {@link ContentIntegrityError}.
  */
 export const checkItemIntegrity = (entry: Entry, item: StoredContentItem): ItemCheck =>
   itemCheckFromVerdict(entry, inspectItemIntegrity(item, entry.author));
-
-/**
- * The same check with the ERC-1271 proof settled on chain.
- *
- * A Safe-signed item's proof cannot be judged offline (see item-integrity.ts:
- * 'signature-1271-unchecked'), and the direct read path is where the item is
- * the SUBJECT of the job — publishing or rendering exactly this content — so
- * it pays one `isValidSignature` read per item rather than serving it doubted.
- * Collection paths keep the cheap verdict: they render many items inside the
- * session's request budget, and their items are already bound by the author
- * address on the chain.
- */
-export const checkItemIntegrityOnChain = async (
-  entry: Entry,
-  item: StoredContentItem,
-  rpcs?: string[],
-): Promise<ItemCheck> =>
-  itemCheckFromVerdict(
-    entry,
-    await inspectItemIntegrityVerified(item, entry.author, async (proof) => {
-      // One eth_call to the signing wallet, through the cached read path (so a
-      // repeated check of the same (wallet, digest, signature) is free inside
-      // the invocation). A wallet answers with the ERC-1271 magic value only
-      // when it accepted this exact digest.
-      const magic = await evmRead(
-        'L2',
-        proof.signer,
-        ERC1271_ABI,
-        'isValidSignature',
-        [proof.digest, proof.signature],
-        rpcs,
-      );
-      return String(magic).toLowerCase() === ERC1271_MAGIC;
-    }),
-  );
-
-/** The one method an ERC-1271 wallet must answer for a stored item's proof. */
-const ERC1271_ABI = ['function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)'];
-/** Safe's magic return value; the only answer that counts as acceptance. */
-const ERC1271_MAGIC = '0x1626ba7e';
 
 const itemCheckFromVerdict = (
   entry: Entry,
@@ -349,7 +305,6 @@ export const resetIntegrityWarningLatch = (): void => warnedWeakVerdicts.clear()
 export const readItemByEntry = async (
   entry: Entry,
   gateway?: string,
-  rpcs?: string[],
 ): Promise<ItemRead> => {
   let parsed: unknown;
   try {
@@ -387,7 +342,7 @@ export const readItemByEntry = async (
   }
   const item = parsed;
 
-  const check = await checkItemIntegrityOnChain(entry, item, rpcs);
+  const check = checkItemIntegrity(entry, item);
   if (!check.ok) {
     // Same taxonomy as the archive path (data.ctrlr causeOf): an item that
     // cannot be read (malformed) is 'unavailable'; an item that arrived and is
@@ -434,7 +389,7 @@ export const readItemByEntry = async (
 // IDENTITY IS CARRIED ALONGSIDE the legacy flat fields (additively — every
 // pre-existing field keeps its name and value): a page must be able to say
 // WHICH version (cid/objectId) and WHICH plaintext (plaintextHash) it renders.
-// Legacy items may omit objectId/proof/plaintextHash/specVersion/mediaType; a
+// Legacy items may omit objectId/plaintextHash/specVersion/mediaType; a
 // missing identity field is simply absent from the result, never thrown on and
 // never defaulted (the schema check stays where it is).
 export const toBody = (entry: Entry, item: StoredContentItem): any => {
@@ -445,7 +400,6 @@ export const toBody = (entry: Entry, item: StoredContentItem): any => {
     plaintextHash: p.plaintextHash,
     specVersion: p.specVersion,
     mediaType: p.mediaType,
-    proof: item.proof,
   };
   // The two flat dates come from the SIGNED dates, never from the chain
   // Entry.timestamp: the chain says when the deal was recorded, the envelope
@@ -557,7 +511,7 @@ export const fetchItemById = async (
   const entry = await getLatestEntry(genesis, publicationModule, rpcs);
   if (!entry.cid) return undefined;
 
-  const read = await readItemByEntry(entry, gateway, rpcs);
+  const read = await readItemByEntry(entry, gateway);
   if (!read.ok) {
     if (read.kind === 'integrity') {
       throw new ContentIntegrityError(read.reason, entry.genesis, entry.cid);

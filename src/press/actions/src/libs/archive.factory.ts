@@ -44,7 +44,7 @@ export {
 // INTEGRITY — see libs/item-integrity.ts
 // ---------------------------------------
 // What makes a stored item trustworthy (author binding, plaintext hash,
-// objectId digest, proof signer) is defined ONCE in `item-integrity.ts`, which
+// objectId digest) is defined ONCE in `item-integrity.ts`, which
 // documents what each check proves, what it does not, and the residuals. This
 // module only wires that verdict to the cache: a 'mismatch' entry is never
 // served, it is reported as a MISS and refetched from the on-chain cid. The

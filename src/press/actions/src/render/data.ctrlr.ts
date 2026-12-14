@@ -35,7 +35,6 @@ import { createPath } from '../libs/paths';
 import {
   S2SBodyEncrypted,
   S2SBodyPlain,
-  S2SProof,
   type AnyS2SContentItem,
 } from '../../../../shared/dist/manuscript/types';
 
@@ -48,7 +47,7 @@ export { createPath };
  * Identity fields that belong to the signed content item and must survive the
  * encrypted → decrypted transition: `plaintextHash` is the author-signed digest
  * of the body (what the post-decryption check compares against), and
- * `objectId`/`cid`/`specVersion`/`mediaType`/`proof` are what a verifier or the
+ * `objectId`/`cid`/`specVersion`/`mediaType` are what a verifier or the
  * render result needs to describe the item it actually rendered.
  *
  * Declared LOCALLY on purpose: `S2SBodyPlain`/`S2SBodyEncrypted` live in
@@ -62,7 +61,6 @@ export interface S2SBodyIdentity {
   plaintextHash?: string;
   specVersion?: string;
   mediaType?: string;
-  proof?: S2SProof;
 }
 
 /**
@@ -94,7 +92,6 @@ const copyIdentity = (body: S2SBodyIdentity): S2SBodyIdentity => {
   if (body.plaintextHash !== undefined) out.plaintextHash = body.plaintextHash;
   if (body.specVersion !== undefined) out.specVersion = body.specVersion;
   if (body.mediaType !== undefined) out.mediaType = body.mediaType;
-  if (body.proof !== undefined) out.proof = body.proof;
   return out;
 };
 
@@ -734,7 +731,7 @@ const fetchCollectionsFromArchive = async (
       // Shape first, then integrity — the same policy maintain-cache uses
       // (judgeRefetchedItem). A null/array/string cat result must not be
       // mislabelled "retrieval failed", and a body that is not bound to the
-      // author (author binding + plaintextHash + objectId + proof) is never
+      // author (author binding + plaintextHash + objectId) is never
       // served, even from the content-addressed cid: a cat is not authorship.
       const verdict = judgeRefetchedItem(item, entry.author, entry.genesis, entry.cid);
       if (!verdict.usable) {

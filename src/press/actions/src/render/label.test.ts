@@ -126,14 +126,7 @@ const envelope = (pub: ReturnType<typeof publicV2>) => {
     S2S_TYPES_V2 as never,
     buildSigningViewV2(pub as never),
   );
-  return {
-    objectId: digest,
-    proof: {
-      type: 'eip712' as const,
-      signer: AUTHOR.address as `0x${string}`,
-      signature: AUTHOR.signingKey.sign(digest).serialized as `0x${string}`,
-    },
-  };
+  return { objectId: digest };
 };
 
 /** Storage v3, encrypted: the `s2s` body is ciphertext, so no title is readable. */
@@ -165,11 +158,6 @@ const v1ItemWithStrayLabel = (label: string) => {
   return {
     public: pub,
     objectId: digest,
-    proof: {
-      type: 'eip712' as const,
-      signer: AUTHOR.address as `0x${string}`,
-      signature: AUTHOR.signingKey.sign(digest).serialized as `0x${string}`,
-    },
     encryption: false,
     bodies: { s2s: bodyJson },
   };
@@ -250,12 +238,11 @@ describe('toBody — the public label reaches the template', () => {
     });
   });
 
-  it('does not change objectId or the signature — the label is unsigned', () => {
+  it('does not change objectId — the label is unsigned', () => {
     const withLabel = encryptedItem('Field notes');
     const without = encryptedItem();
 
     expect(withLabel.objectId).toBe(without.objectId);
-    expect(withLabel.proof.signature).toBe(without.proof.signature);
     // And the verdict is the same 'encrypted' doubt either way, not a mismatch.
     expect(inspectItemIntegrity(withLabel, AUTHOR.address)).toMatchObject({
       level: 'unverifiable',
