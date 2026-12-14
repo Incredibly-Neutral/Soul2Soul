@@ -98,14 +98,15 @@ site as a whole, not to a listing of pages that could disagree with it.
 
 Built as actions executed inside a TEE enclave (Lit V3, Chipotle): the key is derived in-sandbox and
 never leaves it, and the key, the permitted action CIDs and the usage key are bound on the ledger as
-a Lit Group on Base. The actions are bundled deterministically and registered by the hash of their
-build.
+a Lit Group on Base.
 
 The actions are `prep`, `render`, `update`, `maintain-cache`, `repoint-archive`, `render-dev`,
-`encrypt` and `decrypt`. `prep` builds the job list, `render` turns one manuscript into one page,
-`update` assembles the tree and records its root. `encrypt` seals a body under the PKP and returns
-the ciphertext. `decrypt` opens an author's draft: it asks GATES-1's gate, reads the draft entry at
-the block the gate judged it at, cats that entry's CID, parses the item's `s2s` body as JSON
+`encrypt` and `decrypt`. Seven are Lit actions, bundled deterministically and registered by the hash
+of their build; `render-dev` is built and pinned the same way but is not registered, because it runs
+on the Bun runner with no key. `prep` builds the job list, `render` turns one manuscript into one
+page, `update` assembles the tree and records its root. `encrypt` seals a body under the PKP and
+returns the ciphertext. `decrypt` opens an author's draft: it asks GATES-1's gate, reads the draft
+entry at the block the gate judged it at, cats that entry's CID, parses the item's `s2s` body as JSON
 (`bodies.s2s` on a v3 item, `body` on a v1/v2 item; an item carrying neither, or one that does not
 parse, is refused), decrypts it, and releases the plaintext only if it hashes to
 `public.plaintextHash`. `maintain-cache` and `repoint-archive` maintain the per-publication cache
@@ -115,16 +116,17 @@ key or upload, for the starter dev kit.
 ## Readings
 
 - **PRESS-8's colophon** is the signed JSON-LD block the renderer injects into every page: a SHA-256
-  of the hashed page region, the manuscript's genesis and CID, the author Safe the publication
-  module's `authorOf(genesis)` names, the publication's identity, and the publication module as the
-  licence. The genesis record is the page's authorisation: `authorOf(genesis)` names the Safe. The hash
+  of the hashed page region, the manuscript's genesis and, when the item carries a plaintext hash,
+  that hash and, when it has one, the item's CID, the author Safe the publication module's
+  `authorOf(genesis)` names, the publication's identity, and the publication module as the licence.
+  The genesis record is the page's authorisation: `authorOf(genesis)` names the Safe. The hash
   covers the page *without* the colophon, and the colophon is inserted outside the hashed region by
   construction, so signing does not invalidate the hash it carries.
 - **PRESS-9's "one hash"** is an IPFS directory root: the press assembles the site as a directory in
   a mutable filesystem, pins it, and writes the resulting root CID as `contenthash_wrapped` on the
   publication's name. The directory CID is a Merkle root over every page and asset, which is the
   property PRESS-9 asks for; the press does not assemble a Merkle tree of its own.
-- **PRESS-3's "the press signs itself"** — the write transaction is signed by the press's own key,
+- **PRESS-9's "the press signs itself"** — the write transaction is signed by the press's own key,
   never by an operator's, and the same key signs the colophon.
 
 ## Additions
@@ -137,7 +139,7 @@ absent from the public docs.
   attestation checkable rather than trustable; it is not a protocol requirement, since a protocol
   cannot require a particular build system.
 - **A page may be built with content missing.** Data failures are classified (config, template,
-  content); config and template failures fail the build, and so does a failed signature on a
+  data); config and template failures fail the build, and so does a failed signature on a
   publish, because a published page without its colophon is not a page. Unavailable content items
   are dropped from the page and reported. Template failures include a missing referenced partial
   and a render that produces nothing, so a page is never published with its header, footer or body
@@ -185,16 +187,17 @@ press decision may key on a label: it is unsigned, so any relayer can rewrite it
   public, and the reader gate never sees it. The invariant stands; the implementation is behind it.
 - **PRESS-6 is unbuilt for configuration.** The renderer prefers the config recorded on the module
   when no CID is supplied, but it accepts a config CID from the request and never compares it with
-  the recorded one. Everything the config controls — templates, assets, locale paths, aliases — can
-  therefore be chosen by whoever triggers the build, and the page that results still carries a valid
-  press signature. The templates themselves are fetched by content address, as required; it is the
-  choice of *which* config that is unguarded.
+  the recorded one. The templates, template paths, locale paths and the paths a page takes can
+  therefore be chosen by whoever triggers the build, and the page that results still carries a
+  valid press signature. The templates themselves are fetched by content address, as required; it
+  is the choice of *which* config that is unguarded. The update action reads the recorded config
+  for the assets and aliases it writes, so those are not the request's to choose.
 
 ## Not yet established
 
-- **PRESS-1's sealing.** That the code hashes are bound on the ledger and named in every page is
-  checkable, and is implemented. Whether the runtime keeps the code and keys hidden from its
-  operator is a property of the deployment, not of this repository.
+- **PRESS-1's sealing.** That the action CIDs are bound on the ledger and the render action's CID
+  is named in every page is checkable, and is implemented. Whether the runtime keeps the code and
+  keys hidden from its operator is a property of the deployment, not of this repository.
 - **PRESS-2's operator set.** Who runs the runtime, how they are chosen and what makes collusion
   unrealistic is a governance fact. Nothing in the repository selects or constrains them.
 - **PRESS-5's "published by governance".** The registration path exists — builds are pinned, hashed
