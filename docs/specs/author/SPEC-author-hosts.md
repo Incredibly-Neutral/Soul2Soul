@@ -40,7 +40,7 @@ so each host also says who signed, and every host that exists today signs as the
 signatures, and every Lit input carries `signatureScheme: 'erc1271'`. The obsidian plugins:
 `PermissionlessSafeService.signMessage` hashes the message and signs that digest through
 `signSafeMessage`, so the render call passes the Safe's packed signature, the Safe address and
-`'erc1271'`, and manuscripts sign through `asSafeSigner()`. One key is held, so a Safe above
+`'erc1271'`. One key is held, so a Safe above
 threshold 1 refuses before signing and names the Safe app. `safe-app`: `signAsSafe` turns on
 off-chain signing, has the SDK sign the message, and reads the collected signature back with
 `getOffChainSignature`; the render call passes `'erc1271'`, and there is no EOA fallback. The

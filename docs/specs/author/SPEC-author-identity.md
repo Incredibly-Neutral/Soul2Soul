@@ -285,7 +285,8 @@ the plugin bundle — part of this package's code.
   Obsidian to enable encryption.
 - **A Safe above threshold 1 refuses in the plugin.** `PermissionlessSafeService.signMessage` packs
   one owner signature and throws when the Safe's `getThreshold()` is above 1, naming the Safe app;
-  the remaining owners sign there. `asSafeSigner()` is the same path for manuscripts.
+  the remaining owners sign there. A manuscript takes no signature; the Safe's append transaction
+  is the authorisation.
 
 ## Safe-to-change vs do-not-touch
 

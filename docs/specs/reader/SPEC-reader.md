@@ -103,6 +103,10 @@ Everything else a reader needs lives outside this folder, and mostly inside the 
 - **READER-4 has no verifier at all.** The pointers are present and the comparisons are specified in
   the note above; no code performs them. The author pointer is a chain read, not a signature check:
   a page can name a Safe that `authorOf(genesis)` does not return.
+- **A version after the first is unanchored.** The press refuses a first-version item whose objectId
+  is not the genesis, but the ledger stores only the genesis, so a later version has no on-chain
+  digest to compare. A reader cannot tie such a body to the record, and a press reading through a
+  gateway it does not trust cannot either. Closing it needs the objectId per version on chain.
 - **There is no serving path.** A service that resolved a publication's name and served the site
   behind it existed in this repository and has been deleted; the tree now contains nothing that
   turns a name into the pages a reader reads. The protocol does not require one — any host that

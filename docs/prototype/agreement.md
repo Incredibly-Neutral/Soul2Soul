@@ -22,7 +22,7 @@ The module holds agreements, pending offers and the lists, and nothing else: no 
 
 ## Shape
 
-An agreement is a genesis id and a list of versions. The genesis id is the digest the author signed on the manuscript's first version, so the key to an agreement is a commitment the author made, not a number the contract hands out. Each version is a CID and the time it was added. A revision appends a version, and the latest version becomes the current one; nothing is replaced. The ledger records who appended each version.
+An agreement is a genesis id and a list of versions. The genesis id is the digest of the manuscript's first version, appended by the author's Safe, so the key to an agreement is a commitment the author made, not a number the contract hands out. Each version is a CID and the time it was added. A revision appends a version, and the latest version becomes the current one; nothing is replaced. The ledger records who appended each version.
 
 ## Methods
 

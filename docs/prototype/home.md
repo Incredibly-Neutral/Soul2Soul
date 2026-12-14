@@ -21,7 +21,7 @@ Its press is open code running on sealed hardware that not even its owners can s
 
 - Anyone can start a publication with little effort, alone or with others.
 - An author can end an agreement alone, at once, on a public ledger, and request a rebuild of the pages without the work.
-- Every page carries proof of who wrote it, that both sides consented, and that it hasn't changed.
+- Every page names its author, the agreement it was built under, and a hash of itself.
 - Authors keep their work when they leave. A publication keeps its authors only while they choose to stay.
 
 What remains is trust in that hardware, and in its owners not to collude. Beyond that, the design assumes the worst of whoever runs a publication and whoever hosts its pages, and is built to hold against both. It is not built to hold against a state-level adversary.

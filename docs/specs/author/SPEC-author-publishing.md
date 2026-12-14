@@ -80,10 +80,10 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
   `noOpEncrypt` (`content.ctrlr.ts:174`), so the body is stored as a plain JSON string and
   `S2SContentItem.encryption` comes out `false` — `shared/src/identity/sign-content.ts:104` derives
   the flag from the encrypt function's identity, not from the frontmatter (which `parseNote`
-  parses into `encryption` and nothing here acts on) → `uploadToKubo(signedItem, kuboUrl)` →
+  parses into `encryption` and nothing here acts on) → `uploadToKubo(item, kuboUrl)` →
   `makeOffer(objectId, cid)` (the single append+deal tx in V2 — no separate grant tx) → if
   rendering, `renderCalls(... litUsageKey ...)` → **fire-and-forget** `backupToProviders`
-  (filebase/pinata pins + `runFilecoinLeg` → `uploadJson(signedItem, [pubSafe, authorEoa], 'article')`,
+  (filebase/pinata pins + `runFilecoinLeg` → `uploadJson(item, [pubSafe, authorEoa], 'article')`,
   whose CID mismatch surfaces as an `onFilecoinMismatch` Notice). Durability never blocks the flow.
 - **Licensing:** `grantLicense`/`acceptLicense`/`revokeLicense` exist on the module contract, but
   neutralpress has no call site for any of them — the deal is recorded by `makeOffer` and the read
@@ -123,11 +123,11 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
   re-run / recovery story.
 - **`contentId` ⇄ frontmatter contract:** the note's genesis/objectId (bytes32) is written back
   to frontmatter as `content_id` (the Lens post-id era is over — `main.ctrlr.ts:313`
-  `genesis = signedItem.objectId`); the render pipeline fetches by it as a genesis (`prep`
+  `genesis = item.objectId`); the render pipeline fetches by it as a genesis (`prep`
   `fetchById`→`getLatest(bytes32)`). Don't break this round-trip — a non-bytes32 value breaks ABI
   encoding at `getLatest`.
 - **Encryption ⇄ frontmatter contract:** `publishContent` writes `encrypted` on every publish with the
-  state the publish produced — `signedItem.encryption`, the flag that drove the body, not a second
+  state the publish produced — `item.encryption`, the flag that drove the body, not a second
   read of the note. Written as a real YAML boolean, never the string `'false'` (truthy, so it would
   encrypt the next publish). The value records the last publish; the author edits it to change the
   next one. `parseNote` reads `encrypted` first, then the pre-rename `encryption`, so an old note

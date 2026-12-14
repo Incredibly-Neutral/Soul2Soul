@@ -15,7 +15,7 @@
 ## Responsibility
 
 `shared` holds the **pure orchestration and primitives** for authoring: note parsing, tag → publication
-resolution, signed-content building, revoke-path derivation, publication-safe deployment sequencing,
+resolution, content building, revoke-path derivation, publication-safe deployment sequencing,
 the render orchestrator, and the injected-dependency interfaces. It holds **no** runtime adapters —
 no env, no key handling, no chain client, no process, no filesystem. Each host supplies those.
 
