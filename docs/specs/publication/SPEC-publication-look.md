@@ -8,8 +8,9 @@
 > **Type:** component spec for the template kit and the config build, wherever the kit lives — it is a
 > **standalone repo** (`github.com/Joera/website-starter`), not a monorepo package.
 >
-> **Audited against live code:** `website-starter` at `dde6b0f` (2026-10-29); builders at `85e9671`
-> (2026-10-30).
+> **Audited against live code:** 2026-12-14 for the `mapping.json` fields
+> (`src/shared/src/publication/types.ts`); `website-starter` at `dde6b0f` (2026-10-29); builders at
+> `85e9671` (2026-10-30).
 >
 > **Folded from:** `SPEC-website-starter` (all sections), plus the ripples-vs-collections section of
 > `SPEC-protocol-actions` and the `mapping.json` verbatim gotcha from `SPEC-safe-app`.
@@ -48,9 +49,9 @@ The starter's file, in full:
 {
   "templateConfig": [
     { "reference": "home",    "file": "home",    "path": "/",
-      "collection": { "slug": "chapters", "filters": [{ "postType": "chapter" }], "sortBy": "position" } },
+      "collections": [{ "slug": "chapters", "filters": [{ "postType": "chapter" }], "sortBy": "position" }] },
     { "reference": "chapter", "file": "chapter", "path": "/{slug}/",
-      "collection": { "slug": "chapters", "filters": [{ "postType": "chapter" }], "sortBy": "position" } }
+      "collections": [{ "slug": "chapters", "filters": [{ "postType": "chapter" }], "sortBy": "position" }] }
   ],
   "ripples": []
 }
@@ -65,7 +66,7 @@ Four things about this file decide how a publication behaves:
 2. **`path` is a template, not a literal.** `/` is the root page; `{slug}` is substituted per item *only
    when the item is not encrypted*. Everything else is literal. No locale prefix unless `localePaths`
    exists in the config.
-3. **`collection`** (singular, in the starter) is the in-page data pull: fetch the publication's deals,
+3. **`collections`** is the in-page data pull, one entry per slug: fetch the publication's agreements,
    match `filters`, sort by `sortBy`, inject under `slug` so a template can iterate
    `{{#each chapters}}`. Direction is part of this mapping contract: `sortDirection` is optional
    (`"asc"` | `"desc"`), and absent means ascending, so a date-ordered collection that wants newest
@@ -87,7 +88,7 @@ Frequently conflated; they compose but they are different.
 | | collection | ripple |
 |---|---|---|
 | what | data pulled **into** a page while it renders | a rule that **other pages must be re-rendered** |
-| declared on | `templateConfig.collection` | `ripples[]` |
+| declared on | `templateConfig.collections[]` | `ripples[]` |
 | effect | the content of one page | additional *jobs* |
 | example | the home page lists chapters | publishing a chapter re-renders home |
 

@@ -27,9 +27,9 @@ Total ~38k LOC. Specs are authoritative for *what/why*; this map is the *where*.
 
 - **0xobsidian** — `src/eth/` (Safe + chains + viem/waap), `src/filecoin/`, `src/ipfs/` (pinata/kubo), `src/keystore/`, `src/user/` (author modal, ens), `src/main.ctrlr.ts`.
 - **neutralpress** — `src/content/` (note/vault base), `src/publication/` (service, config, ens, github, tx-runner adapter), `src/factories/`, `src/ui/` (modals), `src/protocol.abi.ts`.
-- **protocol** — `contracts/contracts/*.sol` (ENS registry, resolver w/ CCIP, publication modules V1/V2, records module), `actions/src/` (`prep/`, `render/`, `renderer/`, `update/` + libs: evm, gates, decrypt, ipfs, module/protocol factories), `ccip_gateway/`, `serverless/`, `scripts/` (`lit/`, `filecoin/`, `ens/`). Note: `generated/` + `contracts/generated/` are typechain output — excluded from dumps.
+- **protocol** — `src/publication/contracts/src/*.sol` (publication and records modules, factory, proxy) + `src/publication/ens-contracts/src/*.sol` (open-subdomain registry, resolver w/ CCIP), `src/press/actions/src/` (`prep/`, `render/`, `renderer/`, `update/`, `decrypt/`, `encrypt/`, `maintain-cache/`, `repoint-archive/`, `render-dev/` + `libs/`: evm, gates, ipfs, module/protocol factories), `src/reader/gateway/` (CCIP gateway), `src/press/serverless/`, `src/press/scripts/` (`lit/`, `filecoin/`, `ens/`). Note: `generated/` + `contracts/generated/` are typechain output — excluded from dumps.
 - **safe-app** — `src/components/` (s2s-app + tab components), `src/state/` (deal/protocol/record/safe/storage/ui/web stores), `src/lib/` (evm, protocol-integration, safe-integration, ipfs factories), `src/filecoin/car-builder.ts`.
-- **shared** — `src/identity/` (jcs, sign/verify, contract-id), `src/lit/` (`actions/` encrypt+helpers, `gates/` can_publish/can_read, lit.service), `src/publication/` (assets/config builders, validation, tx-runner), `src/rendering/` (action-io, sequence, fixtures), `src/protocol/` (constants, schemas, types), `src/contracts/`, `src/ipfs/`, `src/content/`, `src/metadata/`.
+- **shared** — `src/manuscript/` (content-item types; `identity/`: jcs, signing-view, sign-content, verify-content, contract-id, author-address), `src/gates/` (can_publish, can_read, can_preview, can_reset, modules), `src/lit/` (`actions/` encrypt+helpers, lit.service), `src/signature/` (SafeMessage verification), `src/publication/` (assets/config builders, validation, tx-runner), `src/rendering/` (action-io, sequence, fixtures), `src/protocol/` (constants, schemas, types), `src/cid-view/`, `src/authoring/`, `src/contracts/`, `src/ipfs/`, `src/content/`, `src/metadata/`.
 - **website-starter** — `templates/` (home/page/post + partials), `scss/` (basics + styleguide), `scripts/` (upload, abi, ipfs, pinata, local-config-builder), `node-css-inject/`.
 - **cid-mirror** — `src/` (`api/`, `ipfs/` incl. vendored `contenthash.ts`, `ens.ts`, `mirror.ts`, `config.ts`), `tests/`, `Dockerfile`, `docker-compose.yml` (bind-mount `./webcontent` for nginx). Standalone npm package; reuses vendored `shared/src/ipfs/contenthash.ts` + kubo RPC patterns.
 
@@ -58,7 +58,7 @@ protocol/
 safe-app/
   public/  src/{components,filecoin,lib,state,styles,types,utils}/  src/main.ts  index.html  vite.config.ts
 shared/
-  src/{content,contracts,ens,filecoin,helpers,identity,ipfs,lit/{actions,gates},metadata,pin,protocol,publication,rendering}/  src/index.ts  src/lit-actions.ts  src/safe-app.ts
+  src/{authoring,cid-view,content,contracts,ens,filecoin,gates,heal,helpers,ipfs,lit/actions,manuscript/{identity},metadata,pin,protocol,publication,rendering,signature}/  src/index.ts  src/lit-actions.ts  src/safe-app.ts  src/rpc.ts
 website-starter/
   ai-rules/  assets/  css/  node-css-inject/  scripts/  scss/{basics,styleguide}/  templates/{partials,*.handlebars}
 cid-mirror/

@@ -4,10 +4,13 @@
 > [SPEC-author-cli](SPEC-author-cli.md) (the binary this plugin spawns).
 >
 > **Type:** host specification — describes the `nvim-s2s/` package, the *editor* host that drives
-> the headless binary from [SPEC-author-cli](SPEC-author-cli.md). Nothing is built yet.
+> the headless binary from [SPEC-author-cli](SPEC-author-cli.md).
 >
-> **Status:** DESIGN — decisions taken 2026-10-22 (see [Decisions](#decisions)). Next gate is the
-> scaffold + the fake-binary test harness; no Lua exists in the repo yet.
+> **Status:** IMPLEMENTED — the plugin is `src/author/nvim-s2s/`, pure Lua with no build step; the
+> format/state tests and the fake-binary harness run under `nvim --headless`. One action is
+> miswired: `:S2S propose` spawns `author propose` (`src/author/nvim-s2s/lua/s2s/init.lua:435`), a
+> verb the CLI does not register (`src/author/author-cli/src/commands/index.ts:57-61`); the action
+> is `author offer`.
 >
 > **Companion:** [SPEC-author-cli](SPEC-author-cli.md) — the **Binary API reference** section is
 > the fixed contract this plugin is built against. Where the two disagree, the binary wins.
@@ -17,7 +20,7 @@
 ## The one-paragraph model
 
 `nvim-s2s` is a **thin wrapper**: it spawns `s2s`, passes an absolute note path plus flags, reads
-the single JSON document on stdout, and formats it for the editor. It is deliberately **dumb about
+the JSON result on stdout, and formats it for the editor. It is deliberately **dumb about
 s2s semantics** — it never parses markdown or frontmatter, never resolves publications, never
 derives or reads a CID, never reads `s2s` config. Every domain question is answered by the binary
 (including "what is the CID of this note" — the answer lives in the note's frontmatter, written
@@ -32,7 +35,7 @@ Locked 2026-10-22 (the handoff's open §0 questions):
 |---|---|---|
 | 1 | `--cid`: explicit flag vs. frontmatter | **Frontmatter.** `upload` writes `cid` back; `offer` falls back to it, `--cid` overrides. The plugin holds **no** CID state. |
 | 2 | Neovim runtime floor | **0.10** (`vim.system`, `vim.ui.open`, `vim.notify` with replaceable id). No `jobstart` fallback. The dev VM runs **0.12.6**. |
-| 3 | Where the plugin lives | **`nvim-s2s/` at the s2s repo root**, pure Lua, no build step, `dir`-installable. Not a pnpm workspace package. |
+| 3 | Where the plugin lives | **`src/author/nvim-s2s/`**, pure Lua, no build step, `dir`-installable. Not a pnpm workspace package. |
 | 4 | CID prefill UX | Moot — there is no prefill. `:S2sPropose` needs no prompt after `:S2sUpload`. |
 | 5 | Who reads the `.md` | **Only the binary.** Lua hands over an absolute path. Non-negotiable — see [Hard rules](#hard-rules). |
 | 6 | Result-shape tolerance | Results are an **open shape**: format known fields, pass unknown scalars through, never reject extras. |
@@ -47,15 +50,15 @@ is the user's business, and the fix is `:S2sUpload`, not a plugin heuristic.
 ## Package layout
 
 ```
-nvim-s2s/
+src/author/nvim-s2s/
   README.md
-  plugin/s2s.vim            # command stubs; :S2s* dispatch via require() (lazy, no startup cost)
+  plugin/s2s.vim            # :S2S dispatcher and :S2s* aliases via require() (lazy, no startup cost)
   lua/s2s/init.lua          # public API: setup(opts), upload/propose/preview/publish/revoke/new,
                             #   config {get,set,unset,list,path}, last(buf)
   lua/s2s/spawn.lua         # the ONLY place that touches the binary
   lua/s2s/state.lua         # per-buffer last result + busy flags (UI state only)
   lua/s2s/format.lua        # pure: result table → lines/segments (unit-tested)
-  lua/s2s/commands.lua      # :S2s* definitions, <Plug> mappings, flag completion
+  lua/s2s/commands.lua      # :S2S dispatcher, :S2s* aliases, <Plug> mappings, flag completion
   lua/s2s/ui.lua            # notify wrappers, busy spinner (replaceable id), floats, quickfix
   lua/s2s/health.lua        # :checkhealth s2s
 ```
@@ -76,9 +79,12 @@ One action = one process:
 3. **Spawn** — `vim.system(argv, { text = true, cwd = cwd, timeout = <opts.timeout> }, cb)`.
    `text = true` (no manual chunk stitching). Long-running (upload/publish can take a minute):
    no artificial timeout by default; the busy indicator is the timeout.
-4. **Parse** — `stdout` is exactly one JSON document. Parse it; on parse failure surface a
-   plugin-level error that includes the **first line of stderr** and says "not a JSON result — is
-   `bin` the s2s binary?" rather than dumping raw stdout.
+4. **Parse** — locate the result document. `stdout` normally carries one JSON document; the
+   plugin takes the whole buffer when it parses, and otherwise locates a balanced `{…}` object
+   that carries `action` or `ok`, because the binary's fire-and-forget durability legs can leak
+   human progress onto stdout. On no parse, surface a plugin-level error that includes the **first
+   line of stderr** and says "not a JSON result — is `bin` the s2s binary?" rather than dumping
+   raw stdout.
 5. **Map exit code**:
 
 | exit | meaning | UI |
@@ -142,6 +148,8 @@ This is the only place the plugin cares that the note is also a file on disk.
 
 ## Commands
 
+`:S2S <action>` is the dispatcher, and the `:S2s*` names below are aliases of it.
+
 | Command | Binary call |
 |---|---|
 | `:S2sUpload` | `author upload <note> --json` |
@@ -154,6 +162,10 @@ This is the only place the plugin cares that the note is also a file on disk.
 | `:S2sLast` | no spawn — formats `state.last[buf]` |
 | `:S2sHealth` | no spawn — `health.lua` |
 | `:S2sHelp` | no spawn — prints `setup` opts + command list |
+
+The table is the binary contract. The current plugin code for `:S2S propose` sends `author propose`
+(`src/author/nvim-s2s/lua/s2s/init.lua:435`); the CLI registers only `offer`
+(`src/author/author-cli/src/commands/index.ts:57-61`), so that action fails until the spelling is fixed.
 
 - `:S2sNew` and `:S2sConfig*` pass trailing args through to the binary verbatim (no flag
   re-implementation, no validation); `flag completion` is read from the binary's `-h` output once
@@ -197,9 +209,9 @@ anything that would (publication, keys, RPC) is `s2s config`'s job and stays the
 | `format.lua` | Pure table-in/strings-out tests. Fixtures: one canned result per action (`upload`, `offer`, `preview`, `publish`, `revoke`, `publication new`), the failure envelope, an empty `{}`, and a **future-shaped** result with unknown scalars + an unknown nested object (must not error, must pass the scalars through, must drop the nested one). |
 | `spawn.lua` | Integration against a **fake `s2s`** shell script on `PATH` (or `bin = <script>`): ok / exit 1 / exit 2 / exit 3 / non-JSON stdout / empty stdout / huge stdout. Assert argv shape (note is absolute, `--json` present, trailing args in order) and cwd. No live chain, no real binary. |
 | `state.lua` | last-result-per-buffer + busy flag lifecycle (set on spawn, cleared on exit, survives buffer switch, dropped on `BufWipeout`). |
-| manual smoke | `:S2sUpload` on a fixture note against the real binary, to the point it fails on missing env (exit 1) → clean ERROR notify, no stack trace. Then `:S2sPropose` / `:S2sPreview` the same way. |
+| manual smoke | `:S2S upload` on a fixture note against the real binary, to the point it fails on missing env (exit 1) → clean ERROR notify, no stack trace. Then `:S2S preview` the same way. |
 
-Test runner: `plenary.nvim`'s busted shim, invoked as `nvim --headless -l test/run.lua`
+Test runner: a plain-Lua assert harness, invoked as `nvim --headless -l test/run.lua`
 (`-l` needs 0.9+, fine at the 0.10 floor); no external test dependency in the plugin's own runtime
 path. CI is out of scope for now — the gate is "runs in this VM's 0.12.6".
 
@@ -226,10 +238,6 @@ path. CI is out of scope for now — the gate is "runs in this VM's 0.12.6".
 
 ## Open / pending
 
-- **Author-contract identity (upstream, unscoped).** `upload` may grow a record on an author smart
-  contract plus an author-level genesis-equivalent. Nothing in this spec assumes otherwise: the
-  plugin's resize of the contract is the open-shape rule above. Re-read SPEC-author-cli when that
-  lands; the plugin should need no change.
 - **`schema: 1` envelope field** — deferred. If the binary ever returns a shape the plugin cannot
   interpret at all, this is what should be added first (then `format.lua` gets exactly one strict
   check: `schema == 1`).

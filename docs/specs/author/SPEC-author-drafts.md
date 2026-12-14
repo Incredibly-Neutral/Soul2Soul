@@ -12,8 +12,9 @@
 >
 > **Status:** the package is written and tested (`src/author/contracts`, 28 node-test cases for the
 > drafts modules) and V1 is deployed on Base — implementation `0x4Af56578974F04AF041CDE6CFB2676f9Ce96905C`, via
-> `AuthorFactory` `0xeE0edDB23909f38eA39bb441aA95ed06e63e147c`. `DraftsModuleV2` adds a per-genesis label
-> and is in this tree, not yet deployed. The previous factory
+> `AuthorFactory` `0xeE0edDB23909f38eA39bb441aA95ed06e63e147c`. `DraftsModuleV2` adds a per-genesis label;
+> `pnpm deploy:draftsv2` moves the factory's drafts pointer, and every existing proxy keeps V1
+> until its Safe sends `upgradeTo(V2)`. The previous factory
 > `0xC70eEA1E873DDa4D260f080e3b1698fBC8BD9f2E` carried no records role and is not shipped. The **per-Safe proxy is
 > installed by the CLI** (`s2s author new`, or `s2s author init` for an author that already exists),
 > which calls `createDraftsModule(safe)` and has the Safe enable the proxy — see
@@ -101,7 +102,7 @@ never reads or writes a label.
   not characters, so a label may be shorter than 128 characters in a multi-byte script and still
   fit. Appending a version neither requires a label nor changes one.
 
-The CLI writes the label where the title is already known. After a real append,
+The CLI writes the label when the note states one. After a real append,
 `s2s author upload` / `offer` / `publish` calls `setLabel(genesis, parsed.label)` as the author Safe:
 the frontmatter `label` is the manuscript's public short name, and the heading title is not. A note
 without a `label` gets no label, and `drafts list` shows its genesis instead. The value is trimmed and
@@ -319,7 +320,7 @@ The verdict carries what the gate read — the modules, the entry author and the
 the caller resolves nothing a second time and reads the entry from the module the answer came from.
 The entry read is pinned to the block when the log records one above 0, so the ciphertext opened is
 the version the verdict names; the block is provenance, not an ownership judgment. Where the log
-records no height there is nothing to pin to and the entry is read at the head. The blob's signed
+records no height there is nothing to pin to and the entry is read at the head. The blob's
 `public.author` must also equal the Safe, which is what refuses another author's genesis logged in
 this Safe's module.
 
@@ -332,12 +333,12 @@ decrypt action with the protocol PKP, the Safe the row bound and the genesis. `s
 <folder>` does the same per row and writes the result into a folder. Both resolve the same module the
 listing did, so the row a number names and the rows a pull walks are one log.
 
-The body is the author's, not the chain's: what comes back is the document that was signed, and the
-CLI rebuilds it into a note carrying the row (`genesis`, `cid`, `author`), the dates the version was
-signed with, `encrypted`, and the public block's post type, locale, tags, parent, position and label,
+The body is the author's, not the chain's: what comes back is the document that was stored, and the
+CLI rebuilds it into a note carrying the row (`genesis`, `cid`, `author`), the dates the version
+carries, `encrypted`, and the public block's post type, locale, tags, parent, position and label,
 with the body document's `custom` bag written out key for key — so that note is what the next
-`upload` appends to the same draft as its next version. What an upload derives — the proof, the
-objectId, the plaintext hash, and the new `modifiedDate` — is not in a note and is not preserved. A
+`upload` appends to the same draft as its next version. What an upload derives — the objectId, the
+plaintext hash, and the new `modifiedDate` — is not in a note and is not preserved. A
 plaintext version is copied without asking Lit, because its bytes were never closed. Nothing on the
 write side changes: the log still holds a genesis, a CID and a binding, and neither read command
 writes to it.

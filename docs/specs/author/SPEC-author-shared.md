@@ -8,30 +8,30 @@
 > owns: the pure half lives in `shared`, and the rule for what may enter that half is the load-bearing
 > part.
 >
-> **Audited against live code:** 2026-10-29.
+> **Audited against live code:** 2026-12-14.
 
 ---
 
 ## Responsibility
 
 `shared` holds the **pure orchestration and primitives** for authoring: note parsing, tag → publication
-resolution, signed-content building, revoke-path derivation, publication-safe deployment sequencing,
+resolution, content building, revoke-path derivation, publication-safe deployment sequencing,
 the render orchestrator, and the injected-dependency interfaces. It holds **no** runtime adapters —
 no env, no key handling, no chain client, no process, no filesystem. Each host supplies those.
 
 The `authoring/` module (`shared/src/authoring/`, added 2026-10-18 with the binary) is the host-agnostic
-core of that: it was extracted so `neutralpress` and `author-cli` stop carrying separate copies of the
-same note/tag/revoke logic.
+core of that. `author-cli` consumes it; `neutralpress` still carries its own `parseNote`, `ens-tags`
+and `revokedPathFor` copies.
 
 ## The `authoring/` module
 
 | file | role | consumers |
 |---|---|---|
 | `note.ts` | `parseMarkdownNote` — frontmatter + body → `ParsedNote`: `contentId, postType, locale, tags, parent, position, encryption, title, label, slug, content, summary, custom, publications, genesis, frontmatter`. `label` is the manuscript's short public name, trimmed, with a blank or non-string value resolving to `null`; it is public but outside the digest, so it is kept out of `custom` by `KNOWN_FRONTMATTER_KEYS` (in the bag it would enter the body and change the objectId), and it rides on the public part instead | author-cli (neutralpress still keeps its own `parseNote`) |
-| `tags.ts` | `--s2s` publication tags in frontmatter → target publication | neutralpress, author-cli |
-| `links.ts` | publication/site link derivation from resolved config | author-cli (lint/validate paths) |
-| `revoke.ts` | `revokedPathFor` + the locale-prefix fallback | neutralpress (revoke), author-cli |
-| `publication.ts` | `resolvePublicationSafe` / `resolvePublicationModules` / `subdomainOf` — ENS name → Safe, then module resolution: a CREATE2 factory's prediction when the `publication_factory` record is passed (the address is read before it is deployed), the Safe's `NAME()` scan otherwise, which is also the only route for a V2-created publication | all hosts |
+| `tags.ts` | `--s2s` publication tags in frontmatter → target publication | author-cli (neutralpress keeps its own `content/ens-tags.ts`) |
+| `links.ts` | publication/site link derivation from resolved config | neutralpress (`pagePathFor`, re-exported through `render/render.helper.ts`); safe-app (`previewLink`, `s2s-deals-tab.ts:958`) |
+| `revoke.ts` | `revokedPathFor` + the locale-prefix fallback | none yet — neutralpress keeps its own `revokedPathFor` in `publication/revoke.ts` |
+| `publication.ts` | `resolvePublicationSafe` / `resolvePublicationModules` / `subdomainOf` — ENS name → Safe, then module resolution: a CREATE2 factory's prediction when the `publication_factory` record is passed (the address is read before it is deployed), the Safe's `NAME()` scan otherwise, which is also the only route for a V2-created publication | author-cli |
 
 Reachability rule: `authoring/` is exported **only** from the root barrel (`shared/src/index.ts:8`)
 and deliberately **not** from `./lit-actions` — it pulls `yaml`/`marked`/`slugify`, and the action
@@ -53,17 +53,19 @@ the import list, when adding anything here.
   `S2SRipple`, `S2STemplateConfig`), Lens helpers, content types. It is an opaque dependency supplier
   to the rest: `shared` treats it as `any` at the `createTxRunner(oxo, chain)` seam
   ([SPEC-author-hosts](SPEC-author-hosts.md) AD-1).
-- **`neutralpress`** — `getManifest`, `renderwithLitActions`, `pinCidFromRemote`,
-  `postToLens`/`updateToLens`, content types, `runFilecoinLeg`, `newPublicationSafe` +
-  `buildNewPublicationDeps`, `createL1Runner`/`createL2Runner`.
-- **`author-cli`** — `parseMarkdownNote`, `extractFrontmatter`, `buildContentItem`, `noOpEncrypt`,
-  `renderwithLitActions`, `revokedPathFor`, `runFilecoinLeg`, `toPreviewLabel`,
-  `resolvePublicationSafe`, `resolvePublicationModules`, `subdomainOf`, `newPublicationSafe` +
-  `buildNewPublicationDeps`, `S2SPublication`, `TxRunner`, `buildFallbackRpcs`, the generated ABIs,
-  `toBytes32Id`. Nothing else — the blank-slate rule forbids importing `neutralpress`/`0xobsidian`
-  internals, and the CLI writes its own node adapters.
-- **`safe-app`** — read-only surface (`/safe-app` entry): the manifest, types, cid-view, IPFS methods,
-  config/assets builders.
+- **`neutralpress`** — `getManifest`, `renderwithLitActions`, content types, `runFilecoinLeg`,
+  `newPublicationSafe` + `buildNewPublicationDeps`, `createL1Runner`/`createL2Runner`.
+- **`author-cli`** — the authoring seam (`parseMarkdownNote`, `extractFrontmatter`,
+  `buildContentItem`, `noOpEncrypt`, `renderwithLitActions`, `runFilecoinLeg`, `toPreviewLabel`),
+  publication resolution and encoding (`resolvePublicationSafe`, `resolvePublicationModules`,
+  `subdomainOf`, `S2S_ENS_SUFFIX`), the builders and constants (`AssetsBuilder`,
+  `ConfigBuilder`, `parseGitHubUrl`, `COLLECTION_MANIFEST_FILENAME`, the module-kind constants, the
+  generated ABIs), and the runner types (`TxRunner`, `S2SIPFSMethods`, `buildFallbackRpcs`, `toBytes32Id`). Nothing from
+  `neutralpress`/`0xobsidian` internals — the blank-slate rule forbids it, and the CLI writes its
+  own node adapters.
+- **`safe-app`** — the `/safe-app` entry (`shared/src/safe-app.ts`): the manifest, types, cid-view,
+  heal, IPFS methods, config/assets builders. The deals tab also imports `previewLink`,
+  `renderwithLitActions` and `toBytes32Id` from the root barrel (`s2s-deals-tab.ts:4-11`).
 
 ## The injected-dependency seams
 
@@ -93,5 +95,6 @@ design worse, and the existing seams are the whole permitted surface.
   concatenate, when building preview/prod URLs.
 - **`runFilecoinLeg` fails open by design** — an unresolvable publication degrades to a warning, so an
   upload never fails on the durability leg. Do not "fix" that into a throw without checking the hosts.
-- **`authoring/` is not the identity layer.** Signing lives in `shared/src/identity/`
-  (`jcs`, `sign-content`, `verify-content`, `contract-id`); the `authoring/` module never signs.
+- **`authoring/` is not the identity layer.** The EIP-712 digest and the body hash live in
+  `shared/src/manuscript/identity/` (`jcs`, `sign-content`, `signing-view`, `verify-content`,
+  `contract-id`); the `authoring/` module builds neither.

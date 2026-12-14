@@ -18,13 +18,13 @@ In the white paper, a reader can check a page without trusting whoever serves it
 
 Why names live on ENS is argued in the [introduction](/introduction#names-ens).
 
-## Name: the record on the L2
+## Name: the record on the L1
 
-The name lives on ENS, on Ethereum mainnet; its record doesn't. Every build writes a new root, and only the L2 makes that write affordable. Three contracts carry this: a registry hands out subdomains of soul2soul.eth, each name points to a resolver on mainnet, and the resolver looks the record up in a records contract on the L2. Only callers the protocol's Safe has authorised can write there, the press's key among them. Every write emits an event, so each change to the record is a public, dated entry.
+The name lives on ENS, on Ethereum mainnet, and so does its record. Every build writes a new root to the same chain. Three contracts carry this: a registry hands out subdomains of soul2soul.eth, each name points to a resolver on mainnet, and the resolver reads the records contract on the same chain. Only callers the protocol's Safe has authorised can write there, the press's key among them. Every write emits an event, so each change to the record is a public, dated entry.
 
-## Lookup: a gateway we host
+## Lookup: the resolver reads the record
 
-The resolver on mainnet can't read the L2. It answers with an offchain lookup (CCIP-Read), and the reader's software asks a gateway to fetch the record from the L2. We host that gateway ourselves, at `ccip.transport-union.dev`, and nothing on mainnet checks its answer. Whoever controls it, by compromise or by coercion, can point any name at any root. It is arguably the weakest link in the implementation.
+The direct resolver on mainnet reads the record on mainnet and answers in the same block. No gateway sits between the name and what it points to, so a reader that can read mainnet checks the answer itself. The older CCIP-Read resolver still points at a Base records contract that receives no new writes, and the gateway we host resolves on Base, so that path returns stale records.
 
 ## Site: through eth.limo and eth.link
 
@@ -32,7 +32,7 @@ Most browsers can't open a .eth name, and whether they ever will is out of our h
 
 ## Page: the colophon
 
-Each page carries its colophon, signed with the press's key (see [the press](/press)). A reader checks it in four steps: recover the signer and compare it with the press's address in the protocol's records; hash the page and compare it with the digest in the colophon; read the author Safe the colophon names and compare it with `authorOf(genesis)` on the publication module, because the manuscript carries no author signature; and ask the publication module whether an agreement is in force for the manuscript's genesis id.
+Each page carries its colophon, signed with the press's key (see [the press](/press)). A reader checks it in four steps: recover the signer and compare it with the press's address in the protocol's records; hash the page and compare it with the digest in the colophon; read the author Safe the colophon names and compare it with `authorOf(genesis)` on the publication module, which is the author the module records for the genesis; and ask the publication module whether an agreement is in force for the manuscript's genesis id.
 
 ## Roadmap
 

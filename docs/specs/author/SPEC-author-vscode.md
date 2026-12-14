@@ -9,8 +9,8 @@
 >
 > **Status:** SCAFFOLDED — decisions taken 2026-11-01 (see [Decisions](#decisions)), then built the
 > same day: `parse`/`argv`/`format`/`spawn`/`state`/`settings`/`progress` plus the `vscode`
-> adapters, 100 tests green against a fake binary, bundle builds, two review rounds closed. Not yet
-> typechecked against `@types/vscode`, never run in an extension host. See
+> adapters, 100 tests green against a fake binary, bundle builds, two review rounds closed, `tsc
+> --noEmit` clean, `.vsix` packaged. Never run in an extension host. See
 > [Current state](#current-state).
 >
 > **Companion:** [SPEC-author-cli](SPEC-author-cli.md) — its **Binary API reference** is the fixed
@@ -375,11 +375,11 @@ Built 2026-11-01, package `src/author/vscode-s2s/`:
 | `state.ts` (last result + per-document mutex) | done |
 | `settings.ts` (scope-aware `s2s.*`, folder wins over workspace) | done |
 | `progress.ts` (throttled trailing message) | done, 7 tests |
-| `ui.ts` / `commands.ts` / `doctor.ts` / `extension.ts` | bundled by esbuild, reviewed by two independent reviewers in two rounds (**single-model — pi reviewed pi; no second harness is installed here**), **not yet typechecked** (needs `@types/vscode`) and never run in an extension host |
+| `ui.ts` / `commands.ts` / `doctor.ts` / `extension.ts` | bundled by esbuild, reviewed by two independent reviewers in two rounds (**single-model — pi reviewed pi; no second harness is installed here**), **typechecked clean** with `tsc --noEmit`, never run in an extension host |
 | `esbuild` bundle | `dist/extension.js`, `vscode` external |
 | fake-binary harness | done — scripts in a temp dir, `s2s.bin` points at them, no chain and no real binary |
 | review gate | two independent same-model reviews found 25+ defects (including a load-fatal `type: module` vs CJS bundle, an unimplemented frontmatter reconciliation that the README already claimed, and a mutex held across an awaited toast); all confirmed items fixed, both reviewers re-approved |
-| `.vsix` packaging | `pnpm --filter vscode-s2s run package`; not run yet |
+| `.vsix` packaging | `pnpm --filter vscode-s2s run package`; packaged at 47 KB |
 
 ## Verification gates
 

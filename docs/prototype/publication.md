@@ -20,7 +20,7 @@ A publication in Soul2Soul is a Safe. Safe's contracts are in wide use: together
 
 Safe takes modules, and the protocol's own logic lives in them. A publication has two. The records module keeps its name and points to its config files, such as templates and assets. The publication module keeps the agreements, the offers still waiting, and the lists of authors, developers and reviewers. As long as the prototype is in active development, the publication module is upgradeable, as adding features requires changing the smart contract.
 
-The owners run their publication from an app inside Safe's web interface. Safe already handles queuing, signing and execution, with the wallets and signing devices the owners have in hand. The app brings only what belongs to a publication: reading offers, admitting or declining them, ending agreements, keeping the lists and the config. It also lets the owners check that their manuscripts, config files and web content (pages and assets) can still be retrieved from IPFS, and replicate anything falling short onto more pinning services. Safe's interface and the app both sit on top of the contracts. Neither holds keys, records or an author's manuscript. What a publication rests on is the contracts.
+The owners run their publication from an app inside Safe's web interface. Safe already handles queuing, signing and execution, with the wallets and signing devices the owners have in hand. The app brings only what belongs to a publication: reading offers, admitting, declining or demoting them, keeping the lists and the config. It also lets the owners check that their manuscripts, config files and web content (pages and assets) can still be retrieved from IPFS, and replicate anything falling short onto more pinning services. Safe's interface and the app both sit on top of the contracts. Neither holds keys, records or an author's manuscript. What a publication rests on is the contracts.
 
 ## Domain
 
@@ -68,5 +68,5 @@ Direction is optional: a collection sorts ascending unless it declares `"sortDir
 - **One owner or the threshold.** A publication decides which acts any single owner can take, such as admitting or declining a manuscript, and which need the Safe's full threshold, such as changing the lists, the config or the module.
 - **Its own IPFS services.** A publication configures the IPFS services its content is stored and pinned on.
 - **Invited authors.** A publication sends an author an invite, and only invited authors can make offers.
-- **Review, in a place of its own.** A reviewer previews an offered manuscript from the deals row today; a surface made for reading, with access scoped to one manuscript and a record of who read it, is not built.
+- **Review, in a place of its own.** A reviewer previews an offered manuscript from the agreements row today; a surface made for reading, with access scoped to one manuscript and a record of who read it, is not built.
 - **No upgradeability.** The publication module becomes immutable, one per publication, and a new version is deployed and enabled rather than upgraded in place. The code a reader can check is then the code that runs.
