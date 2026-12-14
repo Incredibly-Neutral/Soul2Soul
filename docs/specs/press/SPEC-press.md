@@ -147,9 +147,10 @@ absent from the public docs.
   no html, and the update removes that path from the tree — but only after checking on the ledger
   that no agreement is in force over it. Removal is not a protocol requirement; it is what GATES-4's
   "has carried" is for.
-- **A path gate.** Before a page is written to a path, the incumbent page is read and the write is
-  refused when the incoming page's signature does not bind the body it publishes. This exists
-  because earlier pages signed a skeleton rather than the page; it is a repair, not an invariant.
+- **A path gate.** Before a page is written to a path, the incumbent page is read for its genesis,
+  and a page naming a different genesis is refused while an agreement is in force. A page without
+  the JCS marker never reaches this gate: verifyProvenance refuses it first. It is a repair, not an
+  invariant.
 - **One root, several names.** A publication may list aliases, and the same root is written to each
   name in a single batch; removing an alias clears its record. The protocol speaks of *the*
   publication's name; this treats extra names as additional doors to one root.

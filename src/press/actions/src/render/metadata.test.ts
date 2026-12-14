@@ -12,13 +12,12 @@
  *   - the author node names the Safe as a CAIP-10 account id, with no
  *     signature; the top-level proof stays the PKP DataIntegrityProof
  *   - signing uses JCS-RFC8785, and the emitted page verifies byte-for-byte
- *     against the same canonicalisation (and NOT against the legacy one)
+ *     against the same canonicalisation
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as ethers from 'ethers5';
 import {
   canonicalizeProofPayload,
-  canonicalizeProofPayloadLegacy,
   extractHashableHtml,
   jcs,
   verifyBodyHash,
@@ -133,23 +132,6 @@ describe('addAndSignMetadata — identity, encoding and signing', () => {
     const { schema } = await render(contentInfo());
     expect(schema.proof.verificationMethod).toBe(`did:pkh:eip155:8453:${PKP}`);
     expect(recover(payloadOf(schema), schema.proof.proofValue)).toBe(PKP);
-  });
-
-  it('the LEGACY canonicalisation no longer reproduces the signature (nested fields now count)', async () => {
-    const { schema } = await render(contentInfo());
-    const legacyToSign = canonicalizeProofPayloadLegacy(
-      withoutProof(schema),
-      proofOptionsOf(schema.proof),
-    );
-    let legacyRecovered: string | undefined;
-    try {
-      legacyRecovered = recover(legacyToSign, schema.proof.proofValue);
-    } catch {
-      legacyRecovered = undefined;
-    }
-    expect(legacyRecovered).not.toBe(PKP);
-    // Sanity: the two payloads genuinely differ (the bug being fixed).
-    expect(legacyToSign).not.toBe(payloadOf(schema));
   });
 
   it('a nested-only metadata change moves the signed payload', async () => {

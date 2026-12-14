@@ -80,10 +80,9 @@ press.
 
 ## Additions
 
-- **Canonicalisation versions.** Older pages signed a skeleton under one canonicalisation and newer
-  pages sign the page under another; the colophon records which, so a page built by either can still
-  be checked. The protocol says pages carry a signature; it does not say signatures must survive a
-  change of scheme.
+- **One canonicalisation.** Every published page is signed under JCS-RFC8785 and records the marker
+  on the colophon; a page without it is refused. The protocol says pages carry a signature; it does
+  not say signatures must survive a change of scheme.
 - **Retrievability checking.** A reader-facing helper asks independent IPFS endpoints whether a CID
   can actually be retrieved and reports per-endpoint results. Useful, and not required: PRESS-9
   gives a root, and the protocol does not promise that anyone still holds it.

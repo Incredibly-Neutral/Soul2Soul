@@ -526,10 +526,10 @@ trusts it. If copy loop throws, remove loop never runs.
 - **Check 2 (sha256) is mandatory, not optional.** The PKP signs the schema, not the HTML; `sha256`
   is what binds schema→bytes. Skip it → graft attack: stolen signed schema wrapped around junk HTML
   passes. 1+2 together = "PKP signed _this_ HTML claiming _this_ genesis."
-- **`canonicalize` must be identical on both sides (GAP-2).** New pages are signed under JCS-RFC8785
-  and carry `proof.canonicalization`; older pages carry no marker and verify under the legacy
-  top-level key-sort scheme, which stays frozen. Both functions are shared with `update/verify.ts`;
-  a one-sided change silently breaks every signature under that scheme.
+- **`canonicalize` must be identical on both sides (GAP-2).** Every published page is signed under
+  JCS-RFC8785 and carries `proof.canonicalization`; a page without the marker is refused, not
+  downgraded. The renderer and the update gate share `canonicalizeProofPayload`; a one-sided change
+  silently breaks every signature.
 - **A non-publishing tree is unsigned by design (INV-7/GAP-6).** The render action skips only
   the PKP key read when `unsigned` is true, so a page from `dev` or `preview` carries the full
   colophon with a proof that has no `proofValue`; a `dev` render through an older pinned action
@@ -959,9 +959,8 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
   The A3 trust TODO plans adding the genesis as an explicit field in the page's PKP-signed metadata (currently implicit via
   `contentUrl`'s `body.cid || body.id` fallback).
 - **Canonicalization (GAP-2):** `render/metadata.ts` signs JCS-RFC8785 of the schema and proof
-  options and records `proof.canonicalization`; a page without the marker verifies under the legacy
-  canonicaliser, byte-identically. `update/verify.ts` selects by the marker, so both schemes live at
-  once.
+  options and records `proof.canonicalization`. `update/verify.ts` requires the marker and
+  recomputes the same payload; a page without it is refused with a re-render instruction.
 - **Dead code:** `__renderer/`, most dag/cbor helpers in `ipfs.factory.ts`,
   `processBase`/commented base-merge in `render/data.ctrlr.ts`.
 
@@ -1000,7 +999,7 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
 | `update` budget + fail-closed reads | `update/requests.test.ts`, `reset.test.ts`, `root-txt.test.ts`, `revoke-retry.test.ts`, `verify.sanitize.test.ts`, `verify.chain.test.ts` | ✅ | requests counted per path (four pages fit, five do not); a preview writes no contenthash; an unreadable destination is re-asked once, then refused — never treated as free; `sanitizeRemovePath` refuses traversal and the reserved roots; a failed copy of the previous root says the tree must be rebuilt; the pointer is read once per call |
 | INV-append / `makeOffer` / `hasAgreement` on-chain gating (the trust boundary)      | —                                        | ⛔ **missing**        | no `.t.sol`, no Hardhat tests under `protocol/`. The genesis-author append gate (INV-append) is entirely untested on-chain.                                                                                                                                                                                                                                                                                       |
 | INV-8 desync (records-updated-but-group-not, and inverse)                      | —                                        | ⛔ missing            | flagged as a contract test in §Test seams; not authored                                                                                                                                                                                                                                                                                                                                                           |
-| GAP-2 canonicalization (nested-key tamper → verify fail; legacy pages still verify) | `update/verify.canonicalization.test.ts` | ✅ | a frozen legacy page is the oracle; a nested field the legacy scheme ignored invalidates a JCS signature |
+| GAP-2 canonicalization (nested-key tamper → verify fail; marker-less page → refused) | `update/verify.canonicalization.test.ts` | ✅ | a marker-less page is refused; a nested-field change invalidates a JCS signature |
 | determinism (frozen clock: `metadata.ts` `new Date()`, `update` `Date.now()`)  | —                                        | ⛔ missing            | output CIDs non-deterministic; no clock injection                                                                                                                                                                                                                                                                                                                                                                 |
 
 ### Fixture requirement (dev-path test unblock)
