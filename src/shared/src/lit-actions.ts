@@ -55,18 +55,13 @@ export { toBytes32Id } from './manuscript/identity/contract-id';
 // never drift.
 export {
   canonicalizeProofPayload,
-  canonicalizeProofPayloadLegacy,
-  canonicalizeLegacy,
-  proofCanonicalizationOf,
   PROOF_CANONICALIZATION_JCS,
-  type ProofCanonicalization,
   isIpfsCid,
   ipfsContentUrl,
   extractHashableHtml,
   hasHtmlBlock,
   insertJsonLdScript,
   stripUndefinedDeep,
-  hasSpecV1Terms,
 } from './metadata';
 
 // Identity — JCS canonical JSON + body-hash verification. Hashing needs no
