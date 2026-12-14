@@ -254,7 +254,7 @@ location. The `remove` array flows through `renderwithLitActions` unchanged into
 
 | field               | type                                           | source      | notes                                         |
 | ------------------- | ---------------------------------------------- | ----------- | --------------------------------------------- |
-| `job`               | `S2SJob`                                       | prep output | `{ id, templateConfig, templateData?, html }` |
+| `job`               | `S2SJob`                                       | prep output | `{ id, templateConfig, templateData?, html, sourceId?, collectionKey? }` |
 | `signature`         | hex sig over `hashMessage("lit actions auth")` | caller      | INV-1; recovery for an EOA, ERC-1271 for a Safe |
 | `signatureScheme`   | `'eoa' \| 'erc1271'`                          | caller      | which verifier answers; absent means `'eoa'`  |
 | `authorSafeAddress` | `address`                                      | caller      |                                               |
@@ -455,7 +455,7 @@ input.jobs[] →  verifyProvenance(htmlCid, id, pkp, gateway)
                                           preview=true (dev, preview) → skip verify entirely → cp anyway
 
                                           PATH GATE (verifyPathAvailable, every non-preview
-                                          job, after the destination read, before rm+cp):
+                                          job it writes, after the destination read, before rm+cp):
                                             │
                                             ├─ a LEGACY-signed incoming page is refused on a
                                             │   free path and may not replace a legacy page
@@ -930,24 +930,31 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
   bounded form. Whether the page resolves the name at render time or the reader resolves it when it
   displays the address is open.
 - **Update batches (2026-11-25):** an update run costs 23 requests in the worst case: 17
-  measured, plus 6 for a run whose assets tree and both root txt files all change. A page adds
-  six: read the destination, cat the source, the stat that confirms its address, the path gate,
-  rm, cp the new one. Four pages is 23 + 24 = 47; three pages plus one withdrawal is
-  23 + 18 + 5 = 46; two pages plus two withdrawals is 23 + 12 + 10 = 45. Five pages would be
-  23 + 30 = 53, over the 50-request cap. The 23 assumes the root listing answers; a listing that
-  fails or is discarded spends one more per root txt name, so four pages leaves three requests
-  and a site with more than three root txt names would overrun that fallback. A destination whose read answers `unknown` is asked twice and
-  then stat'd (see the fail-closed bullet), which spends two of those three requests — and a run
-  stops at the first page it cannot read, so at most one page pays it. The cap is 50 with
-  no slack below it, so `sequence.ts` uses three constants: four pages with no withdrawal, three
-  with one, two with two. It fills one batch in job order until adding the next page would pass
-  50, capped at the size the pending withdrawals allow. Six pages therefore ride as 4 + 2, and a
-  render with one withdrawal as 3 + 3. Each batch runs sequentially: each call writes a
-  contenthash and the next copies that tree forward. A later publish batch passes the previous
-  batch's root as `baseCid`; the action refuses before copying or writing when
-  `contenthash_wrapped` names a different root; preview and dev pass none, and a failed later
-  batch now reports the last landed root with `success:false` rather than dropping it. A removal
-  rides with the batch that carries the genesis named in its `replacedBy` (the update only applies
+  measured, plus 6 for a run whose assets tree and both root txt files all change. A page costs
+  at most five: read the destination, cat the source, the path gate, rm, cp the new one. A
+  replacement takes that path without the stat; a page whose bytes already match the source pays
+  the stat, and its gate asks the chain nothing because the genesis is the same, so the stat and
+  the chain read never both fall on one page and no page pays six.
+  A withdrawal adds five. On those costs four pages are 23 + 20 = 43, three pages plus one
+  withdrawal 23 + 15 + 5 = 43, two pages plus two withdrawals 23 + 10 + 10 = 43, and five pages
+  23 + 25 = 48, still under the cap. The sequence reserves six per page as a conservative margin,
+  so it plans on four pages 23 + 24 = 47, three with one withdrawal 23 + 18 + 5 = 46, two with
+  two 23 + 12 + 10 = 45, and five 23 + 30 = 53, over the 50-request cap. The 23 assumes the root
+  listing answers; a listing that fails or is discarded spends one more per root txt name, so
+  four pages leaves three requests under the reservation and a site with more than three root txt
+  names would overrun that fallback. A destination whose read answers `unknown` is asked twice
+  and then stat'd (see the fail-closed bullet), which spends two extra requests; the page copies
+  run under `Promise.all`, so every destination read is issued before any refusal and four pages
+  can spend eight extra, not two. The cap is 50 with no slack below it, so `sequence.ts` uses
+  three constants: four pages with no withdrawal, three with one, two with two. It fills one
+  batch in job order until adding the next page would pass 50, capped at the size the pending
+  withdrawals allow. Six pages therefore ride as 4 + 2, and a render with one withdrawal as
+  3 + 3. Each batch runs sequentially: each call writes a contenthash and the next copies that
+  tree forward. A later publish batch passes the previous batch's root as `baseCid`; the action
+  refuses before copying or writing when `contenthash_wrapped` names a different root; preview
+  and dev pass none, and a failed later batch now reports the last landed root with `success:false`
+  rather than dropping it. A removal rides with the batch that carries the genesis named in its
+  `replacedBy` (the update only applies
   it when that genesis is among its own jobs), and one whose replacement appears in no batch rides
   the last batch so the update traces the skip rather than dropping it; a revoke rides with the
   last batch. A reset is never batched, because it starts from an empty tree.
