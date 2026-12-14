@@ -41,8 +41,8 @@ export type S2SContentInfoWithDates = S2SContentInfo & {
  * Signed bytes: JCS-RFC8785(schema-without-proof) ++ JCS-RFC8785(proofOptions).
  * The canonicalisation is shared with update/verify.ts (see
  * shared/src/metadata/proof-canonicalization.ts) so signer and verifier cannot
- * drift. `proof.canonicalization` records the scheme on the page so pre-JCS
- * pages can still be verified with the legacy canonicaliser.
+ * drift. `proof.canonicalization` records the scheme on every page, and the
+ * update gate refuses a page that does not carry it.
  *
  * A publish render either carries a signature or does not happen: a signing
  * failure throws. Only `options.unsigned` (a dev or preview run) emits a

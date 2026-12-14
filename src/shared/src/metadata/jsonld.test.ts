@@ -7,7 +7,7 @@
  * "No JSON-LD schema found" — the page was permanently un-updatable.
  */
 import { describe, it, expect } from 'vitest';
-import { hasSpecV1Terms, stripUndefinedDeep } from './jsonld';
+import { stripUndefinedDeep } from './jsonld';
 import { jcs } from '../manuscript/identity/jcs';
 
 describe('stripUndefinedDeep', () => {
@@ -39,24 +39,5 @@ describe('stripUndefinedDeep', () => {
   it('leaves a schema with no undefined values byte-identical under JCS', () => {
     const schema = { '@type': 'Article', identifier: '0x55', author: { '@type': 'Person' } };
     expect(jcs(stripUndefinedDeep(schema))).toBe(jcs(schema));
-  });
-});
-
-describe('hasSpecV1Terms', () => {
-  it('detects the sdContent node', () => {
-    expect(hasSpecV1Terms({ identifier: '0x', sdContent: { identifier: '0xaa' } })).toBe(true);
-  });
-
-  it('detects a nested author.proof', () => {
-    expect(hasSpecV1Terms({ author: { '@type': 'Person', proof: { signature: '0x' } } })).toBe(true);
-  });
-
-  it('is false for a marker-less page with no specVersion-1 terms', () => {
-    expect(hasSpecV1Terms({ identifier: '0x', author: { '@type': 'Person', dateCreated: 'x' } })).toBe(
-      false,
-    );
-    expect(hasSpecV1Terms({})).toBe(false);
-    expect(hasSpecV1Terms(undefined)).toBe(false);
-    expect(hasSpecV1Terms(null)).toBe(false);
   });
 });

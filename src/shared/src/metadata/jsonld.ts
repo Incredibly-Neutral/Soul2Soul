@@ -38,19 +38,3 @@ export function stripUndefinedDeep<T>(value: T): T {
   }
   return value;
 }
-
-/**
- * True when a schema carries terms introduced by specVersion "1": the
- * `sdContent` node or the nested `author.proof` attestation.
- *
- * Signing those under the legacy canonicaliser would be worse than useless:
- * the legacy scheme is a recursive key whitelist, so it would sign a skeleton
- * of the new nodes and silently bless whatever the attacker put inside them.
- * The verifier uses this to fail closed instead of downgrading.
- */
-export function hasSpecV1Terms(schemaWithoutProof: unknown): boolean {
-  if (!isPlainObject(schemaWithoutProof)) return false;
-  if (schemaWithoutProof.sdContent !== undefined) return true;
-  const author = schemaWithoutProof.author;
-  return isPlainObject(author) && author.proof !== undefined;
-}

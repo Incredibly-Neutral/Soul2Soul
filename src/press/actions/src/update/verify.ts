@@ -3,11 +3,7 @@
 import { fetchWithTimeout } from '../libs/helpers';
 import {
   canonicalizeProofPayload,
-  canonicalizeProofPayloadLegacy,
   extractHashableHtml,
-  hasSpecV1Terms,
-  proofCanonicalizationOf,
-  type ProofCanonicalization,
   PROOF_CANONICALIZATION_JCS,
 } from '@s2s/soul2soul-shared/lit-actions';
 import { ADDRESS_RE } from '../libs/address';
@@ -31,8 +27,7 @@ import { accountAddress } from '../../../../shared/dist/manuscript/identity/auth
 // Verify three invariants before any tree mutation:
 //   1. Sig — recover address from `proof.proofValue` over
 //      canonicalize(schema)+canonicalize(proofOptions); assert == protocolInfo.pkp
-//      (canonicalisation chosen per-page via proof.canonicalization: JCS-RFC8785
-//      for specVersion "1" pages, LEGACY for everything already published)
+//      (JCS-RFC8785 only: a page without `proof.canonicalization` is refused)
 //   2. Bytes — recompute sha256(html body); assert == schema.encoding.sha256
 //   3. Genesis — read schema identifier; assert == expected job.id
 /**
@@ -50,14 +45,10 @@ function extractSchema(html: string): any {
  *  - `signed`          — the page carries `proof.proofValue`, i.e. it is (or
  *                        claims to be) a PKP-signed page. A page with no
  *                        signature can never have been produced by the
- *                        renderer, and — crucially — cannot be *reused* as a
- *                        carrier (see verifyPathAvailable's LEGACY rule).
- *  - `canonicalization` — which scheme the signature covers. `LEGACY` pages
- *                        sign a SKELETON of the document (see
- *                        shared/src/metadata/proof-canonicalization.ts), so
- *                        `encoding.sha256` (the body) and
- *                        `author.identifier.value` (the claimed author) are
- *                        OUTSIDE the signed bytes.
+ *                        renderer.
+ *  - `canonicalization` — the marker the page carries. Only `JCS-RFC8785` is
+ *                        accepted by verifyProvenance; `null` means the page
+ *                        carries no marker and is refused.
  *  - `identifier`      — schema.identifier (the genesis the page claims).
  *  - `authorDid`       — the claimed author, as an ADDRESS: read from whichever
  *                        PropertyValue on the author node names one, through
@@ -66,15 +57,13 @@ function extractSchema(html: string): any {
  *                        pinned before that names it bare or under a retired
  *                        prefix. The reader therefore selects by value shape and
  *                        never by term: the identity is the address, not the
- *                        term or the form the value was pinned in. (Unsigned on
- *                        a LEGACY page.)
- *  - `sha256`          — the claimed digest of the hashed body region
- *                        (unsigned on a LEGACY page).
+ *                        term or the form the value was pinned in.
+ *  - `sha256`          — the claimed digest of the hashed body region.
  */
 export interface PageIdentity {
   identifier: string | null;
   authorDid: string | null;
-  canonicalization: ProofCanonicalization;
+  canonicalization: typeof PROOF_CANONICALIZATION_JCS | null;
   signed: boolean;
   sha256: string | null;
 }
@@ -103,7 +92,8 @@ export const pageIdentityOf = (schema: any): PageIdentity => {
   return {
     identifier: typeof schema?.identifier === 'string' ? schema.identifier : null,
     authorDid: authorAddressOf(schema?.author),
-    canonicalization: proofCanonicalizationOf(proof ?? {}),
+    canonicalization:
+      proof?.canonicalization === PROOF_CANONICALIZATION_JCS ? PROOF_CANONICALIZATION_JCS : null,
     signed: typeof proof?.proofValue === 'string' && proof.proofValue !== '',
     sha256: typeof schema?.encoding?.sha256 === 'string' ? schema.encoding.sha256 : null,
   };
@@ -179,27 +169,19 @@ export async function verifyProvenance(
     }
   }
 
-  // Old pages carry no `canonicalization` marker and MUST verify under the
-  // legacy (recursive key-whitelist) canonicaliser, byte-identically.
-  //
-  // Fail closed on the marker: the legacy scheme signs a *skeleton* of nested
-  // objects, so a page carrying specVersion-1 terms without the JCS marker could
-  // have anything inside `author.proof` / `sdContent` blessed by a signature
-  // that never covered it. Marker-less pages are therefore only accepted while
-  // they also carry neither term; anything else is rejected, never downgraded.
-  const canonicalization = proofCanonicalizationOf(proofOptions);
-  if (canonicalization !== PROOF_CANONICALIZATION_JCS && hasSpecV1Terms(dataSchema)) {
+  // Only the JCS scheme is accepted: it signs the whole document, so the
+  // signature binds the body and the author address. A page without the marker
+  // cannot be checked, so it is refused rather than read under a scheme that
+  // never covered those bytes.
+  if (proof.canonicalization !== PROOF_CANONICALIZATION_JCS) {
     throw (
-      'Refusing page carrying specVersion-1 terms (sdContent/author.proof) ' +
-      'without proof.canonicalization = "' +
+      'Refusing page without proof.canonicalization = "' +
       PROOF_CANONICALIZATION_JCS +
-      '" — those terms cannot be covered by the legacy canonicalisation'
+      '": only JCS-signed pages carry a signature over the whole document. ' +
+      'Re-render the page with the current renderer and publish that instead.'
     );
   }
-  const toSign =
-    canonicalization === PROOF_CANONICALIZATION_JCS
-      ? canonicalizeProofPayload(dataSchema, proofOptions)
-      : canonicalizeProofPayloadLegacy(dataSchema, proofOptions);
+  const toSign = canonicalizeProofPayload(dataSchema, proofOptions);
   const toSignHash = ethers.utils.keccak256(ethers.utils.toUtf8Bytes(toSign));
 
   const recoveredAddress = ethers.utils.recoverAddress(
@@ -414,29 +396,19 @@ export async function readPageIdentity(
  * Before writing a job's page over an existing path, decide whether the write is
  * allowed.
  *
- * THREE RULES, in this order:
+ * TWO RULES, in this order:
  *
- * 1. A LEGACY-signed page may never be introduced as NEW content. The legacy
- *    canonicaliser signs a recursive key whitelist, so `encoding.sha256` (the
- *    body) and `author.identifier.value` (the claimed author) are outside the
- *    signed bytes: such a page is indistinguishable from arbitrary content
- *    wearing a valid PKP signature. Rewriting the body, recomputing sha256 and
- *    pointing the author address at a victim still verifies — so the update gate
- *    must not be the thing that puts one on the tree.
- * 2. A LEGACY-signed page already AT the destination is an immutable carrier:
- *    its signature can be reused over changed content. Only a replacement that
- *    is content-bound may take its place — the same identifier (the same content
- *    item, i.e. a re-render of it) signed under JCS, which covers everything.
- *    Anything else would be new content grafted onto a carrier that cannot bind
- *    it. (An UNSIGNED page at the destination is not a carrier: no signature
- *    means no reusable signing material, and it cannot have come from the
- *    renderer at all.)
- * 3. Otherwise: the existing content must not be under an active agreement with
- *    a different genesis (an agreement-protected page must never be silently
- *    replaced).
+ * 1. A free path (no page, or no parseable schema on it) takes the write. The
+ *    incoming page has already passed verifyProvenance, which refuses anything
+ *    without the JCS marker, so whatever arrives here signs its own body and
+ *    author address.
+ * 2. An occupied path: the existing page is read for its genesis only. The same
+ *    genesis may overwrite itself (a re-render of that content item). A
+ *    different genesis must not be under an active agreement with the
+ *    publication (an agreement-protected page must never be silently replaced).
  *
- * `incoming` is the identity of the page being written (what verifyProvenance
- * just parsed). Callers that omit it get rules 2 (identifier only) and 3.
+ * A legacy page at the destination is not special: it is replaced like any other
+ * unagreed page, because the incoming page cannot be a marker-less one.
  *
  * `existing` is the identity the caller already read at `destPath` for its own
  * classification (main's per-page gate), so the page is not read twice.
@@ -449,7 +421,6 @@ export async function verifyPathAvailable(
   incomingGenesis: string,
   publicationModule: string,
   rpcs: string[] | undefined,
-  incoming?: PageIdentity | null,
   existing?: PageIdentity | null,
 ): Promise<void> {
   const existingPage =
@@ -457,36 +428,7 @@ export async function verifyPathAvailable(
 
   if (!existingPage || existingPage.identifier === null) {
     // Free path (no page, or no parseable schema on it) — rule 1.
-    if (incoming?.canonicalization === 'LEGACY') {
-      throw (
-        `Refusing to write a legacy-signed page to ${destPath}: its signature covers ` +
-        `only a skeleton of the document (not the body, not the author address), so it ` +
-        `cannot vouch for the content it would publish. Re-render the content under ` +
-        `specVersion 1 (JCS) and publish that instead.`
-      );
-    }
     return;
-  }
-
-  // Rule 2 — a signed, LEGACY-canonicalised page already at the destination.
-  if (existingPage.signed && existingPage.canonicalization === 'LEGACY') {
-    if (existingPage.identifier !== incomingGenesis) {
-      throw (
-        `Refusing to replace the legacy-signed page at ${destPath} ` +
-        `(genesis ${existingPage.identifier.slice(0, 12)}…) with a different content item ` +
-        `(${incomingGenesis.slice(0, 12)}…): a legacy page is an immutable carrier — its ` +
-        `signature covers the document skeleton only, so the new body would be unsigned. ` +
-        `Re-render the existing content under specVersion 1 (JCS) instead.`
-      );
-    }
-    if (incoming && incoming.canonicalization === 'LEGACY') {
-      throw (
-        `Refusing to replace the legacy-signed page at ${destPath} with another ` +
-        `legacy-signed page: neither signature covers the body or the author address, so the ` +
-        `write would only graft content that no signature binds. Re-render it under ` +
-        `specVersion 1 (JCS) first.`
-      );
-    }
   }
 
   // Same genesis overwriting itself (re-render of the same page) — always allowed

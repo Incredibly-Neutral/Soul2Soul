@@ -580,15 +580,12 @@ async function main(input: EvmUpdateInput): Promise<ActionResult<EvmUpdateData>>
           throw 'cannot publish';
         }
 
-        // Provenance verification gate — reject unverified content.
-        // The gate RETURNS the page's self-description (identifier, claimed
-        // author, canonicalisation, claimed body digest) so the tree rules below
-        // can tell a content-bound JCS page from a legacy one whose signature
-        // covers only a document skeleton.
-        let incomingPageIdentity: PageIdentity | null = null;
+        // Provenance verification gate — reject unverified content. A page
+        // without `proof.canonicalization = "JCS-RFC8785"` is refused here,
+        // before any path rule is asked.
         if (!preview) {
           try {
-            incomingPageIdentity = await verifyProvenance(
+            await verifyProvenance(
               sourceCid,
               signerId,
               protocolInfo.pkp!,
@@ -650,10 +647,9 @@ async function main(input: EvmUpdateInput): Promise<ActionResult<EvmUpdateData>>
           return;
         }
 
-        // Path gate — ALWAYS, not only when something is already there: a
-        // legacy-signed page must not be introduced onto a free path either
-        // (its signature does not bind the body it publishes). See
-        // verifyPathAvailable for the three rules.
+        // Path gate — ALWAYS, not only when something is already there: a free
+        // path and an occupied one are both decided here. See
+        // verifyPathAvailable for the two rules.
         if (!preview) {
           await verifyPathAvailable(
             gateway!,
@@ -661,7 +657,6 @@ async function main(input: EvmUpdateInput): Promise<ActionResult<EvmUpdateData>>
             signerId,
             publicationModule,
             rpcs?.L2,
-            incomingPageIdentity,
             existingPage,
           );
         }
