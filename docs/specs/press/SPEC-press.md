@@ -117,7 +117,7 @@ key or upload, for the starter dev kit.
 - **PRESS-8's colophon** is the signed JSON-LD block the renderer injects into every page: a SHA-256
   of the hashed page region, the manuscript's genesis and CID, the author Safe the publication
   module's `authorOf(genesis)` names, the publication's identity, and the publication module as the
-  licence. The page carries no author signature: the genesis record is the authorisation. The hash
+  licence. The genesis record is the page's authorisation: `authorOf(genesis)` names the Safe. The hash
   covers the page *without* the colophon, and the colophon is inserted outside the hashed region by
   construction, so signing does not invalidate the hash it carries.
 - **PRESS-9's "one hash"** is an IPFS directory root: the press assembles the site as a directory in

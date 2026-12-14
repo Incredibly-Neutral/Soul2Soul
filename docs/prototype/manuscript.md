@@ -59,7 +59,7 @@ A manuscript may also carry a label: a short name its author wrote, public and u
 
 ## Authorship: the chain record
 
-An item carries no author signature. The EIP-712 type list still defines the canonical fields, and `objectId` is their digest, so a version keeps a stable identity. Authorship comes from the publication's contract: `genesisAuthor` names the Safe on the first append, and each later `Entry.author` is checked against it. The author Safe's append transaction is the authorisation, and a page names that Safe without carrying a proof of its own.
+The EIP-712 type list still defines the canonical fields, and `objectId` is their digest, so a version keeps a stable identity. Authorship comes from the publication's contract: `genesisAuthor` names the Safe on the first append, and each later `Entry.author` is checked against it. The author Safe's append transaction is the authorisation, and a page names that Safe.
 
 `plaintextHash` is inside the digest, the hash of the text before encryption, so the digest commits to what the author wrote rather than to a ciphertext, and encryption can happen after the item is built. After decrypting, the renderer hashes the text again, and a body that doesn't match is not rendered. Tags are digested as a hash. For a manuscript with one version, the item's `objectId` must equal the genesis id; later versions are not anchored, so a gateway that controls the bytes can serve a forged body under the author's name.
 

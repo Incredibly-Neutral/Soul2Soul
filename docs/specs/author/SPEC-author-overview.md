@@ -38,7 +38,8 @@ driving the same pure orchestration out of `shared`, with its own thin adapters.
 
 - `S2SContentItem` has canonical (JCS) public metadata; `objectId` is the EIP-712 digest of that
   public part and **exists before publication** — it is derived from local bytes, and no CID is
-  needed to compute it (`shared/src/manuscript/identity/sign-content.ts`). Nothing signs the digest.
+  needed to compute it (`shared/src/manuscript/identity/sign-content.ts`). The digest is the
+  version's identity; the append publishes it.
 - `plaintextHash` (keccak over the canonical body) lives **inside** the digested public metadata,
   while the body itself does not — that is what lets an offer commit to a document whose body stays
   encrypted until a gate admits a reader.

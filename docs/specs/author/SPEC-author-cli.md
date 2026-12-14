@@ -2146,8 +2146,7 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
 - **offer / publish / revoke** — the **author Safe** (`0x7907…`, derived from `s2s_${eoa}`,
   owned by the EOA) is the actor. `makeOffer`/`retract` are ERC-4337 userOps through the bundler,
   so `msg.sender` — and therefore `genesisAuthor` — is the Safe. The key is the **signer only**: it
-  signs the Safe's `SafeMessage` for `lit actions auth`, and the item carries no author proof of
-  its own. The gate verifier asks the Safe and the Safe's threshold answers. A Safe over threshold is refused before signing (`assertCanSign`). Sending an author
+  signs the Safe's `SafeMessage` for `lit actions auth`. The gate verifier asks the Safe and the Safe's threshold answers. A Safe over threshold is refused before signing (`assertCanSign`). Sending an author
   write from the EOA reverts `OnlySafe()` on a genesis's first version and would permanently
   write `genesisAuthor = EOA`, locking the Safe and 0xobsidian out of that document.
   (`preview` writes nothing on chain and asks no gate: it reads the publication module's `getLatest`

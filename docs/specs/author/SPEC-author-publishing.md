@@ -63,7 +63,7 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
 | `publication/new.ts` | `newPublicationSafe` — thin obsidian/oxo glue: reads plugin/oxo settings + private key + lens, injects protocol ABIs, calls shared `buildNewPublicationDeps` + shared orchestration |
 | `publication/new.modal.ts`, `ui/revoke.modal.ts` | UI: new publication, revoke |
 | `publication/ens.ts` | `isAvailableEnsName`, `getPublicationMultiSig` |
-| `content/content.ctrlr.ts` | `parseNote`, `publishContent` (builds the item; no author signature) — `encryptContent`/`storeNoteOnLens` do not exist; both names survive only in comments |
+| `content/content.ctrlr.ts` | `parseNote`, `publishContent` (builds the item and its digest) — `encryptContent`/`storeNoteOnLens` do not exist; both names survive only in comments |
 | `content/images.ts` | image distribution |
 | `preview.ctrlr.ts` | preview rendering |
 
@@ -98,8 +98,9 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
 - **INV-1:** passes the author Safe's action-auth signature into `renderwithLitActions`: `signature`
   from `PermissionlessSafeService.signMessage('lit actions auth')` — a packed Safe signature over
   the `SafeMessage` of `hashMessage('lit actions auth')` — with the author Safe as `signer` and
-  `signatureScheme: 'erc1271'`. The gates verify it with the Safe's `isValidSignature`. The
-  manuscript itself carries no author signature; the append records authorship on chain.
+  `signatureScheme: 'erc1271'`. The gates verify it with the Safe's `isValidSignature`. The append
+  records authorship on chain: the first append sets the genesis author, later appends name the same
+  Safe.
 - **INV-2/INV-4:** `getManifest`; `getModuleAdresses` discovers modules by `NAME()`.
 - **INV-8:** holds the `litUsageKey` (oxo settings) and passes it to render. Not to encrypt —
   nothing here encrypts (see Publish).

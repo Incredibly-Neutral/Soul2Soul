@@ -43,7 +43,7 @@ Protection that comes from sharing infrastructure with many others: when the ope
 *Decided 28 October 2026.*
 
 ## colophon
-The metadata the renderer signs for every page (section 6): a hash of the page, and pointers to the manuscript and the agreement it was built from; the manuscript carries the author's address, which the publication module records for the genesis, and no signature of its own. Named after the printer's note at the end of a book saying who printed it, when and from which manuscript. Not "imprint", which stays with the publication's name and its responsibility.
+The metadata the renderer signs for every page (section 6): a hash of the page, and pointers to the manuscript and the agreement it was built from; the manuscript carries the author's address, which the publication module records for the genesis. Named after the printer's note at the end of a book saying who printed it, when and from which manuscript. Not "imprint", which stays with the publication's name and its responsibility.
 
 *Decided 28 October 2026. Replaces "signed metadata" and "metadata object".*
 

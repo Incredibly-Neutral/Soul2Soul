@@ -709,10 +709,10 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
 
 ## Local gotchas (component-specific, beyond SPEC-00 gaps)
 
-- **A stored item's integrity is checked in one order, and none of it is a signature.**
+- **A stored item's integrity is checked in one order.**
   `inspectItemIntegrity` (`libs/item-integrity.ts`) checks, in order: the shape, `public.author`
   against the deal's author, `plaintextHash` against the stored body, and `objectId` against the
-  EIP-712 digest of `public`. There is no author proof to recover or ask a Safe about. On the
+  EIP-712 digest of `public`. The author is the ledger's: `Entry.author`, written by the append. On the
   direct read path a first-version item is also anchored: when `getVersionCount(genesis) === 1`,
   its `objectId` must equal the genesis id. That anchor is the only check the ledger can supply,
   because the ledger records the CID and the author, not the objectId; a later version is

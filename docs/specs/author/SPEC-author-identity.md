@@ -242,9 +242,9 @@ the plugin bundle — part of this package's code.
 
 ## Invariants this component preserves
 
-- **INV-1 origin:** authority is the author Safe's. A manuscript carries no author signature:
-  authorship is the chain record, the publication module's `authorOf(genesis)` and the `Entry.author`
-  of the append that published the item, and the Safe's own append transaction is the authorisation.
+- **INV-1 origin:** authority is the author Safe's. Authorship is the chain record: the publication
+  module's `authorOf(genesis)` and the `Entry.author` of the append that published the item, with the
+  Safe's own append transaction as the authorisation.
   The `"lit actions auth"` proof remains: it is the packed owner signatures over the Safe's
   `SafeMessage` of `hashMessage("lit actions auth")`, and every Lit input carries
   `signatureScheme: 'erc1271'`. A gate hands that proof and digest to the host's verifier, which
@@ -285,8 +285,7 @@ the plugin bundle — part of this package's code.
   Obsidian to enable encryption.
 - **A Safe above threshold 1 refuses in the plugin.** `PermissionlessSafeService.signMessage` packs
   one owner signature and throws when the Safe's `getThreshold()` is above 1, naming the Safe app;
-  the remaining owners sign there. A manuscript takes no signature; the Safe's append transaction
-  is the authorisation.
+  the remaining owners sign there. The Safe's append transaction authorises the manuscript.
 
 ## Safe-to-change vs do-not-touch
 

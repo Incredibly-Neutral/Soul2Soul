@@ -74,7 +74,10 @@ These types are the **single source of truth** for stored content items. They li
 
 Key design decisions (from HANDOFF-content-item):
 - **No discriminated union.** Both readings of a body are `string` (ciphertext when `encryption=true`, stringified JSON when `false`).
-- **Authorship is the chain record, not a stored signature.** The manuscript carries `public.author` (the author Safe) and `objectId`; the publication module's `authorOf(genesis)` and the append's `Entry.author` are the authorisation. The EIP-712 type list still defines the digest, so the public part is hashed field by field through it, but no signature over it is stored. One field is deliberately outside that list — `label`, on a v2 public part, absent from `S2S_TYPES_V2`. It changes neither the objectId nor the digest, both of which are the same bytes with it and without it. It is a display name for a listing, resolved by whoever displays the manuscript as `label ?? genesis` and never stored resolved. Nothing may depend on it — no gate, index, cache key or identity — and a relayer may rewrite it, which is why it stays outside the digest. The exception and its cost: [ADR-003](../../adr/ADR-003-label-is-unsigned.md). A second unsigned field needs its own ADR.
+- **Authorship is the chain record.** The manuscript carries `public.author` (the author Safe) and
+  `objectId`; the publication module's `authorOf(genesis)` and the append's `Entry.author` are the
+  authorisation. The EIP-712 type list still defines the digest, so the public part is hashed field
+  by field through it. One field is deliberately outside that list — `label`, on a v2 public part, absent from `S2S_TYPES_V2`. It changes neither the objectId nor the digest, both of which are the same bytes with it and without it. It is a display name for a listing, resolved by whoever displays the manuscript as `label ?? genesis` and never stored resolved. Nothing may depend on it — no gate, index, cache key or identity — and a relayer may rewrite it, which is why it stays outside the digest. The exception and its cost: [ADR-003](../../adr/ADR-003-label-is-unsigned.md). A second unsigned field needs its own ADR.
 - **`specVersion` selects the struct.** A `'2'` envelope verifies under `S2S_TYPES_V2` with `creationDate`/`modifiedDate`; anything else stays under `S2S_TYPES` with `createdAt`, so a v1 digest still reproduces.
 - **The body is outside the digest.** `plaintextHash` commits the plaintext instead.
 - **`objectId` = EIP-712 digest** of `public`, available pre-upload, pre-CID. It is the item's identity and the value the chain record ties to its author; it is not a signature.
@@ -108,7 +111,7 @@ the digested envelope changes: `collection` is a body field, the EIP-712 structs
 
 | module | file | exports | role |
 |---|---|---|---|
-| `identity/` | `sign-content.ts` | `buildContentItem`, `computeObjectId`, `SafeSignatureSigner`, `noOpEncrypt` | Produce an S2SContentItem from raw inputs: body hash, objectId, encryption; no author signature |
+| `identity/` | `sign-content.ts` | `buildContentItem`, `computeObjectId`, `SafeSignatureSigner`, `noOpEncrypt` | Produce an S2SContentItem from raw inputs: body hash, objectId, encryption |
 | `identity/` | `verify-content.ts` | `verifyBodyHash`, `verifyPlaintextHash`, `resolveLatest`, `getHistory`, `authorAddress`, `VersionRecord` | Verify a body hash + resolve append log |
 | `identity/` | `jcs.ts` | `jcs`, `keccakOfJson` | RFC 8785 canonical JSON + keccak256 |
 | `identity/` | `author-address.ts` | `authorAddress`, `accountAddress` | `authorAddress`: the bare lowercase address an author value names — the one reader-side tolerance for the retired prefix. `accountAddress`: the address a page identity names — a CAIP-10 account id strips to its address (case kept), a bare address passes through, a pre-change prefixed value goes through `authorAddress()` |

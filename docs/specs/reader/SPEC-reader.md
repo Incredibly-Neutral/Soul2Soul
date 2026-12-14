@@ -65,8 +65,8 @@ Everything else a reader needs lives outside this folder, and mostly inside the 
 
 - **READER-4's "trace"** is three reads that the page's own data lines up with: the author Safe the
   colophon names, `authorOf(genesis)` on the publication module, and `hasAgreement(genesis)` for the
-  agreement. The manuscript carries no author signature: the genesis record and the append are the
-  authorisation. The ingredients are on the page and on the ledger; there is no fourth thing to fetch.
+  agreement. The genesis record and the append are the authorisation: `authorOf` names the Safe,
+  and the append is the Safe's transaction. The ingredients are on the page and on the ledger; there is no fourth thing to fetch.
 - **Currency** is decided by the name alone. A page from an older build can carry a valid press
   signature and an author the ledger still records and still not be what the name points to — which
   is the reason READER-2 comes before READER-3 in practice.

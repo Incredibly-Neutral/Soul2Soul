@@ -36,9 +36,9 @@ implementations, not an aspiration about tooling.
 ## AUTHOR-2 — establish authorship and encrypt to the press
 
 Every manuscript MUST be attributable to the author's account and encrypted to
-the press's key. Authorship is recorded on the publication's contract, not in a
-per-manuscript signature: the first append sets `genesisAuthor`, later appends
-name the same author. After that the manuscript MUST be decryptable by exactly
+the press's key. Authorship is recorded on the publication's contract: the first
+append sets `genesisAuthor`, later appends name the same author. After that the
+manuscript MUST be decryptable by exactly
 three parties: the author, at any time; the reviewers of a publication it has
 been offered to, while that publication considers it; and the renderer, while an
 agreement covers it. Nothing else.
