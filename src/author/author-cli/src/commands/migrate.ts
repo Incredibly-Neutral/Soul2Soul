@@ -32,6 +32,8 @@ interface ContractsReport {
   drafts: string | null;
   ownerHistory: string | null;
   guard: string | null;
+  /** What the guard slot held when it was read; `guard` is this package's own. */
+  slotGuard: string | null;
   state: InstallState;
   txs: string[];
   note?: string;
@@ -54,6 +56,7 @@ async function migrate(out: CliOut, ctx: CliContext, safe: Address): Promise<Con
     drafts: null,
     ownerHistory: null,
     guard: null,
+    slotGuard: null,
     state: 'skipped',
     txs: [],
     pages: 0,
@@ -83,6 +86,7 @@ async function migrate(out: CliOut, ctx: CliContext, safe: Address): Promise<Con
       drafts: result.drafts,
       ownerHistory: result.ownerHistory,
       guard: result.guard,
+      slotGuard: result.slotGuard ?? null,
       state: result.state,
       txs: result.txs,
       pages: result.pages,
@@ -143,7 +147,16 @@ function contractsLines(report: ContractsReport): string[] {
   lines.push(`factory     : ${report.factory ?? '(unknown)'}`);
   lines.push(`drafts      : ${report.drafts ?? '(none)'}`);
   lines.push(`ownerHistory: ${report.ownerHistory ?? '(none)'}`);
-  lines.push(`guard       : ${report.guard ?? '(none)'}`);
+  const inSlot = report.guard ?? report.slotGuard;
+  lines.push(
+    `guard       : ${
+      inSlot === null
+        ? '(none)'
+        : report.guard !== null
+          ? inSlot
+          : `${inSlot} (left in place)`
+    }`,
+  );
   if (report.oldDrafts) lines.push(`old drafts  : ${report.oldDrafts} (abandoned)`);
   if (report.oldOwnerHistory) {
     lines.push(`old history : ${report.oldOwnerHistory} (abandoned)`);
@@ -165,7 +178,7 @@ function contractsLines(report: ContractsReport): string[] {
 export const authorMigrate: CommandSpec = {
   name: 'migrate',
   summary:
-    'Move the author Safe onto the current author-contract modules (absorb drafts, new guard).',
+    'Move the author Safe onto the current author-contract modules (absorb drafts; history only when already enabled).',
   flags: {},
   async run(ctx) {
     // The address is the author id: read it, never derive a new one.

@@ -742,6 +742,23 @@ describe('installAuthorContracts', () => {
     expect(state.slotGuard).toBe(GUARD);
   });
 
+  it('reports the enabled drafts module when a multisig proposal reports the install', async () => {
+    // The index can name a module the Safe does not carry. A pending proposal
+    // reports what the Safe has, not a newer griefed index entry.
+    const { seam } = fakeChain({
+      drafts: [DRAFTS, FOREIGN_MODULE],
+      enabled: [DRAFTS],
+      owners: [PRIVATE_KEY_ADDRESS, OTHER_SAFE],
+      threshold: 2,
+      recordsImplementation: RECORDS_IMPL,
+    });
+
+    const result = await installAuthorContracts(installArgs(), seam);
+
+    expect(result.state).toBe('pending-safe');
+    expect(result.drafts).toBe(DRAFTS);
+  });
+
   it('is `already` when the configured factory is another deployment', async () => {
     // The guard was minted by a factory this config no longer names (a dev chain,
     // a redeploy). The proof has no factory in it, so the author is installed.
@@ -908,6 +925,29 @@ describe('installAuthorContracts', () => {
     // Nothing was attempted beyond the best-effort read.
     expect(seen.ensureSafe).toBe(0);
     expect(seen.openRunner).toBe(0);
+  });
+
+  it('keeps the module report when only the guard read fails without a bundler', async () => {
+    const { seam } = fakeChain({
+      drafts: [DRAFTS],
+      history: [HISTORY],
+      enabled: [DRAFTS, HISTORY],
+      slotGuard: GUARD,
+      guardReadFails: true,
+    });
+    const config = {
+      bundler: {},
+      paymaster: {},
+      contracts: { authorFactory: FACTORY },
+    } as unknown as CliConfig;
+
+    const result = await installAuthorContracts(installArgs(config), seam);
+
+    expect(result.state).toBe('skipped');
+    // The guard slot is report-only: its failure must not empty the modules.
+    expect(result.drafts).toBe(DRAFTS);
+    expect(result.ownerHistory).toBe(HISTORY);
+    expect(result.guard).toBeNull();
   });
 
   it('skips when the chain cannot be reached, naming the RPC env vars', async () => {
@@ -1163,6 +1203,51 @@ describe('migrateAuthorContracts', () => {
     expect(calls.some((call) => call.functionName === 'createOwnerHistoryModule')).toBe(false);
     expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
     expect(state.enabled).toEqual([NEW_DRAFTS]);
+  });
+
+  it('absorbs the old log when the predicted drafts module was enabled out of band', async () => {
+    // A repeat run is recognised by the new module holding drafts already, not
+    // by whether it is enabled: an out-of-band enable must not let the old log
+    // be disabled without its drafts copied.
+    const { seam, calls, state } = oldInstall({
+      drafts: [DRAFTS],
+      history: [],
+      enabled: [DRAFTS, NEW_DRAFTS],
+      slotGuard: null,
+      draftsCounts: { [DRAFTS]: 250 },
+    });
+
+    const result = await migrateAuthorContracts(installArgs(), seam);
+
+    expect(result.state).toBe('installed');
+    expect(calls.map((call) => call.functionName)).toEqual([
+      'createDraftsModule',
+      'absorb',
+      'absorb',
+      'absorb',
+      'disableModule',
+    ]);
+    expect(result.pages).toBe(3);
+    expect(result.oldDrafts).toBe(DRAFTS);
+    expect(state.enabled).toEqual([NEW_DRAFTS]);
+  });
+
+  it('reports a foreign guard in the slot on a drafts-only migration without adopting it', async () => {
+    const { seam, calls, state } = oldInstall({
+      drafts: [DRAFTS],
+      history: [],
+      enabled: [DRAFTS],
+      slotGuard: FOREIGN_GUARD,
+      draftsCounts: { [DRAFTS]: 250 },
+    });
+
+    const result = await migrateAuthorContracts(installArgs(), seam);
+
+    expect(result.state).toBe('installed');
+    expect(result.guard).toBeNull();
+    expect(result.slotGuard).toBe(FOREIGN_GUARD);
+    expect(state.slotGuard).toBe(FOREIGN_GUARD);
+    expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
   });
 
   it('is a no-op on a second drafts-only migration', async () => {

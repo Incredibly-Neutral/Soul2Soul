@@ -278,6 +278,12 @@ export interface MigrateResult extends AuthorContracts {
   note?: string;
   safeTx?: SafeCall;
   safeTxs?: SafeCall[];
+  /**
+   * what the Safe's guard slot held when it was read, so a summary can name a
+   * guard this package does not own. `guard` above is this package's own, and
+   * stays null when the slot is empty or foreign.
+   */
+  slotGuard?: `0x${string}` | null;
   /** absorb pages this run sent (0 when there was no old drafts log). */
   pages: number;
   /** the drafts module the Safe had enabled before this run; now disabled. */
@@ -1151,26 +1157,24 @@ export async function installAuthorContracts(
   if (!bundlerEndpoints(config, base.id)) {
     let current: AuthorContracts = empty();
     try {
+      // The index and the enabled list first: they are the report. The guard
+      // slot is report-only, so a flaky read of it must not empty the rest.
       const index = await seam.readContracts({ factory, safe, rpcUrl });
       const enabled = await seam.readEnabled({ safe, rpcUrl });
-      const slotGuard = await seam.readGuard({ safe, rpcUrl });
       const ownerHistory = enabled.ownerHistory;
-      const proof =
-        slotGuard === null || ownerHistory === null
-          ? null
-          : await proveInstalledGuard({ safe, guard: slotGuard, rpcUrl }, seam);
-      current = {
-        factory,
-        drafts: index.drafts,
-        ownerHistory,
-        guard:
-          slotGuard !== null &&
-          proof !== null &&
-          ownerHistory !== null &&
-          sameAddress(proof.module, ownerHistory)
-            ? slotGuard
-            : null,
-      };
+      let guard: Address | null = null;
+      if (ownerHistory !== null) {
+        try {
+          const slotGuard = await seam.readGuard({ safe, rpcUrl });
+          if (slotGuard !== null) {
+            const proof = await proveInstalledGuard({ safe, guard: slotGuard, rpcUrl }, seam);
+            if (proof !== null && sameAddress(proof.module, ownerHistory)) guard = slotGuard;
+          }
+        } catch {
+          // Report-only: the guard is absent, the modules are still reported.
+        }
+      }
+      current = { factory, drafts: index.drafts, ownerHistory, guard };
     } catch {
       // A dead RPC as well: report the state we know (nothing).
     }
@@ -1414,6 +1418,8 @@ export async function installAuthorContracts(
     if (sole === null || owners === null) {
       return {
         ...current,
+        // Report what the Safe carries, not a newer forgeable index entry.
+        drafts: enabled.drafts ?? current.drafts,
         ownerHistory,
         guard,
         records: null,
@@ -1435,6 +1441,8 @@ export async function installAuthorContracts(
       if (recordsPlan.calls) calls.push(...recordsPlan.calls);
       const proposal: InstallResult = {
         ...current,
+        // Report what the Safe carries, not a newer forgeable index entry.
+        drafts: enabled.drafts ?? current.drafts,
         ownerHistory,
         guard,
         records,
@@ -1553,12 +1561,15 @@ export async function migrateAuthorContracts(
   const { config, safe, rpcUrl, privateKey, out } = opts;
   const factory = authorContractsFactory(config);
   const eoa = privateKeyToAccount(privateKey).address;
+  /** The slot as read; `nothing()` and `seen()` report it without adopting it. */
+  let slotGuard: Address | null = null;
 
   const nothing = (current?: Partial<AuthorContracts>): MigrateResult => ({
     factory,
     drafts: null,
     ownerHistory: null,
     guard: null,
+    slotGuard,
     ...(current ?? {}),
     state: 'skipped',
     txs: [],
@@ -1587,11 +1598,12 @@ export async function migrateAuthorContracts(
     return { ...nothing(), note: unreachableNote(rpcUrl, err) };
   }
 
-  const seen = (): AuthorContracts => ({
+  const seen = (): AuthorContracts & { slotGuard: Address | null } => ({
     factory,
     drafts: enabled.drafts,
     ownerHistory: enabled.ownerHistory,
     guard: null,
+    slotGuard,
   });
 
   // The drafts module is always migrated. The owner-history generation is
@@ -1629,10 +1641,19 @@ export async function migrateAuthorContracts(
   };
 
   try {
-    // The slot guard is read and proved before any write, when there is a
-    // history generation to move: a foreign guard means the run touches nothing
-    // at all. Without one, the guard slot is not this run's business.
-    const slotGuard = migrateHistory ? await seam.readGuard({ safe, rpcUrl }) : null;
+    // The slot guard is read before any write. When there is a history
+    // generation to move, a foreign guard means the run touches nothing at all.
+    // Without one, the slot is read report-only: the summary names what sits
+    // there, but the migration neither moves nor adopts it.
+    if (migrateHistory) {
+      slotGuard = await seam.readGuard({ safe, rpcUrl });
+    } else {
+      try {
+        slotGuard = await seam.readGuard({ safe, rpcUrl });
+      } catch {
+        // Report-only: a drafts-only run has no use for the slot.
+      }
+    }
     let oldOwnerHistory: Address | null = null;
     if (migrateHistory && slotGuard !== null) {
       // Replacing a guard is allowed only for this package's own guard of the
@@ -1709,9 +1730,12 @@ export async function migrateAuthorContracts(
     const replacements = [...staleDrafts, ...staleHistory];
     // The absorb source: the newest old drafts module, and only on the first
     // run — a repeat must not copy the log twice. With a history generation the
-    // guard move marks that first run; without one, the new drafts module not
-    // being enabled yet does.
-    const firstDraftsRun = newHistory !== null ? guardMove : !enabledHas(newDrafts);
+    // guard move marks that first run; without one, the new drafts module
+    // holding no drafts yet does, even if it was enabled out of band.
+    const firstDraftsRun =
+      newHistory !== null
+        ? guardMove
+        : (await seam.readDraftsCount({ module: newDrafts, rpcUrl })) === 0n;
     const absorbFrom = firstDraftsRun ? (staleDrafts[staleDrafts.length - 1] ?? null) : null;
     if (newHistory !== null && oldOwnerHistory === null) {
       oldOwnerHistory = staleHistory[staleHistory.length - 1] ?? null;
@@ -1723,6 +1747,7 @@ export async function migrateAuthorContracts(
         drafts: enabled.drafts,
         ownerHistory: enabled.ownerHistory,
         guard: newGuard,
+        slotGuard,
         state: 'already',
         txs: [],
         pages: 0,
@@ -1867,6 +1892,7 @@ export async function migrateAuthorContracts(
       drafts: finalEnabled.drafts,
       ownerHistory: finalEnabled.ownerHistory,
       guard: newGuard,
+      slotGuard,
       state: 'installed',
       txs,
       pages: sentPages,
