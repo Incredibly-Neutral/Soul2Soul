@@ -14,6 +14,7 @@
  */
 import { validateDevRenderInput } from './schema';
 import {
+  assertNoLabelFilter,
   buildTemplateData,
   filterCollection,
   pathsForCollections,
@@ -42,6 +43,11 @@ export async function main(input: unknown) {
       allDeals,
       protocolInfo,
     } = parsed;
+
+    // Refuse a filter on `label` before any collection is resolved. An injected
+    // `collections` map is already built, so the filter below never runs on
+    // it; the refusal must not depend on which branch supplied the items.
+    for (const collection of templateConfig.collections || []) assertNoLabelFilter(collection);
 
     // 1. Build templateData via the SHARED non-decrypt init path.
     //    body is plaintext (encryption: false) — no decrypt, no chain.
@@ -78,10 +84,23 @@ export async function main(input: unknown) {
         }
       }
     }
-    templateData.collections = resolvedCollections;
+    // A collection item is rendered data like the body: a `label` injected on
+    // one is not a template field either. Strip it before the map reaches the
+    // template, covering BOTH the pre-built `collections` and the filtered
+    // `allDeals` branch.
+    const strippedCollections: Record<string, any[]> = {};
+    for (const [slug, items] of Object.entries(resolvedCollections)) {
+      strippedCollections[slug] = items.map((item: any) => {
+        if (item === null || typeof item !== 'object') return item;
+        const copy = { ...item };
+        delete copy.label;
+        return copy;
+      });
+    }
+    templateData.collections = strippedCollections;
     trace.push({
       action: 'templateData',
-      collections: Object.keys(resolvedCollections),
+      collections: Object.keys(strippedCollections),
       ms: Date.now() - t0,
     });
 
