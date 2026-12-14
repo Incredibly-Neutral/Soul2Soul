@@ -1,11 +1,10 @@
 // ============================================================================
 // Upgrading the modules installed on an author Safe.
 //
-// The author factory names one implementation per role: `draftsImplementation()`,
-// `ownerHistoryImplementation()` and `recordsImplementation()`. A Safe keeps the
-// proxies it already enabled, so moving to a newer implementation is a Safe
-// self-call on each proxy, never a new install. This file plans that move and
-// carries it out:
+// The author factory names one implementation per role: `draftsImplementation()`
+// and `recordsImplementation()`. A Safe keeps the proxies it already enabled, so
+// moving to a newer implementation is a Safe self-call on each proxy, never a new
+// install. This file plans that move and carries it out:
 //
 //   1. discover what the Safe carries: the enabled-module list, classified by
 //      ERC-165 role, plus the records module the factory records for the Safe,
@@ -13,7 +12,7 @@
 //   2. read each proxy's current implementation from the EIP-1967 slot
 //      (`0x360894…2bbc`) and compare it with the factory's target;
 //   3. for each module that differs, send `upgradeTo(target)` from the Safe, in
-//      the order drafts, owner history, records;
+//      the order drafts, records;
 //   4. re-read the slot after each send. A transaction hash is not proof of an
 //      upgrade; a slot that did not move is a failure naming the module.
 //
@@ -64,10 +63,10 @@ export const ERC1967_IMPLEMENTATION_SLOT: Hex =
   '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc';
 
 /** A role the factory names an implementation for and this command can move. */
-export type UpgradeModuleKind = 'drafts' | 'owner-history' | 'records';
+export type UpgradeModuleKind = 'drafts' | 'records';
 
 /** The order the Safe calls are sent, and the order the report lists them. */
-export const UPGRADE_ORDER: readonly UpgradeModuleKind[] = ['drafts', 'owner-history', 'records'];
+export const UPGRADE_ORDER: readonly UpgradeModuleKind[] = ['drafts', 'records'];
 
 /**
  * `current`    the slot already names the factory's target;
@@ -100,7 +99,6 @@ export interface UpgradeResult {
 /** The factory's current implementation per role; null for the zero address. */
 export interface UpgradeTargets {
   drafts: Address | null;
-  ownerHistory: Address | null;
   records: Address | null;
 }
 
@@ -154,16 +152,11 @@ export async function readUpgradeTargets(opts: {
   rpcUrl: string;
 }): Promise<UpgradeTargets> {
   const client = clientFor(opts.rpcUrl);
-  const [drafts, ownerHistory, records] = await Promise.all([
+  const [drafts, records] = await Promise.all([
     client.readContract({
       address: opts.factory,
       abi: AuthorFactory,
       functionName: 'draftsImplementation',
-    }),
-    client.readContract({
-      address: opts.factory,
-      abi: AuthorFactory,
-      functionName: 'ownerHistoryImplementation',
     }),
     client.readContract({
       address: opts.factory,
@@ -174,7 +167,6 @@ export async function readUpgradeTargets(opts: {
 
   return {
     drafts: asAnswer(drafts),
-    ownerHistory: asAnswer(ownerHistory),
     records: asAnswer(records),
   };
 }
@@ -338,7 +330,6 @@ export async function upgradeAuthorModules(
 
   const discovered: { kind: UpgradeModuleKind; address: Address | null }[] = [
     { kind: 'drafts', address: enabled.drafts },
-    { kind: 'owner-history', address: enabled.ownerHistory },
     {
       kind: 'records',
       address:
@@ -378,7 +369,7 @@ export async function upgradeAuthorModules(
 
   for (const { kind, address } of selected) {
     const from = await seam.readImplementation({ address, rpcUrl });
-    const target = targets[kind === 'owner-history' ? 'ownerHistory' : kind];
+    const target = targets[kind];
 
     if (target !== null && sameAddress(from, target)) {
       modules.push({ kind, address, from, to: target, state: 'current' });

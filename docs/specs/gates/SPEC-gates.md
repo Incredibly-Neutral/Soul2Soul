@@ -31,8 +31,8 @@ gates in `src/shared/src/gates` never read a key and never ask who owns a Safe; 
 owner-set read and the append-block rule are gone.
 
 The author's own read is `canAuthor`, which takes the author Safe, resolves its drafts log from the
-Safe's own enabled-module list (reporting the owner-history module when the Safe runs one), requires
-the drafts log to name that Safe for the genesis, and requires the proof to verify over the digest.
+Safe's own enabled-module list, requires the drafts log to name that Safe for the genesis, and
+requires the proof to verify over the digest.
 `canAuthor` is the author-side half of `canRead`: `canRead` asks the publication's own
 `canRead(genesis, proof.signer)`, then admits the proof when the drafts log names the signer and the
 proof verifies; a genesis the log names for that Safe but a proof that does not verify is a refusal,
@@ -71,9 +71,7 @@ when the list was unreadable. The proof is verified against the Safe's current t
 against an owner set at that block, so a key rotated out still reads what it wrote because the Safe
 is still the same Safe, and a version the log records with no block — older than the block field, or
 carried in by `absorb()` — opens on the same proof as any other. A Safe whose modules cannot be
-resolved is a refusal: without the drafts log there is no `authorOf`. The owner-history module is
-optional and its presence changes no decision; the verdict reports it because module resolution found
-it.
+resolved is a refusal: without the drafts log there is no `authorOf`.
 
 The drafts decrypt path calls `canAuthorVerdict` rather than composing the reads, so nothing is
 resolved twice in one execution. It reads the entry at the block the verdict reports when that block

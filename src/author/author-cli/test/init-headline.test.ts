@@ -33,8 +33,6 @@ function report(overrides: Partial<ContractsReport> = {}): ContractsReport {
   return {
     factory: '0xf1',
     drafts: '0xd1',
-    ownerHistory: '0xd2',
-    guard: '0xd3',
     records: null,
     handle: null,
     state: 'installed',
@@ -44,8 +42,9 @@ function report(overrides: Partial<ContractsReport> = {}): ContractsReport {
 }
 
 describe('initContractsLines', () => {
-  it('reports the records module next to the other modules', () => {
+  it('reports the drafts and records modules', () => {
     const lines = initContractsLines(report({ records: '0xd4' }));
+    expect(lines).toContain('drafts      : 0xd1');
     expect(lines).toContain('records     : 0xd4');
   });
 
@@ -59,12 +58,10 @@ describe('initContractsLines', () => {
     );
   });
 
-  it('prints the note a guard-slot read failure leaves on an installed report', () => {
-    const note =
-      "the Safe's guard slot could not be read (fetch failed: ECONNRESET); the guard is reported as absent";
-    const lines = initContractsLines(report({ guard: null, note }));
+  it('prints the note an installed report carries', () => {
+    const note = 'the records module was not confirmed: the run stopped before the records step';
+    const lines = initContractsLines(report({ note }));
 
-    expect(lines).toContain('guard       : (none)');
     expect(lines).toContain(`note        : ${note}`);
   });
 });

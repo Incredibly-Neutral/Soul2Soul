@@ -64,13 +64,12 @@ function seam(label: string | null): DraftsSeam {
     readEnabled: () =>
       Promise.resolve({
         modules: [],
-        byRole: { drafts: [], ownerHistory: [] },
+        byRole: { drafts: [] },
         drafts: null,
-        ownerHistory: null,
       }),
     readModuleSafe: () => Promise.resolve(null),
     readFactory: () =>
-      Promise.resolve({ factory: FACTORY, drafts: null, ownerHistory: null, guard: null }),
+      Promise.resolve({ factory: FACTORY, drafts: null, }),
     readCount: () => Promise.resolve(0n),
     readPage: () => Promise.resolve([]),
     readVersionCount: () => Promise.resolve(0n),

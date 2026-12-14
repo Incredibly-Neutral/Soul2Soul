@@ -50,17 +50,14 @@ function fakeSeam(options: SeamOptions = {}) {
     readEnabled: () =>
       Promise.resolve({
         modules: enabled ? [enabled] : [],
-        byRole: { drafts: enabled ? [enabled] : [], ownerHistory: [] },
+        byRole: { drafts: enabled ? [enabled] : [] },
         drafts: enabled,
-        ownerHistory: null,
       }),
     readModuleSafe: () => Promise.resolve(SAFE),
     readFactory: () =>
       Promise.resolve({
         factory: FACTORY,
         drafts: options.factory ?? null,
-        ownerHistory: null,
-        guard: null,
       }),
     readCount: () => Promise.resolve(0n),
     readPage: () => Promise.resolve([]),

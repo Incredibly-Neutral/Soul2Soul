@@ -28,12 +28,9 @@ const FACTORY = '0xC70eEA1E873DDa4D260f080e3b1698fBC8BD9f2E' as Address;
 const SAFE = '0x934E20411C9E8E92946BD8786D7c3E5bC4DB1387' as Address;
 const OTHER = '0x1111111111111111111111111111111111111111' as Address;
 const DRAFTS = '0x0000000000000000000000000000000000000a01' as Address;
-const HISTORY = '0x0000000000000000000000000000000000000a02' as Address;
 const RECORDS = '0x0000000000000000000000000000000000000a03' as Address;
 const OLD_DRAFTS = '0x0000000000000000000000000000000000000a11' as Address;
 const NEW_DRAFTS = '0x0000000000000000000000000000000000000a12' as Address;
-const OLD_HISTORY = '0x0000000000000000000000000000000000000a13' as Address;
-const NEW_HISTORY = '0x0000000000000000000000000000000000000a14' as Address;
 const OLD_RECORDS = '0x0000000000000000000000000000000000000a15' as Address;
 const NEW_RECORDS = '0x0000000000000000000000000000000000000a16' as Address;
 const PRIVATE_KEY =
@@ -58,7 +55,6 @@ interface Call {
 
 interface FakeOptions {
   drafts?: Address;
-  ownerHistory?: Address;
   records?: Address | null;
   implementations?: Record<string, Address | null>;
   targets?: UpgradeTargets;
@@ -66,8 +62,6 @@ interface FakeOptions {
   recordsApproved?: boolean;
   /** The factory records a module for the Safe but the Safe's list does not carry it. */
   recordsEnabled?: boolean;
-  /** The owner-history module exists but is not on the Safe's enabled list. */
-  omitHistory?: boolean;
   owners?: Address[];
   threshold?: number;
   /** A sent upgrade whose slot does not move. */
@@ -76,11 +70,9 @@ interface FakeOptions {
 
 function fakeChain(options: FakeOptions = {}) {
   const drafts = options.drafts ?? DRAFTS;
-  const ownerHistory = options.ownerHistory ?? HISTORY;
   const records = options.records === undefined ? RECORDS : options.records;
   const targets: UpgradeTargets = options.targets ?? {
     drafts: drafts,
-    ownerHistory: ownerHistory,
     records: records,
   };
   const implementations = new Map<string, Address | null>(
@@ -91,21 +83,16 @@ function fakeChain(options: FakeOptions = {}) {
   );
   const enabled: Address[] = [
     drafts,
-    ...(options.omitHistory === true ? [] : [ownerHistory]),
     ...(records === null || options.recordsEnabled === false ? [] : [records]),
   ];
   const enabledModules: EnabledAuthorModules = {
     modules: enabled,
-    byRole: {
-      drafts: [drafts],
-      ownerHistory: options.omitHistory === true ? [] : [ownerHistory],
-    },
+    byRole: { drafts: [drafts] },
     drafts,
-    ownerHistory: options.omitHistory === true ? null : ownerHistory,
   };
   const code = new Set<string>(
     options.code ??
-      [targets.drafts, targets.ownerHistory, targets.records]
+      [targets.drafts, targets.records]
         .filter((entry): entry is Address => entry !== null)
         .map((entry) => entry.toLowerCase()),
   );
@@ -163,14 +150,13 @@ describe('upgradeAuthorModules', () => {
     const { seam, calls } = fakeChain({
       implementations: {
         [DRAFTS]: DRAFTS,
-        [HISTORY]: HISTORY,
         [RECORDS]: RECORDS,
       },
     });
 
     const result = await upgradeAuthorModules(upgradeArgs(), seam);
 
-    expect(result.modules.map((module) => module.state)).toEqual(['current', 'current', 'current']);
+    expect(result.modules.map((module) => module.state)).toEqual(['current', 'current']);
     expect(result.txs).toEqual([]);
     expect(calls).toEqual([]);
   });
@@ -179,10 +165,9 @@ describe('upgradeAuthorModules', () => {
     const { seam, calls, implementations } = fakeChain({
       implementations: {
         [DRAFTS]: OLD_DRAFTS,
-        [HISTORY]: HISTORY,
         [RECORDS]: RECORDS,
       },
-      targets: { drafts: NEW_DRAFTS, ownerHistory: HISTORY, records: RECORDS },
+      targets: { drafts: NEW_DRAFTS, records: RECORDS },
     });
 
     const result = await upgradeAuthorModules(upgradeArgs(), seam);
@@ -204,34 +189,28 @@ describe('upgradeAuthorModules', () => {
     expect(implementations.get(DRAFTS.toLowerCase())).toBe(NEW_DRAFTS);
   });
 
-  it('sends the modules in the order drafts, owner history, records', async () => {
+  it('sends the modules in the order drafts, records', async () => {
     const { seam, calls } = fakeChain({
       implementations: {
         [DRAFTS]: OLD_DRAFTS,
-        [HISTORY]: OLD_HISTORY,
         [RECORDS]: OLD_RECORDS,
       },
-      targets: { drafts: NEW_DRAFTS, ownerHistory: NEW_HISTORY, records: NEW_RECORDS },
+      targets: { drafts: NEW_DRAFTS, records: NEW_RECORDS },
     });
 
     const result = await upgradeAuthorModules(upgradeArgs(), seam);
 
-    expect(calls.map((call) => call.to)).toEqual([DRAFTS, HISTORY, RECORDS]);
-    expect(result.modules.map((module) => module.state)).toEqual([
-      'upgraded',
-      'upgraded',
-      'upgraded',
-    ]);
+    expect(calls.map((call) => call.to)).toEqual([DRAFTS, RECORDS]);
+    expect(result.modules.map((module) => module.state)).toEqual(['upgraded', 'upgraded']);
   });
 
   it('proposes the ordered calls on a multisig and sends nothing', async () => {
     const { seam, calls } = fakeChain({
       implementations: {
         [DRAFTS]: OLD_DRAFTS,
-        [HISTORY]: HISTORY,
         [RECORDS]: RECORDS,
       },
-      targets: { drafts: NEW_DRAFTS, ownerHistory: HISTORY, records: RECORDS },
+      targets: { drafts: NEW_DRAFTS, records: RECORDS },
       owners: [EOA, OTHER],
       threshold: 2,
     });
@@ -254,15 +233,14 @@ describe('upgradeAuthorModules', () => {
       recordsEnabled: false,
       implementations: {
         [DRAFTS]: DRAFTS,
-        [HISTORY]: HISTORY,
         [RECORDS]: OLD_RECORDS,
       },
-      targets: { drafts: DRAFTS, ownerHistory: HISTORY, records: NEW_RECORDS },
+      targets: { drafts: DRAFTS, records: NEW_RECORDS },
     });
 
     const result = await upgradeAuthorModules(upgradeArgs(), seam);
 
-    expect(result.modules.map((module) => module.kind)).toEqual(['drafts', 'owner-history']);
+    expect(result.modules.map((module) => module.kind)).toEqual(['drafts']);
     expect(result.modules.find((module) => module.kind === 'records')).toBeUndefined();
     expect(calls).toEqual([]);
     expect(result.txs).toEqual([]);
@@ -273,28 +251,26 @@ describe('upgradeAuthorModules', () => {
     const { seam, calls } = fakeChain({
       implementations: {
         [DRAFTS]: DRAFTS,
-        [HISTORY]: HISTORY,
         [RECORDS]: OLD_RECORDS,
       },
-      targets: { drafts: DRAFTS, ownerHistory: HISTORY, records: NEW_RECORDS },
+      targets: { drafts: DRAFTS, records: NEW_RECORDS },
       recordsApproved: false,
     });
 
     const result = await upgradeAuthorModules(upgradeArgs(), seam);
 
     expect(calls).toEqual([]);
-    expect(result.modules[2]?.state).toBe('skipped');
-    expect(result.modules[2]?.note).toContain('has not approved');
+    expect(result.modules[1]?.state).toBe('skipped');
+    expect(result.modules[1]?.note).toContain('has not approved');
   });
 
   it('plans a dry run and sends nothing', async () => {
     const { seam, calls } = fakeChain({
       implementations: {
         [DRAFTS]: OLD_DRAFTS,
-        [HISTORY]: HISTORY,
         [RECORDS]: RECORDS,
       },
-      targets: { drafts: NEW_DRAFTS, ownerHistory: HISTORY, records: RECORDS },
+      targets: { drafts: NEW_DRAFTS, records: RECORDS },
     });
 
     const result = await upgradeAuthorModules(upgradeArgs({ dryRun: true }), seam);
@@ -312,10 +288,9 @@ describe('upgradeAuthorModules', () => {
     const { seam } = fakeChain({
       implementations: {
         [DRAFTS]: OLD_DRAFTS,
-        [HISTORY]: HISTORY,
         [RECORDS]: RECORDS,
       },
-      targets: { drafts: NEW_DRAFTS, ownerHistory: HISTORY, records: RECORDS },
+      targets: { drafts: NEW_DRAFTS, records: RECORDS },
       ignoreUpgrade: true,
     });
 
@@ -326,25 +301,24 @@ describe('upgradeAuthorModules', () => {
 
   it('refuses a module named with --module that the Safe has not enabled', async () => {
     const { seam } = fakeChain({
-      implementations: { [DRAFTS]: DRAFTS, [RECORDS]: RECORDS },
-      omitHistory: true,
-      targets: { drafts: DRAFTS, ownerHistory: HISTORY, records: RECORDS },
+      implementations: { [DRAFTS]: DRAFTS },
+      records: null,
+      targets: { drafts: DRAFTS, records: RECORDS },
     });
 
-    await expect(
-      upgradeAuthorModules(upgradeArgs({ module: 'owner-history' }), seam),
-    ).rejects.toThrow(/owner-history module is not enabled/);
+    await expect(upgradeAuthorModules(upgradeArgs({ module: 'records' }), seam)).rejects.toThrow(
+      /records module is not enabled/,
+    );
   });
 
   it('refuses to upgrade to a factory target that has no code', async () => {
     const { seam } = fakeChain({
       implementations: {
         [DRAFTS]: OLD_DRAFTS,
-        [HISTORY]: HISTORY,
         [RECORDS]: RECORDS,
       },
-      targets: { drafts: NEW_DRAFTS, ownerHistory: HISTORY, records: RECORDS },
-      code: [HISTORY, RECORDS],
+      targets: { drafts: NEW_DRAFTS, records: RECORDS },
+      code: [RECORDS],
     });
 
     await expect(upgradeAuthorModules(upgradeArgs(), seam)).rejects.toThrow(
@@ -360,15 +334,15 @@ describe('upgradeAuthorModules', () => {
 
   it('does not open a runner on a dry run or a pending multisig', async () => {
     const dry = fakeChain({
-      implementations: { [DRAFTS]: OLD_DRAFTS, [HISTORY]: HISTORY, [RECORDS]: RECORDS },
-      targets: { drafts: NEW_DRAFTS, ownerHistory: HISTORY, records: RECORDS },
+      implementations: { [DRAFTS]: OLD_DRAFTS, [RECORDS]: RECORDS },
+      targets: { drafts: NEW_DRAFTS, records: RECORDS },
     });
     await upgradeAuthorModules(upgradeArgs({ dryRun: true }), dry.seam);
     expect(dry.opened()).toBe(0);
 
     const multisig = fakeChain({
-      implementations: { [DRAFTS]: OLD_DRAFTS, [HISTORY]: HISTORY, [RECORDS]: RECORDS },
-      targets: { drafts: NEW_DRAFTS, ownerHistory: HISTORY, records: RECORDS },
+      implementations: { [DRAFTS]: OLD_DRAFTS, [RECORDS]: RECORDS },
+      targets: { drafts: NEW_DRAFTS, records: RECORDS },
       owners: [EOA, OTHER],
       threshold: 2,
     });

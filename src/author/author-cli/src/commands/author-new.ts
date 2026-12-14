@@ -28,10 +28,8 @@
 //
 // A new author is not usable until the author contracts sit on its Safe, so the
 // last step deploys the Safe and installs them (the drafts module, then the
-// protocol's records module, which holds the bio only). It does not install the
-// owner-history module or a guard: a Safe that already carries them keeps them
-// and they are reported, and a fresh one carries neither. It runs strictly
-// AFTER the key is filed: the store order is unchanged, and every
+// protocol's records module, which holds the bio only). It runs strictly AFTER
+// the key is filed: the store order is unchanged, and every
 // failure here is a warning naming the recovery (`s2s author init`). With
 // `--supported` the paymaster signup comes first, so the deploy itself is the
 // first sponsored userOp. A Safe this
@@ -188,8 +186,6 @@ export interface ContractsReport {
   /** The factory the contracts were installed from (null when unreadable). */
   factory: string | null;
   drafts: string | null;
-  ownerHistory: string | null;
-  guard: string | null;
   /** The generic records module on the Safe, or null when it has none. */
   records: string | null;
   /** Why `records` is null or not yet enabled, when there is a reason. */
@@ -240,8 +236,6 @@ function notInstalled(
   return {
     factory,
     drafts: null,
-    ownerHistory: null,
-    guard: null,
     records: null,
     handle: null,
     handleNote: `the name '${name}' was not registered: ${note ?? 'the install did not run'}`,
@@ -294,15 +288,10 @@ async function installContracts(
 
     if (result.state === 'installed' || result.state === 'already') {
       try {
-        // Only a proven install is worth recording; the guard slot, not this row,
-        // is the truth. Only the three addresses: the records module is read
-        // from the chain (`s2s author bio`), never cached here.
-        rememberAuthorContracts(name, {
-          drafts: result.drafts,
-          ownerHistory: result.ownerHistory,
-          guard: result.guard,
-          ...(result.guardUnread ? { guardUnread: true } : {}),
-        });
+        // Only a proven install is worth recording. Only the drafts address:
+        // the records module is read from the chain (`s2s author bio`), never
+        // cached here.
+        rememberAuthorContracts(name, { drafts: result.drafts });
       } catch (err) {
         out.warn(
           `could not record the author contracts in the authors file: ${
@@ -327,8 +316,6 @@ async function installContracts(
     report = {
       factory: result.factory,
       drafts: result.drafts,
-      ownerHistory: result.ownerHistory,
-      guard: result.guard,
       records: result.records,
       ...(result.recordsNote ? { recordsNote: result.recordsNote } : {}),
       handle: null,
@@ -444,12 +431,8 @@ function contractsLines(report: ContractsReport): string[] {
 
   lines.push(`factory     : ${report.factory ?? '(unknown)'}`);
   lines.push(`drafts      : ${report.drafts ?? '(none)'}`);
-  lines.push(`ownerHistory: ${report.ownerHistory ?? '(none)'}`);
-  lines.push(`guard       : ${report.guard ?? '(none)'}`);
   lines.push(`records     : ${report.records ?? '(none)'}`);
   if (report.recordsNote) lines.push(`records note: ${report.recordsNote}`);
-  // `installed` / `already` can carry a note too: a guard slot that could not
-  // be read is reported as absent, and the note says why.
   if (report.note && report.state !== 'pending-safe') lines.push(`note        : ${report.note}`);
   lines.push(`handle      : ${report.handle ?? '(none)'}`);
   if (report.handleNote) lines.push(`handle note : ${report.handleNote}`);

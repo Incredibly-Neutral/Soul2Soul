@@ -114,8 +114,6 @@ describe('renameAuthorRow and renameAuthor', () => {
   const SAFE = getAddress('0x934E20411C9E8E92946BD8786D7c3E5bC4DB1387');
   const contracts = {
     drafts: '0x00000000000000000000000000000000000000d1',
-    ownerHistory: '0x00000000000000000000000000000000000000d2',
-    guard: '0x00000000000000000000000000000000000000d3',
   };
   const alice: AuthorRecord = {
     privateKey: KEY_A,
@@ -233,46 +231,25 @@ describe('author store file', () => {
     expect(readAuthors(path).authors.zomi?.safe).toBe('0xCreated');
   });
 
-  it('keeps a cached guard when the slot could not be read', () => {
-    const path = localPath('guard-unread');
-    writeAuthors(
-      store('zomi', {
-        zomi: {
-          privateKey: KEY_A,
-          safe: null,
-          contracts: { drafts: '0xd1', ownerHistory: '0xd2', guard: '0xd3' },
+  it('reads a row that still carries older contract keys, ignoring them', () => {
+    const path = localPath('contracts-legacy');
+    writeFileSync(
+      path,
+      JSON.stringify({
+        active: 'zomi',
+        authors: {
+          zomi: {
+            privateKey: KEY_A,
+            safe: null,
+            contracts: { drafts: '0xd1', ownerHistory: '0xd2', guard: '0xd3' },
+          },
         },
       }),
-      path,
     );
 
-    expect(
-      writeBackAuthorContracts(
-        'zomi',
-        { drafts: '0xd1', ownerHistory: '0xd2', guard: null, guardUnread: true },
-        path,
-      ),
-    ).toBe(false);
-    expect(readAuthors(path).authors.zomi?.contracts?.guard).toBe('0xd3');
-  });
-
-  it('clears a cached guard when the slot was read and is empty', () => {
-    const path = localPath('guard-empty');
-    writeAuthors(
-      store('zomi', {
-        zomi: {
-          privateKey: KEY_A,
-          safe: null,
-          contracts: { drafts: '0xd1', ownerHistory: '0xd2', guard: '0xd3' },
-        },
-      }),
-      path,
-    );
-
-    expect(
-      writeBackAuthorContracts('zomi', { drafts: '0xd1', ownerHistory: '0xd2', guard: null }, path),
-    ).toBe(true);
-    expect(readAuthors(path).authors.zomi?.contracts?.guard).toBeNull();
+    expect(readAuthors(path).authors.zomi?.contracts).toEqual({ drafts: '0xd1' });
+    // The record is already current: nothing to write.
+    expect(writeBackAuthorContracts('zomi', { drafts: '0xd1' }, path)).toBe(false);
   });
 });
 

@@ -204,8 +204,8 @@ instead. There is no fallback for these two kinds — no module-list read, no ER
 (`0xBB0BBd828c19502a8fCFbF07f5ACEcd8E8641D29`, `libs/protocol.factory.ts`) — the bootstrap root,
 where the `publication_factory` record itself is read from; it is a plain-CREATE deployment no
 factory made, so no factory can resolve it. **Different authority, not a different source:** the
-author Safe's drafts and owner-history modules live in `shared/src/gates/modules.ts`, which also
-asks a factory for `draftsModuleAddress` / `ownerHistoryModuleAddress` (:46-60) — there the
+author Safe's drafts module lives in `shared/src/gates/modules.ts`, which also
+asks a factory for `draftsModuleAddress` (:46-60) — there the
 predictions are only probe order, and the Safe's `getModulesPaginated` list (:197) with
 `supportsInterface` (:149) decide. This change does not touch that path. **Outside this package:**
 the operator tools `scripts/lit/fetch-items.ts` and `scripts/lit/probe-archive.ts` still scan by
