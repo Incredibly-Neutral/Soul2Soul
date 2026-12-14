@@ -1717,7 +1717,7 @@ Shared field meanings:
 
 `ipfsUrl`/`gatewayUrl` are **additive scalars** on `upload` and `offer` — existing keys are unchanged, so
 hosts that read the result as an open shape need no change: the Neovim plugin formats known fields,
-passes unknown scalars through and never rejects extras (SPEC-nvim-s2s decision 6, with a
+passes unknown scalars through and never rejects extras (SPEC-author-nvim decision 6, with a
 future-shaped fixture in its test seams). Both links come from `lib/ipfs-link.ts`, where the gateway
 is one constant (`IPFS_GATEWAY_BASE`) — serving them from the configured `ipfs.kubo.url` instead of
 `ipfs.io` is a one-line change there, not a change at any call site.
