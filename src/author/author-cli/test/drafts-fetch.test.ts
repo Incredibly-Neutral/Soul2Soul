@@ -88,13 +88,12 @@ function seam(log: RawDraftEntry[] = [raw(0), raw(1)]): DraftsSeam {
     readEnabled: () =>
       Promise.resolve({
         modules: [DRAFTS],
-        byRole: { drafts: [DRAFTS], ownerHistory: [] },
+        byRole: { drafts: [DRAFTS] },
         drafts: DRAFTS,
-        ownerHistory: null,
       }),
     readModuleSafe: () => Promise.resolve(SAFE),
     readFactory: () =>
-      Promise.resolve({ factory: FACTORY, drafts: null, ownerHistory: null, guard: null }),
+      Promise.resolve({ factory: FACTORY, drafts: null, }),
     readCount: () => Promise.resolve(BigInt(log.length)),
     readPage: ({ offset, limit }) =>
       Promise.resolve(log.slice(Number(offset), Number(offset + limit))),

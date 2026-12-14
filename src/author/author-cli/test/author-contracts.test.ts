@@ -3,11 +3,10 @@
 //
 // No network, no bundler, no Safe: the seam (`AuthorContractsSeam`) is replaced
 // with a mutable fake that answers the factory index, the Safe's enabled-module
-// list (classified by ERC-165 role, as a gate sees it), the guard slot, the
-// guard proof (`module()` / `safe()` on the guard and the module), the CREATE2
-// predictions and the drafts log size — and records every userOp the commands
-// send. What is under test is the DECISION — which of the four states a Safe is
-// in, and what gets sent — not viem's encoding.
+// list (classified by ERC-165 role, as a gate sees it), the CREATE2 prediction
+// and the drafts log size — and records every userOp the commands send. What is
+// under test is the DECISION — which of the four states a Safe is in, and what
+// gets sent — not viem's encoding.
 //
 // The fake mutates its state on every write, so the re-reads the commands do are
 // answered the way a chain would answer them: a reverted userOp changes nothing,
@@ -29,7 +28,6 @@ import {
   authorContractsFactory,
   installAuthorContracts,
   migrateAuthorContracts,
-  SAFE_GUARD_SLOT,
   type AuthorContracts,
   type AuthorContractsSeam,
   type EnabledAuthorModules,
@@ -43,15 +41,10 @@ const FACTORY = '0xC70eEA1E873DDa4D260f080e3b1698fBC8BD9f2E' as Address;
 const SAFE = '0x934E20411C9E8E92946BD8786D7c3E5bC4DB1387' as Address;
 const OTHER_SAFE = '0x1111111111111111111111111111111111111111' as Address;
 const DRAFTS = '0x0000000000000000000000000000000000000d01' as Address;
-const HISTORY = '0x0000000000000000000000000000000000000d02' as Address;
-const GUARD = '0x0000000000000000000000000000000000000d03' as Address;
-const FOREIGN_GUARD = '0x0000000000000000000000000000000000000d04' as Address;
 /** A module the factory index names but that answers no role. */
-const FOREIGN_MODULE = '0x0000000000000000000000000000000000000d05' as Address;
-/** The modules a newer factory generation predicts for the same Safe. */
+const OTHER_MODULE = '0x0000000000000000000000000000000000000d05' as Address;
+/** The drafts module a newer factory generation predicts for the same Safe. */
 const NEW_DRAFTS = '0x0000000000000000000000000000000000000d11' as Address;
-const NEW_HISTORY = '0x0000000000000000000000000000000000000d12' as Address;
-const NEW_GUARD = '0x0000000000000000000000000000000000000d13' as Address;
 /** The records module the author factory names for SAFE. */
 const RECORDS = '0x0000000000000000000000000000000000000d06' as Address;
 /** An implementation the author factory's deployer has set. */
@@ -89,31 +82,22 @@ interface Call {
 
 interface FakeChainOptions {
   drafts?: Address[];
-  history?: Address[];
   /** The modules the Safe has enabled, in the Safe's list order. */
   enabled?: Address[];
-  /** The guard the factory binds to the newest history module. */
-  boundGuard?: Address | null;
-  /** The guard actually in the Safe's slot. */
-  slotGuard?: Address | null;
   owners?: Address[];
   threshold?: number;
   /** What `ensureSafe` reports: false = no code at the address. */
   deployed?: boolean;
   /** Function names whose userOp is sent but changes nothing (a reverted tx). */
   reverted?: string[];
-  /** Make the guard-proof reads fail as a flaky RPC does (a transport error). */
-  guardReadFails?: boolean;
   /** Make every read fail, as a dead RPC does. */
   unreachable?: boolean;
   /** Make `readOwners` fail, as a flaky RPC does: the settled result must stand. */
   ownersReadFails?: boolean;
   /** UserOps that reject instead of landing, as a refused bundler does. */
   sendFails?: string[];
-  /** The CREATE2 addresses this factory predicts; DRAFTS/HISTORY by default. */
-  predicted?: { drafts: Address; ownerHistory: Address };
-  /** The guard minted with the owner-history module; GUARD by default. */
-  mintedGuard?: Address;
+  /** The CREATE2 address this factory predicts; DRAFTS by default. */
+  predicted?: { drafts: Address };
   /** The factory has no CREATE2 prediction (an older deployment). */
   noPrediction?: boolean;
   /** Genesis logs each drafts module holds (`count()`). */
@@ -137,24 +121,17 @@ interface FakeChainOptions {
  * The fake chain: mutable state the seam reads, and the userOps written into it.
  *
  * The role of a module is decided the way the contracts answer it — a known
- * drafts module answers `type(IDraftsModule).interfaceId`, a known owner-history
- * module answers its own, and anything else answers nothing. The guard proof is
- * faked the same way the chain answers it: `module()` and `safe()` on the guard,
- * `safe()` on the module. No factory takes part. `GUARD` names `HISTORY` and is
- * bound to `SAFE`; `FOREIGN_GUARD` names a module of another Safe, so it can
- * never be proved ours.
+ * drafts module answers `type(IDraftsModule).interfaceId`, and anything else
+ * answers nothing.
  */
 function fakeChain(options: FakeChainOptions = {}) {
-  const predicted = options.predicted ?? { drafts: DRAFTS, ownerHistory: HISTORY };
-  const mintedGuard = options.mintedGuard ?? GUARD;
+  const predicted = options.predicted ?? { drafts: DRAFTS };
   const recordsModule = options.recordsModule ?? RECORDS;
   const recordsImplementation = options.recordsImplementation ?? null;
   const factoryDeployed = options.factoryDeployed ?? true;
   const state = {
     drafts: [...(options.drafts ?? [])],
-    history: [...(options.history ?? [])],
     enabled: [...(options.enabled ?? [])],
-    slotGuard: options.slotGuard ?? null,
     owners: options.owners ?? [PRIVATE_KEY_ADDRESS],
     threshold: options.threshold ?? 1,
     deployed: options.deployed ?? true,
@@ -163,10 +140,7 @@ function fakeChain(options: FakeChainOptions = {}) {
   };
 
   /** Addresses that carry bytecode. */
-  const code = new Set<string>([
-    ...state.drafts.map((entry) => entry.toLowerCase()),
-    ...state.history.map((entry) => entry.toLowerCase()),
-  ]);
+  const code = new Set<string>(state.drafts.map((entry) => entry.toLowerCase()));
   if (factoryDeployed) code.add(FACTORY.toLowerCase());
   // The records module exists only when this factory can deploy it and either
   // it was already deployed or a `createRecordsModule` lands below. The factory
@@ -175,37 +149,6 @@ function fakeChain(options: FakeChainOptions = {}) {
   if (recordsImplementation !== null && (options.recordsDeployed ?? false)) {
     code.add(recordsModule.toLowerCase());
   }
-  /**
-   * module → the guard the factory minted for it (`guardFor`).
-   *
-   * A real factory writes this entry in `createOwnerHistoryModule`, so a module
-   * that does not exist yet has no guard: the index is empty on a fresh factory.
-   */
-  const minted = new Map<string, Address>();
-  if (options.boundGuard !== null && code.has(predicted.ownerHistory.toLowerCase())) {
-    minted.set(predicted.ownerHistory.toLowerCase(), mintedGuard);
-  }
-  /** guard → the module it names (`OwnerHistoryGuard.module()`). */
-  const guardModules = new Map<string, Address>([
-    [GUARD.toLowerCase(), HISTORY],
-    [FOREIGN_GUARD.toLowerCase(), FOREIGN_MODULE],
-    [mintedGuard.toLowerCase(), predicted.ownerHistory],
-  ]);
-  /** guard → the Safe it was minted for (`OwnerHistoryGuard.safe()`). */
-  const guardSafes = new Map<string, Address>([
-    [GUARD.toLowerCase(), SAFE],
-    // A guard from another product, installed on another Safe.
-    [FOREIGN_GUARD.toLowerCase(), OTHER_SAFE],
-    [mintedGuard.toLowerCase(), SAFE],
-  ]);
-  /** module → the Safe it is bound to (`safe()`), for the modules that exist. */
-  const moduleSafes = new Map<string, Address>([
-    [HISTORY.toLowerCase(), SAFE],
-    [DRAFTS.toLowerCase(), SAFE],
-    [predicted.drafts.toLowerCase(), SAFE],
-    // A guard in the slot that names this module proves the module exists.
-    [predicted.ownerHistory.toLowerCase(), SAFE],
-  ]);
   /** Address → the number of genesis logs it holds (`count()`). */
   const counts = new Map<string, number>(
     Object.entries(options.draftsCounts ?? {}).map(([address, count]) => [
@@ -215,67 +158,35 @@ function fakeChain(options: FakeChainOptions = {}) {
   );
 
   const draftsModules = new Set([DRAFTS.toLowerCase(), predicted.drafts.toLowerCase()]);
-  const historyModules = new Set([HISTORY.toLowerCase(), predicted.ownerHistory.toLowerCase()]);
 
   const calls: Call[] = [];
-  const seen = { ensureSafe: 0, openRunner: 0, readGuard: 0, readOwners: 0, readEnabled: 0 };
+  const seen = { ensureSafe: 0, openRunner: 0, readOwners: 0, readEnabled: 0 };
   const reverts = new Set(options.reverted ?? []);
 
   const readContracts = (): Promise<AuthorContracts> => {
     if (options.unreachable) return Promise.reject(new Error('fetch failed'));
     const drafts = state.drafts[state.drafts.length - 1] ?? null;
-    const ownerHistory = state.history[state.history.length - 1] ?? null;
-    return Promise.resolve({
-      factory: FACTORY,
-      drafts,
-      ownerHistory,
-      guard: ownerHistory === null ? null : (minted.get(ownerHistory.toLowerCase()) ?? null),
-    });
+    return Promise.resolve({ factory: FACTORY, drafts });
   };
 
   const readEnabled = (): Promise<EnabledAuthorModules> => {
     seen.readEnabled += 1;
     if (options.unreachable) return Promise.reject(new Error('fetch failed'));
-    const byRole: { drafts: Address[]; ownerHistory: Address[] } = { drafts: [], ownerHistory: [] };
+    const byRole: { drafts: Address[] } = { drafts: [] };
     for (const module of state.enabled) {
       const key = module.toLowerCase();
       if (draftsModules.has(key)) byRole.drafts.push(module);
-      if (historyModules.has(key)) byRole.ownerHistory.push(module);
     }
     return Promise.resolve({
       modules: [...state.enabled],
       byRole,
       drafts: byRole.drafts[byRole.drafts.length - 1] ?? null,
-      ownerHistory: byRole.ownerHistory[byRole.ownerHistory.length - 1] ?? null,
     });
   };
-
-  /** A flaky RPC read: a transport error, not an answer from the address. */
-  const guardReadFails = options.guardReadFails === true;
 
   const seam: AuthorContractsSeam = {
     readContracts,
     readEnabled,
-    readGuard: () => {
-      seen.readGuard += 1;
-      return Promise.resolve(state.slotGuard);
-    },
-    readGuardModule: ({ guard }) => {
-      if (guardReadFails) return Promise.reject(new Error('fetch failed: ECONNRESET'));
-      return Promise.resolve(guardModules.get(guard.toLowerCase()) ?? null);
-    },
-    readGuardSafe: ({ guard }) => {
-      if (guardReadFails) return Promise.reject(new Error('fetch failed: ECONNRESET'));
-      return Promise.resolve(guardSafes.get(guard.toLowerCase()) ?? null);
-    },
-    readGuardRole: ({ guard }) => {
-      if (guardReadFails) return Promise.reject(new Error('fetch failed: ECONNRESET'));
-      return Promise.resolve(guardSafes.has(guard.toLowerCase()));
-    },
-    readModuleSafe: ({ module }) => {
-      if (guardReadFails) return Promise.reject(new Error('fetch failed: ECONNRESET'));
-      return Promise.resolve(moduleSafes.get(module.toLowerCase()) ?? null);
-    },
     readOwners: () => {
       seen.readOwners += 1;
       if (options.ownersReadFails === true) {
@@ -283,14 +194,10 @@ function fakeChain(options: FakeChainOptions = {}) {
       }
       return Promise.resolve({ owners: state.owners, threshold: state.threshold });
     },
-    readGuardFor: ({ module }) => {
-      if (options.unreachable) return Promise.reject(new Error('fetch failed'));
-      return Promise.resolve(minted.get(module.toLowerCase()) ?? null);
-    },
     readPredicted: () => {
       if (options.unreachable) return Promise.reject(new Error('fetch failed'));
-      if (options.noPrediction) return Promise.resolve({ drafts: null, ownerHistory: null });
-      return Promise.resolve({ drafts: predicted.drafts, ownerHistory: predicted.ownerHistory });
+      if (options.noPrediction) return Promise.resolve({ drafts: null });
+      return Promise.resolve({ drafts: predicted.drafts });
     },
     readHasCode: ({ address }) => Promise.resolve(code.has(address.toLowerCase())),
     recordsImplementation: () => {
@@ -345,17 +252,7 @@ function fakeChain(options: FakeChainOptions = {}) {
           if (functionName === 'createDraftsModule') {
             state.drafts.push(predicted.drafts);
             code.add(predicted.drafts.toLowerCase());
-            moduleSafes.set(predicted.drafts.toLowerCase(), SAFE);
           }
-          if (functionName === 'createOwnerHistoryModule') {
-            state.history.push(predicted.ownerHistory);
-            code.add(predicted.ownerHistory.toLowerCase());
-            moduleSafes.set(predicted.ownerHistory.toLowerCase(), SAFE);
-            minted.set(predicted.ownerHistory.toLowerCase(), mintedGuard);
-            guardModules.set(mintedGuard.toLowerCase(), predicted.ownerHistory);
-            guardSafes.set(mintedGuard.toLowerCase(), SAFE);
-          }
-          if (functionName === 'setGuard') state.slotGuard = args[0] as Address;
           if (functionName === 'createRecordsModule') code.add(recordsModule.toLowerCase());
           if (functionName === 'setRecord') {
             const [key, value] = args as [string, string];
@@ -396,7 +293,7 @@ function installArgs(config: CliConfig = configWith()) {
 }
 
 describe('installAuthorContracts', () => {
-  it('installs the drafts module only: no history module, no guard', async () => {
+  it('installs the drafts module only', async () => {
     const { seam, calls, state } = fakeChain();
 
     const result = await installAuthorContracts(installArgs(), seam);
@@ -416,19 +313,13 @@ describe('installAuthorContracts', () => {
     // Enabling is proved by re-reading the Safe's module list, not by the hash.
     expect(state.enabled).toEqual([DRAFTS]);
     expect(result.drafts).toBe(DRAFTS);
-    // A fresh Safe carries no history module and no guard, and this install
-    // creates neither.
-    expect(result.ownerHistory).toBeNull();
-    expect(result.guard).toBeNull();
     expect(result.safeTx).toBeUndefined();
-    expect(calls.some((call) => call.functionName === 'createOwnerHistoryModule')).toBe(false);
-    expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
   });
 
   it('skips the records module when the factory approves no implementation', async () => {
     // `recordsImplementation()` is zero, so `createRecordsModule` would revert
-    // `NoImplementation()`. The drafts/owner-history install must still report
-    // `installed`; the records note is the ops instruction, not a failure.
+    // `NoImplementation()`. The drafts install must still report `installed`;
+    // the records note is the ops instruction, not a failure.
     const { seam, calls } = fakeChain();
 
     const result = await installAuthorContracts(installArgs(), seam);
@@ -442,8 +333,8 @@ describe('installAuthorContracts', () => {
   });
 
   it('skips the records module when the author factory is not deployed', async () => {
-    // A codeless factory cannot create anything. The drafts/owner-history
-    // install must still report `installed`, with the records step noted.
+    // A codeless factory cannot create anything. The drafts install must still
+    // report `installed`, with the records step noted.
     const { seam, calls } = fakeChain({ factoryDeployed: false });
 
     const result = await installAuthorContracts(installArgs(), seam);
@@ -513,9 +404,7 @@ describe('installAuthorContracts', () => {
       owners: [PRIVATE_KEY_ADDRESS, OTHER_SAFE],
       threshold: 2,
       drafts: [DRAFTS],
-      history: [HISTORY],
-      enabled: [DRAFTS, HISTORY, RECORDS],
-      slotGuard: GUARD,
+      enabled: [DRAFTS, RECORDS],
       recordsImplementation: RECORDS_IMPL,
       recordsDeployed: true,
     });
@@ -531,21 +420,20 @@ describe('installAuthorContracts', () => {
   });
 
   it('enables a records module that already has code instead of creating it again', async () => {
-    // `recordsModuleAddress` is only a prediction; code at the address is what proves a
-    // create once landed. The Safe's own list is what proves it is installed.
+    // `recordsModuleAddress` is only a prediction; code at the address is what
+    // proves a create once landed. The Safe's own list is what proves it is
+    // installed.
     const { seam, calls } = fakeChain({
       drafts: [DRAFTS],
-      history: [HISTORY],
-      enabled: [DRAFTS, HISTORY],
-      slotGuard: GUARD,
+      enabled: [DRAFTS],
       recordsImplementation: RECORDS_IMPL,
       recordsDeployed: true,
     });
 
     const result = await installAuthorContracts(installArgs(), seam);
 
-    // The drafts/owner-history install was already settled; the records write
-    // does not upgrade that. The write itself is what `txs` reports.
+    // The drafts install was already settled; the records write does not
+    // upgrade that. The write itself is what `txs` reports.
     expect(result.state).toBe('already');
     expect(result.records).toBe(RECORDS);
     expect(result.txs).toHaveLength(1);
@@ -555,12 +443,10 @@ describe('installAuthorContracts', () => {
 
   it('keeps a settled Safe at `already` when its owners cannot be read', async () => {
     // The ownership read only decides whether the records step may send. A
-    // failure there must not demote a finished drafts/owner-history install.
+    // failure there must not demote a finished drafts install.
     const { seam, calls } = fakeChain({
       drafts: [DRAFTS],
-      history: [HISTORY],
-      enabled: [DRAFTS, HISTORY],
-      slotGuard: GUARD,
+      enabled: [DRAFTS],
       recordsImplementation: RECORDS_IMPL,
       ownersReadFails: true,
     });
@@ -620,8 +506,6 @@ describe('installAuthorContracts', () => {
     // nothing, so this must not report `installed`.
     const { seam, calls, state } = fakeChain({
       drafts: [DRAFTS],
-      history: [HISTORY],
-      slotGuard: GUARD,
       reverted: ['enableModule'],
     });
 
@@ -635,31 +519,26 @@ describe('installAuthorContracts', () => {
 
   it('records what the Safe enabled, not what the factory index claims', async () => {
     // Any address can append to the index. `rememberAuthorContracts` is fed this
-    // result, so it must name the enabled modules and not the newest index entry.
+    // result, so it must name the enabled module and not the newest index entry.
     const { seam } = fakeChain({
-      drafts: [DRAFTS],
-      history: [HISTORY, FOREIGN_MODULE],
-      enabled: [DRAFTS, HISTORY],
-      slotGuard: GUARD,
+      drafts: [DRAFTS, OTHER_MODULE],
+      enabled: [DRAFTS],
     });
 
     const index = await seam.readContracts({ factory: FACTORY, safe: SAFE, rpcUrl: RPC });
     const result = await installAuthorContracts(installArgs(), seam);
     const enabled = await seam.readEnabled({ safe: SAFE, rpcUrl: RPC });
 
-    expect(index.ownerHistory).toBe(FOREIGN_MODULE);
-    expect(enabled.ownerHistory).toBe(HISTORY);
+    expect(index.drafts).toBe(OTHER_MODULE);
+    expect(enabled.drafts).toBe(DRAFTS);
     expect(result.state).toBe('already');
-    expect(result.ownerHistory).toBe(HISTORY);
     expect(result.drafts).toBe(DRAFTS);
   });
 
   it('is a no-op when everything is already installed', async () => {
     const { seam, calls, seen } = fakeChain({
       drafts: [DRAFTS],
-      history: [HISTORY],
-      enabled: [DRAFTS, HISTORY],
-      slotGuard: GUARD,
+      enabled: [DRAFTS],
     });
 
     const result = await installAuthorContracts(installArgs(), seam);
@@ -679,30 +558,6 @@ describe('installAuthorContracts', () => {
 
     expect(result.state).toBe('already');
     expect(calls).toHaveLength(0);
-    expect(result.ownerHistory).toBeNull();
-    expect(result.guard).toBeNull();
-  });
-
-  it('leaves a foreign guard alone, reports guard null, and finishes the install', async () => {
-    const { seam, calls, state } = fakeChain({
-      drafts: [DRAFTS],
-      history: [HISTORY],
-      enabled: [DRAFTS, HISTORY],
-      slotGuard: FOREIGN_GUARD,
-    });
-
-    const result = await installAuthorContracts(installArgs(), seam);
-
-    // The foreign guard is not this package's, so it is neither touched nor
-    // reported; the drafts module is enabled, so the install is settled.
-    expect(result.state).toBe('already');
-    expect(result.ownerHistory).toBe(HISTORY);
-    expect(result.guard).toBeNull();
-    expect(result.note).toBeUndefined();
-    expect(calls).toHaveLength(0);
-    // `safe()` names another Safe: the immutables cannot prove it is ours.
-    expect(result.safeTx).toBeUndefined();
-    expect(state.slotGuard).toBe(FOREIGN_GUARD);
   });
 
   it('enables the drafts module the Safe has enabled, not a newer griefed index entry', async () => {
@@ -710,7 +565,7 @@ describe('installAuthorContracts', () => {
     // a gate reads, so the index's newer entry must not become a second, empty
     // drafts module this run enables.
     const { seam, calls, state } = fakeChain({
-      drafts: [DRAFTS, FOREIGN_MODULE],
+      drafts: [DRAFTS, OTHER_MODULE],
       enabled: [DRAFTS],
     });
 
@@ -723,30 +578,26 @@ describe('installAuthorContracts', () => {
   });
 
   it('is `already` when a griefer appends a module to the factory index', async () => {
-    // Any address can push an index entry. The guard's own immutables are what
-    // decide, so the healthy author stays installed and nothing is sent.
-    const { seam, calls, state } = fakeChain({
-      drafts: [DRAFTS],
-      history: [HISTORY, FOREIGN_MODULE],
-      enabled: [DRAFTS, HISTORY],
-      slotGuard: GUARD,
+    // Any address can push an index entry. The Safe's enabled list decides, so
+    // the healthy author stays installed and nothing is sent.
+    const { seam, calls } = fakeChain({
+      drafts: [DRAFTS, OTHER_MODULE],
+      enabled: [DRAFTS],
     });
 
     const result = await installAuthorContracts(installArgs(), seam);
 
     expect(result.state).toBe('already');
-    expect(result.ownerHistory).toBe(HISTORY);
-    expect(result.guard).toBe(GUARD);
+    expect(result.drafts).toBe(DRAFTS);
     expect(result.safeTx).toBeUndefined();
     expect(calls).toHaveLength(0);
-    expect(state.slotGuard).toBe(GUARD);
   });
 
   it('reports the enabled drafts module when a multisig proposal reports the install', async () => {
     // The index can name a module the Safe does not carry. A pending proposal
     // reports what the Safe has, not a newer griefed index entry.
     const { seam } = fakeChain({
-      drafts: [DRAFTS, FOREIGN_MODULE],
+      drafts: [DRAFTS, OTHER_MODULE],
       enabled: [DRAFTS],
       owners: [PRIVATE_KEY_ADDRESS, OTHER_SAFE],
       threshold: 2,
@@ -757,108 +608,6 @@ describe('installAuthorContracts', () => {
 
     expect(result.state).toBe('pending-safe');
     expect(result.drafts).toBe(DRAFTS);
-  });
-
-  it('is `already` when the configured factory is another deployment', async () => {
-    // The guard was minted by a factory this config no longer names (a dev chain,
-    // a redeploy). The proof has no factory in it, so the author is installed.
-    const { seam, calls } = fakeChain({
-      drafts: [DRAFTS],
-      history: [HISTORY],
-      enabled: [DRAFTS, HISTORY],
-      // `guardFor` answers nothing: this factory never minted this guard.
-      boundGuard: null,
-      slotGuard: GUARD,
-    });
-
-    const result = await installAuthorContracts(installArgs(), seam);
-
-    expect(result.state).toBe('already');
-    expect(result.guard).toBe(GUARD);
-    expect(result.ownerHistory).toBe(HISTORY);
-    expect(result.note).toBeUndefined();
-    expect(calls).toHaveLength(0);
-  });
-
-  it('reports a flaky guard read as absent and still installs the drafts module', async () => {
-    // The guard slot is report-only: a transport error on its proof reads must
-    // not turn a drafts install into `skipped`.
-    const { seam, calls } = fakeChain({
-      history: [HISTORY],
-      enabled: [HISTORY],
-      slotGuard: GUARD,
-      guardReadFails: true,
-    });
-
-    const result = await installAuthorContracts(installArgs(), seam);
-
-    expect(result.state).toBe('installed');
-    expect(result.guard).toBeNull();
-    expect(result.ownerHistory).toBe(HISTORY);
-    expect(result.note).toContain('ECONNRESET');
-    expect(result.note).toContain('guard');
-    expect(result.guardUnread).toBe(true);
-    // The drafts module was still created and enabled.
-    expect(calls.map((call) => call.functionName)).toEqual(['createDraftsModule', 'enableModule']);
-    expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
-  });
-
-  it('creates a missing drafts module on a Safe that already carries the guard', async () => {
-    // The README's manual order with step 1 skipped: the guard is right, the
-    // drafts module is absent. `already` would leave it absent for ever.
-    const { seam, calls } = fakeChain({
-      history: [HISTORY],
-      enabled: [HISTORY],
-      slotGuard: GUARD,
-    });
-
-    const result = await installAuthorContracts(installArgs(), seam);
-
-    expect(calls.map((call) => call.functionName)).toEqual(['createDraftsModule', 'enableModule']);
-    expect(calls[0]?.to).toBe(FACTORY);
-    expect(result.state).toBe('installed');
-    expect(result.drafts).toBe(DRAFTS);
-    expect(result.ownerHistory).toBe(HISTORY);
-    expect(result.guard).toBe(GUARD);
-    expect(result.txs).toHaveLength(2);
-  });
-
-  it('is `pending-safe` when the drafts module could not be created', async () => {
-    const { seam, calls } = fakeChain({
-      history: [HISTORY],
-      enabled: [HISTORY],
-      slotGuard: GUARD,
-      reverted: ['createDraftsModule'],
-    });
-
-    const result = await installAuthorContracts(installArgs(), seam);
-
-    expect(calls.map((call) => call.functionName)).toEqual(['createDraftsModule']);
-    expect(result.state).toBe('pending-safe');
-    expect(result.drafts).toBeNull();
-    expect(result.guard).toBe(GUARD);
-    expect(result.txs).toHaveLength(1);
-    expect(result.note).toMatch(/drafts module transaction/);
-    expect(result.safeTx).toBeUndefined();
-  });
-
-  it('reports an adopted history module and guard, and sends nothing for them', async () => {
-    const { seam, calls, state } = fakeChain({
-      drafts: [DRAFTS],
-      history: [HISTORY],
-      enabled: [DRAFTS, HISTORY],
-      slotGuard: GUARD,
-    });
-
-    const result = await installAuthorContracts(installArgs(), seam);
-
-    expect(result.state).toBe('already');
-    expect(result.ownerHistory).toBe(HISTORY);
-    expect(result.guard).toBe(GUARD);
-    expect(calls).toHaveLength(0);
-    // The run only reads the slot; it never sends a setGuard.
-    expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
-    expect(state.slotGuard).toBe(GUARD);
   });
 
   it('skips when the Safe is still not deployed after ensureSafe', async () => {
@@ -885,8 +634,6 @@ describe('installAuthorContracts', () => {
     expect(result.state).toBe('pending-safe');
     expect(calls.map((call) => call.functionName)).toEqual(['createDraftsModule']);
     expect(calls.some((call) => call.functionName === 'enableModule')).toBe(false);
-    expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
-    expect(state.slotGuard).toBeNull();
     expect(state.enabled).toEqual([]);
     // One self-call to propose: the enable of the drafts module.
     expect(result.safeTxs?.map((call) => call.to)).toEqual([SAFE]);
@@ -897,14 +644,13 @@ describe('installAuthorContracts', () => {
 
   it('treats a single-owner Safe owned by another key as a multisig', async () => {
     // A 1-of-1 Safe whose owner is NOT this key: the userOp would revert, so the
-    // enables and the guard must go through the Safe's own owners.
+    // enables must go through the Safe's own owners.
     const { seam, calls } = fakeChain({ owners: [OTHER_SAFE], threshold: 1 });
 
     const result = await installAuthorContracts(installArgs(), seam);
 
     expect(result.state).toBe('pending-safe');
     expect(calls.some((call) => call.functionName === 'enableModule')).toBe(false);
-    expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
     expect(result.safeTx?.to).toBe(SAFE);
     expect(result.safeTxs).toHaveLength(1);
   });
@@ -928,14 +674,8 @@ describe('installAuthorContracts', () => {
     expect(seen.openRunner).toBe(0);
   });
 
-  it('keeps the module report when only the guard read fails without a bundler', async () => {
-    const { seam } = fakeChain({
-      drafts: [DRAFTS],
-      history: [HISTORY],
-      enabled: [DRAFTS, HISTORY],
-      slotGuard: GUARD,
-      guardReadFails: true,
-    });
+  it('reports the drafts index when there is no bundler', async () => {
+    const { seam } = fakeChain({ drafts: [DRAFTS] });
     const config = {
       bundler: {},
       paymaster: {},
@@ -945,10 +685,7 @@ describe('installAuthorContracts', () => {
     const result = await installAuthorContracts(installArgs(config), seam);
 
     expect(result.state).toBe('skipped');
-    // The guard slot is report-only: its failure must not empty the modules.
     expect(result.drafts).toBe(DRAFTS);
-    expect(result.ownerHistory).toBe(HISTORY);
-    expect(result.guard).toBeNull();
   });
 
   it('skips when the chain cannot be reached, naming the RPC env vars', async () => {
@@ -961,25 +698,6 @@ describe('installAuthorContracts', () => {
     expect(result.note).toContain('S2S_RPC_L2');
     expect(result.note).toContain('BASE_RPC_URL');
     expect(calls).toHaveLength(0);
-  });
-
-  it('reports an enabled history module with no provable guard, and stays `already`', async () => {
-    // The history module is enabled, but no guard in the slot names it: that is
-    // a report of what the Safe carries, not a reason to install anything.
-    const { seam } = fakeChain({
-      drafts: [DRAFTS],
-      history: [HISTORY],
-      enabled: [DRAFTS, HISTORY],
-      boundGuard: null,
-    });
-
-    const result = await installAuthorContracts(installArgs(), seam);
-
-    expect(result.state).toBe('already');
-    expect(result.ownerHistory).toBe(HISTORY);
-    expect(result.guard).toBeNull();
-    expect(result.txs).toEqual([]);
-    expect(result.note).toBeUndefined();
   });
 
   it('is `pending-safe` when a create userOp left the index unchanged', async () => {
@@ -996,22 +714,19 @@ describe('installAuthorContracts', () => {
 });
 
 describe('migrateAuthorContracts', () => {
-  /** A Safe installed with the old modules, and the factory's new prediction. */
+  /** A Safe installed with the old drafts module, and the factory's new prediction. */
   function oldInstall(overrides: FakeChainOptions = {}) {
     return fakeChain({
       drafts: [DRAFTS],
-      history: [HISTORY],
-      enabled: [DRAFTS, HISTORY],
-      slotGuard: GUARD,
-      predicted: { drafts: NEW_DRAFTS, ownerHistory: NEW_HISTORY },
-      mintedGuard: NEW_GUARD,
+      enabled: [DRAFTS],
+      predicted: { drafts: NEW_DRAFTS },
       // 250 genesis logs: three absorb pages (100, 100, 50).
       draftsCounts: { [DRAFTS]: 250 },
       ...overrides,
     });
   }
 
-  it('creates the predicted modules, absorbs in pages, swaps the guard and enables', async () => {
+  it('creates the predicted drafts module, absorbs in pages, enables and disables', async () => {
     const { seam, calls, state } = oldInstall();
 
     const result = await migrateAuthorContracts(installArgs(), seam);
@@ -1019,53 +734,39 @@ describe('migrateAuthorContracts', () => {
     expect(result.state).toBe('installed');
     expect(calls.map((call) => call.functionName)).toEqual([
       'createDraftsModule',
-      'createOwnerHistoryModule',
       'absorb',
       'absorb',
       'absorb',
-      'setGuard',
       'enableModule',
-      'enableModule',
-      'disableModule',
       'disableModule',
     ]);
 
-    // The creates name the Safe; the absorb pages call the new module.
+    // The create names the Safe; the absorb pages call the new module.
     expect(calls[0]?.to).toBe(FACTORY);
     expect(calls[0]?.args).toEqual([SAFE]);
-    expect(calls[2]?.to).toBe(NEW_DRAFTS);
-    expect(calls[2]?.args).toEqual([DRAFTS, 0n, 100n]);
-    expect(calls[3]?.args).toEqual([DRAFTS, 100n, 100n]);
-    expect(calls[4]?.args).toEqual([DRAFTS, 200n, 50n]);
-    expect(calls[5]?.args).toEqual([NEW_GUARD]);
-    expect(calls[6]?.args).toEqual([NEW_DRAFTS]);
-    expect(calls[7]?.args).toEqual([NEW_HISTORY]);
-    // `disableModule(prev, module)`: both old modules were the head of the list.
-    expect(calls[8]?.args).toEqual(['0x0000000000000000000000000000000000000001', DRAFTS]);
-    expect(calls[9]?.args).toEqual(['0x0000000000000000000000000000000000000001', HISTORY]);
+    expect(calls[1]?.to).toBe(NEW_DRAFTS);
+    expect(calls[1]?.args).toEqual([DRAFTS, 0n, 100n]);
+    expect(calls[2]?.args).toEqual([DRAFTS, 100n, 100n]);
+    expect(calls[3]?.args).toEqual([DRAFTS, 200n, 50n]);
+    expect(calls[4]?.args).toEqual([NEW_DRAFTS]);
+    // `disableModule(prev, module)`: the old module was the head of the list.
+    expect(calls[5]?.args).toEqual(['0x0000000000000000000000000000000000000001', DRAFTS]);
 
     expect(result.pages).toBe(3);
     expect(result.drafts).toBe(NEW_DRAFTS);
-    expect(result.ownerHistory).toBe(NEW_HISTORY);
-    expect(result.guard).toBe(NEW_GUARD);
-    // The old modules are left on chain, abandoned, and no longer enabled.
+    // The old module is left on chain, abandoned, and no longer enabled.
     expect(result.oldDrafts).toBe(DRAFTS);
-    expect(result.oldOwnerHistory).toBe(HISTORY);
-    expect(state.enabled).toEqual([NEW_DRAFTS, NEW_HISTORY]);
-    expect(state.slotGuard).toBe(NEW_GUARD);
+    expect(state.enabled).toEqual([NEW_DRAFTS]);
   });
 
   it('migrates onto a fresh factory whose index is empty (the first move)', async () => {
-    // The old Safe carries this package's guard for its old history module. The
-    // new factory has created nothing, so `guardFor` cannot answer until the
-    // create runs: reading it first would stop the run before its own create.
+    // The old Safe carries the old drafts module. The new factory has created
+    // nothing, so `draftsModuleAddress` is only a prediction until the create
+    // runs.
     const { seam, calls, state } = fakeChain({
       drafts: [],
-      history: [],
-      enabled: [DRAFTS, HISTORY],
-      slotGuard: GUARD,
-      predicted: { drafts: NEW_DRAFTS, ownerHistory: NEW_HISTORY },
-      mintedGuard: NEW_GUARD,
+      enabled: [DRAFTS],
+      predicted: { drafts: NEW_DRAFTS },
       draftsCounts: { [DRAFTS]: 250 },
     });
 
@@ -1074,28 +775,18 @@ describe('migrateAuthorContracts', () => {
     expect(result.state).toBe('installed');
     expect(calls.map((call) => call.functionName)).toEqual([
       'createDraftsModule',
-      'createOwnerHistoryModule',
       'absorb',
       'absorb',
       'absorb',
-      'setGuard',
       'enableModule',
-      'enableModule',
-      'disableModule',
       'disableModule',
     ]);
-    expect(calls[2]?.args).toEqual([DRAFTS, 0n, 100n]);
-    expect(calls[5]?.args).toEqual([NEW_GUARD]);
-    expect(calls[6]?.args).toEqual([NEW_DRAFTS]);
-    expect(calls[7]?.args).toEqual([NEW_HISTORY]);
-    // The guard is the one the create minted, read after the create.
-    expect(result.guard).toBe(NEW_GUARD);
-    expect(result.txs).toHaveLength(10);
+    expect(calls[1]?.args).toEqual([DRAFTS, 0n, 100n]);
+    expect(calls[4]?.args).toEqual([NEW_DRAFTS]);
+    expect(result.txs).toHaveLength(6);
     expect(result.pages).toBe(3);
     expect(result.oldDrafts).toBe(DRAFTS);
-    expect(result.oldOwnerHistory).toBe(HISTORY);
-    expect(state.slotGuard).toBe(NEW_GUARD);
-    expect(state.enabled).toEqual([NEW_DRAFTS, NEW_HISTORY]);
+    expect(state.enabled).toEqual([NEW_DRAFTS]);
   });
 
   it('sends nothing on a second run', async () => {
@@ -1111,99 +802,24 @@ describe('migrateAuthorContracts', () => {
     expect(calls).toHaveLength(sent);
   });
 
-  it("refuses to replace a guard that is not this package's own", async () => {
-    const { seam, calls, state } = oldInstall({ slotGuard: FOREIGN_GUARD });
-
-    const result = await migrateAuthorContracts(installArgs(), seam);
-
-    expect(result.state).toBe('pending-safe');
-    expect(calls).toHaveLength(0);
-    expect(result.txs).toEqual([]);
-    expect(result.note).toContain('refusing to replace the guard');
-    expect(result.note).toContain(FOREIGN_GUARD);
-    // Nothing moved: the foreign guard is still in the slot.
-    expect(state.slotGuard).toBe(FOREIGN_GUARD);
-    expect(state.enabled).toEqual([DRAFTS, HISTORY]);
-  });
-
-  it('finishes a half-done migration: the guard is already the new one', async () => {
-    // A previous run moved the guard and stopped. The modules and the leftover
-    // old drafts module are still to do, and nothing is copied twice.
-    const { seam, calls, state } = oldInstall({ slotGuard: NEW_GUARD, enabled: [DRAFTS, HISTORY] });
-
-    const result = await migrateAuthorContracts(installArgs(), seam);
-
-    expect(result.state).toBe('installed');
-    expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
-    expect(calls.some((call) => call.functionName === 'absorb')).toBe(false);
-    expect(calls.map((call) => call.functionName)).toEqual([
-      'createDraftsModule',
-      'createOwnerHistoryModule',
-      'enableModule',
-      'enableModule',
-      'disableModule',
-      'disableModule',
-    ]);
-    expect(calls[4]?.args).toEqual(['0x0000000000000000000000000000000000000001', DRAFTS]);
-    expect(calls[5]?.args).toEqual(['0x0000000000000000000000000000000000000001', HISTORY]);
-    expect(state.enabled).toEqual([NEW_DRAFTS, NEW_HISTORY]);
-  });
-
-  it('migrates the drafts module only when the Safe carries no history module', async () => {
+  it('leaves an enabled module that answers no drafts role alone', async () => {
+    // A module the CLI does not know is not a previous drafts generation: the
+    // enabled list names the roles, and this one names none.
     const { seam, calls, state } = oldInstall({
-      drafts: [DRAFTS],
-      history: [],
-      enabled: [DRAFTS],
-      slotGuard: null,
+      enabled: [DRAFTS, OTHER_MODULE],
       draftsCounts: {},
     });
 
     const result = await migrateAuthorContracts(installArgs(), seam);
 
     expect(result.state).toBe('installed');
-    // No owner-history module is predicted into existence and no guard is set.
-    expect(calls.map((call) => call.functionName)).toEqual([
-      'createDraftsModule',
-      'enableModule',
-      'disableModule',
+    const disables = calls.filter((call) => call.functionName === 'disableModule');
+    expect(disables).toHaveLength(1);
+    expect(disables[0]?.args).toEqual([
+      '0x0000000000000000000000000000000000000001',
+      DRAFTS,
     ]);
-    expect(calls.some((call) => call.functionName === 'createOwnerHistoryModule')).toBe(false);
-    expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
-    expect(state.slotGuard).toBeNull();
-    expect(state.enabled).toEqual([NEW_DRAFTS]);
-  });
-
-  it('absorbs the old drafts log on a drafts-only migration', async () => {
-    const { seam, calls, state } = oldInstall({
-      drafts: [DRAFTS],
-      history: [],
-      enabled: [DRAFTS],
-      slotGuard: null,
-      draftsCounts: { [DRAFTS]: 250 },
-    });
-
-    const result = await migrateAuthorContracts(installArgs(), seam);
-
-    expect(result.state).toBe('installed');
-    expect(calls.map((call) => call.functionName)).toEqual([
-      'createDraftsModule',
-      'absorb',
-      'absorb',
-      'absorb',
-      'enableModule',
-      'disableModule',
-    ]);
-    // The pages read the old drafts module and write the new one.
-    expect(calls[1]?.to).toBe(NEW_DRAFTS);
-    expect(calls[1]?.args).toEqual([DRAFTS, 0n, 100n]);
-    expect(calls[2]?.args).toEqual([DRAFTS, 100n, 100n]);
-    expect(calls[3]?.args).toEqual([DRAFTS, 200n, 50n]);
-    expect(result.pages).toBe(3);
-    expect(result.oldDrafts).toBe(DRAFTS);
-    expect(result.oldOwnerHistory).toBeNull();
-    expect(calls.some((call) => call.functionName === 'createOwnerHistoryModule')).toBe(false);
-    expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
-    expect(state.enabled).toEqual([NEW_DRAFTS]);
+    expect(state.enabled).toContain(OTHER_MODULE);
   });
 
   it('absorbs the old log when the predicted drafts module was enabled out of band', async () => {
@@ -1211,11 +827,7 @@ describe('migrateAuthorContracts', () => {
     // by whether it is enabled: an out-of-band enable must not let the old log
     // be disabled without its drafts copied.
     const { seam, calls, state } = oldInstall({
-      drafts: [DRAFTS],
-      history: [],
       enabled: [DRAFTS, NEW_DRAFTS],
-      slotGuard: null,
-      draftsCounts: { [DRAFTS]: 250 },
     });
 
     const result = await migrateAuthorContracts(installArgs(), seam);
@@ -1233,50 +845,8 @@ describe('migrateAuthorContracts', () => {
     expect(state.enabled).toEqual([NEW_DRAFTS]);
   });
 
-  it('reports a foreign guard in the slot on a drafts-only migration without adopting it', async () => {
-    const { seam, calls, state } = oldInstall({
-      drafts: [DRAFTS],
-      history: [],
-      enabled: [DRAFTS],
-      slotGuard: FOREIGN_GUARD,
-      draftsCounts: { [DRAFTS]: 250 },
-    });
-
-    const result = await migrateAuthorContracts(installArgs(), seam);
-
-    expect(result.state).toBe('installed');
-    expect(result.guard).toBeNull();
-    expect(result.slotGuard).toBe(FOREIGN_GUARD);
-    expect(state.slotGuard).toBe(FOREIGN_GUARD);
-    expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
-  });
-
-  it('is a no-op on a second drafts-only migration', async () => {
+  it('proposes the migration calls to a multisig, in order', async () => {
     const { seam, calls } = oldInstall({
-      drafts: [DRAFTS],
-      history: [],
-      enabled: [DRAFTS],
-      slotGuard: null,
-      draftsCounts: { [DRAFTS]: 250 },
-    });
-
-    const first = await migrateAuthorContracts(installArgs(), seam);
-    const sent = calls.length;
-    const second = await migrateAuthorContracts(installArgs(), seam);
-
-    expect(first.state).toBe('installed');
-    expect(second.state).toBe('already');
-    expect(second.txs).toEqual([]);
-    expect(calls).toHaveLength(sent);
-  });
-
-  it('proposes the drafts-only migration calls to a multisig, in order', async () => {
-    const { seam, calls } = oldInstall({
-      drafts: [DRAFTS],
-      history: [],
-      enabled: [DRAFTS],
-      slotGuard: null,
-      draftsCounts: { [DRAFTS]: 250 },
       owners: [PRIVATE_KEY_ADDRESS, OTHER_SAFE],
       threshold: 2,
     });
@@ -1303,7 +873,7 @@ describe('migrateAuthorContracts', () => {
       '0x0000000000000000000000000000000000000001',
       DRAFTS.toLowerCase(),
     ]);
-    expect(result.oldOwnerHistory).toBeNull();
+    expect(result.note).toContain('2-of-2');
   });
 
   it('stops at the multisig gate and hands over every call, in order', async () => {
@@ -1312,14 +882,11 @@ describe('migrateAuthorContracts', () => {
     const result = await migrateAuthorContracts(installArgs(), seam);
 
     expect(result.state).toBe('pending-safe');
-    // The creates are permissionless: they go out before the gate.
-    expect(calls.map((call) => call.functionName)).toEqual([
-      'createDraftsModule',
-      'createOwnerHistoryModule',
-    ]);
-    // 3 absorb pages, setGuard, 2 enables, 2 disables.
-    expect(result.safeTxs).toHaveLength(8);
-    expect(result.safeTx).toBe(result.safeTxs?.[7]);
+    // The create is permissionless: it goes out before the gate.
+    expect(calls.map((call) => call.functionName)).toEqual(['createDraftsModule']);
+    // 3 absorb pages, 1 enable, 1 disable.
+    expect(result.safeTxs).toHaveLength(5);
+    expect(result.safeTx).toBe(result.safeTxs?.[4]);
     expect(result.note).toContain('2-of-2');
   });
 
@@ -1331,17 +898,17 @@ describe('migrateAuthorContracts', () => {
     expect(calls.filter((call) => call.functionName === 'absorb')).toHaveLength(3);
     expect(result.state).toBe('pending-safe');
     expect(result.note).toMatch(/did not reach/);
-    // Nothing past the absorb was sent: the guard would make the half-copy live.
-    expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
+    // Nothing past the absorb was sent: the half-copy must not go live.
+    expect(calls.some((call) => call.functionName === 'enableModule')).toBe(false);
   });
 
-  it('is `pending-safe` when the factory predicts no module addresses', async () => {
+  it('is `pending-safe` when the factory predicts no module address', async () => {
     const { seam, calls } = oldInstall({ noPrediction: true });
 
     const result = await migrateAuthorContracts(installArgs(), seam);
 
     expect(result.state).toBe('pending-safe');
-    expect(result.note).toContain('predicts no module addresses');
+    expect(result.note).toContain('predicts no module address');
     expect(calls).toHaveLength(0);
   });
 
@@ -1394,14 +961,6 @@ describe('authorContractsFactory', () => {
   });
 });
 
-describe('the Safe guard slot', () => {
-  it('pins the guard-manager slot (getGuard() is internal in Safe 1.4.1)', () => {
-    expect(SAFE_GUARD_SLOT).toBe(
-      '0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8',
-    );
-  });
-});
-
 describe('the author contracts record', () => {
   let dir: string | undefined;
 
@@ -1418,7 +977,7 @@ describe('the author contracts record', () => {
       file,
     );
 
-    const contracts = { drafts: DRAFTS, ownerHistory: HISTORY, guard: GUARD };
+    const contracts = { drafts: DRAFTS };
     expect(writeBackAuthorContracts('alice', contracts, file)).toBe(true);
     expect(readAuthors(file).authors.alice?.contracts).toEqual(contracts);
 
@@ -1440,13 +999,7 @@ describe('the author contracts record', () => {
 
     const record = readAuthors(file).authors.bob;
     expect(record?.contracts).toBeUndefined();
-    expect(
-      writeBackAuthorContracts('bob', { drafts: null, ownerHistory: null, guard: null }, file),
-    ).toBe(true);
-    expect(readAuthors(file).authors.bob?.contracts).toEqual({
-      drafts: null,
-      ownerHistory: null,
-      guard: null,
-    });
+    expect(writeBackAuthorContracts('bob', { drafts: null }, file)).toBe(true);
+    expect(readAuthors(file).authors.bob?.contracts).toEqual({ drafts: null });
   });
 });

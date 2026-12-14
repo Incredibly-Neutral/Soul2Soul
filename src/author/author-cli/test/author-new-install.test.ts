@@ -7,8 +7,8 @@
 //   * the install runs against the key that was just filed, not the one the
 //     active config holds (`author new` may run with S2S_PRIVATE_KEY set);
 //   * `pending-safe` is reported with its REASON (core's note: a Safe the key
-//     does not solely own, or a guard that is not ours) and the exact Safe call
-//     to propose — not as an undeployed Safe, and not as an error;
+//     does not solely own, or a self-call that may have reverted) and the exact
+//     Safe call to propose — not as an undeployed Safe, and not as an error;
 //   * `skipped` and a thrown chain error are warnings naming `s2s author init`.
 //
 // `installAuthorContracts` and the Safe prediction are the core worker's
@@ -32,8 +32,6 @@ const SAFE = '0x00000000000000000000000000000000000000aa';
 const OTHER_SAFE = '0x00000000000000000000000000000000000000bb';
 const FACTORY = '0x00000000000000000000000000000000000000f1';
 const DRAFTS = '0x00000000000000000000000000000000000000d1';
-const OWNER_HISTORY = '0x00000000000000000000000000000000000000d2';
-const GUARD = '0x00000000000000000000000000000000000000d3';
 const RECORDS = '0x00000000000000000000000000000000000000d4';
 const RPC = 'http://127.0.0.1:0/test-rpc';
 
@@ -59,8 +57,6 @@ interface InstallOpts {
 interface InstallResultLike {
   factory: string;
   drafts: string | null;
-  ownerHistory: string | null;
-  guard: string | null;
   records: string | null;
   recordsNote?: string;
   state: 'installed' | 'already' | 'pending-safe' | 'skipped';
@@ -144,8 +140,6 @@ const memory = vi.hoisted(() => ({
   contracts: [] as {
     name: string;
     drafts: string | null;
-    ownerHistory: string | null;
-    guard: string | null;
   }[],
 }));
 
@@ -155,10 +149,7 @@ vi.mock('../src/core/authors', async (importOriginal) => {
     ...actual,
     // The store is real; only the contracts write-back is recorded here (its
     // record shape belongs to the core module, not to this command).
-    rememberAuthorContracts: (
-      name: string,
-      contracts: { drafts: string | null; ownerHistory: string | null; guard: string | null },
-    ) => {
+    rememberAuthorContracts: (name: string, contracts: { drafts: string | null }) => {
       memory.contracts.push({ name, ...contracts });
     },
   };
@@ -260,8 +251,6 @@ function installResult(
   return {
     factory: FACTORY,
     drafts: pending ? null : DRAFTS,
-    ownerHistory: pending ? null : OWNER_HISTORY,
-    guard: pending ? null : GUARD,
     records: null,
     state,
     txs: state === 'installed' ? ['0xtx1'] : [],
@@ -317,13 +306,8 @@ describe('author new installs the author contracts', () => {
     expect(contracts.state).toBe('installed');
     expect(contracts.factory).toBe(FACTORY);
     expect(contracts.drafts).toBe(DRAFTS);
-    expect(contracts.ownerHistory).toBe(OWNER_HISTORY);
-    expect(contracts.guard).toBe(GUARD);
-
     expect(sink.human).toContain(`safe        : ${SAFE}`);
     expect(sink.human).toContain(`drafts      : ${DRAFTS}`);
-    expect(sink.human).toContain(`ownerHistory: ${OWNER_HISTORY}`);
-    expect(sink.human).toContain(`guard       : ${GUARD}`);
     expect(sink.human).toContain('contracts   : installed');
     // A supplied key is never echoed back, whatever the install did.
     expect(sink.data).not.toHaveProperty('privateKey');
@@ -387,8 +371,6 @@ describe('author new installs the author contracts', () => {
     expect(memory.contracts[0]).toMatchObject({
       name: 'zomi',
       drafts: DRAFTS,
-      ownerHistory: OWNER_HISTORY,
-      guard: GUARD,
     });
     // The Safe itself is written back by the same run, so the store is current.
     expect(store().authors.zomi?.safe).toBe(SAFE);
@@ -452,8 +434,6 @@ describe('author new installs the author contracts', () => {
     installState.answer = () =>
       installResult('skipped', {
         drafts: null,
-        ownerHistory: null,
-        guard: null,
         note: 'install pending the owners of the Safe',
       });
     const sink = recorder();
@@ -539,8 +519,6 @@ describe('author new files the name as the handle', () => {
     installState.answer = () =>
       installResult('skipped', {
         drafts: null,
-        ownerHistory: null,
-        guard: null,
         note: 'no records implementation',
       });
     registryState.answer = () => ({
