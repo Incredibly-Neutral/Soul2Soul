@@ -631,9 +631,12 @@ freshly published post appears in home's `posts` collection). **Ripple + collect
 the ripple says "re-render home"; home's collection says "list the latest posts."
 
 **Behavioral gotcha:** ripples expand **only** for `contentIds.length === 1`. A bulk render
-(multiple ids) renders exactly the ids it was given and skips cascade expansion, so publishing N>1
-items in one batch does _not_ trigger a `home` re-render unless the caller names the destination
-id too.
+(multiple ids) skips cascade expansion, so publishing N>1 items in one batch does _not_ trigger a
+`home` re-render. An id can still yield more than one job: a folder collection id produces the
+bundle's page job, when a template claims it, plus one job per member, with member ids derived
+from the bundle id. Naming a `query.genesis` destination in `contentIds` is not a safe way to
+force it: every id in `contentIds` is passed to each render as a triggered id, so an unagreed
+destination is marked revoked and its path is removed.
 
 _Doc drift:_ `action-flow-diagram.md` describes ripples via `getRipplesOnce` from OrbisDB — stale
 (Ceramic era), same drift noted in SPEC-00 Q5. The action path reads the publication module
