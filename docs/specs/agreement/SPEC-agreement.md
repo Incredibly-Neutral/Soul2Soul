@@ -61,15 +61,17 @@ including one made through the protocol's governance, MAY make a manuscript usab
 # This implementation
 
 Read against `src/publication/contracts/src/S2SPublicationModuleV0_1.sol`,
-`src/shared/src/gates`, `src/press/actions/src/render/main.ts`.
+`src/shared/src/gates`, `src/press/actions/src/render/main.ts`,
+`src/press/actions/src/update/verify.ts`.
 
 ## Readings
 
 - **An agreement is not an object.** The module keeps a boolean per manuscript: `_isAgreement[genesis]`.
   The author is `genesisAuthor[genesis]`, set by the first version ever appended; the versions are an
-  append-only log under the same genesis; the permission is the boolean. There is no stored struct
-  to read, and nothing else that enumerates agreements or offers beyond the two lists. An agreement
-  ended by `retract` leaves a third thing the module knows: `_ended[genesis]`, read by `hasEnded`.
+  append-only log under the same genesis; the permission is the boolean. No struct represents the
+  agreement: `Version` is the log's record and `Entry` a read view of the latest version and the
+  author. The two lists are the only enumerators of agreements and offers. An agreement ended by
+  `retract` leaves a third thing the module knows: `_ended[genesis]`, read by `hasEnded`.
 - **Offering and accepting are one call each.** `makeOffer(genesis, cid)` appends a version and then
   decides: the publication's own safe, or a trusted author, strikes the agreement immediately; anyone
   else leaves the manuscript as an offer. `admit(genesis)` turns an offer into an agreement, and there
@@ -107,12 +109,11 @@ Read against `src/publication/contracts/src/S2SPublicationModuleV0_1.sol`,
 ## Gaps without a proposal
 
 - **AGREEMENT-1 — approval is per version, and an untrusted revision suspends.** Only the genesis
-  author may append a later version. `makeOffer` then re-evaluates trust: a whitelisted author's
-  revision keeps the agreement, and so does the Safe's when the Safe is the genesis author; a
-  revision by any other genesis author removes it and re-enters the offer set with
-  `AgreementSuspended`, so the new version is not carried until the Safe admits it. A trusted
-  author's revision going straight out is the paper's own rule (PUBLICATION-10); the untrusted case
-  waits.
+  author may append a later version. `makeOffer` then re-evaluates trust on that author: a revision
+  keeps the agreement when the author is the Safe or on the author list, and otherwise removes it
+  and re-enters the offer set with `AgreementSuspended`, so the new version is not carried until the
+  Safe admits it. A trusted author's revision going straight out is the paper's own rule
+  (PUBLICATION-10); the untrusted case waits.
 - **AGREEMENT-2 — no division exists.** There is no revenue field anywhere in the module, so an
   agreement records two of its three required facts. The proposal on the author side
   (`../../rfc/RFC-002-payee-wallet.md`) covers only where an author is paid; nothing addresses the split.
