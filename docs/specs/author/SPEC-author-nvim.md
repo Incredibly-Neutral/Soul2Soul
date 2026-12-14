@@ -7,9 +7,10 @@
 > the headless binary from [SPEC-author-cli](SPEC-author-cli.md).
 >
 > **Status:** IMPLEMENTED — the plugin is `src/author/nvim-s2s/`, pure Lua with no build step; the
-> format/state tests and the fake-binary harness run under `nvim --headless`. One action is not yet
-> wired: `:S2S propose` still spawns `author propose`, which the CLI does not register; the action is
-> `author offer` (`src/author/nvim-s2s/lua/s2s/init.lua:435`).
+> format/state tests and the fake-binary harness run under `nvim --headless`. One action is
+> miswired: `:S2S propose` spawns `author propose` (`src/author/nvim-s2s/lua/s2s/init.lua:435`), a
+> verb the CLI does not register (`src/author/author-cli/src/commands/index.ts:57-61`); the action
+> is `author offer`.
 >
 > **Companion:** [SPEC-author-cli](SPEC-author-cli.md) — the **Binary API reference** section is
 > the fixed contract this plugin is built against. Where the two disagree, the binary wins.

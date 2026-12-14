@@ -63,8 +63,9 @@ the import list, when adding anything here.
   generated ABIs), and the runner types (`TxRunner`, `S2SIPFSMethods`, `buildFallbackRpcs`, `toBytes32Id`). Nothing from
   `neutralpress`/`0xobsidian` internals — the blank-slate rule forbids it, and the CLI writes its
   own node adapters.
-- **`safe-app`** — read-only surface (`/safe-app` entry): the manifest, types, cid-view, IPFS methods,
-  config/assets builders, plus `previewLink`/`renderwithLitActions`/`toBytes32Id` for the deals tab.
+- **`safe-app`** — the `/safe-app` entry (`shared/src/safe-app.ts`): the manifest, types, cid-view,
+  heal, IPFS methods, config/assets builders. The deals tab also imports `previewLink`,
+  `renderwithLitActions` and `toBytes32Id` from the root barrel (`s2s-deals-tab.ts:4-11`).
 
 ## The injected-dependency seams
 
