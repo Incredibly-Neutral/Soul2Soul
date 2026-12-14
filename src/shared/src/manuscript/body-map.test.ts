@@ -17,21 +17,12 @@ import {
   type S2SContentItem,
   type S2SContentItemV2,
   type S2SContentItemV3,
-  type S2SProof,
 } from './types';
-import { buildSignedContentItem, noOpEncrypt, type TypedDataSigner } from './identity/sign-content';
-import { verifyAuthorship } from './identity/verify-content';
+import { buildSignedContentItem, noOpEncrypt } from './identity/sign-content';
 
 beforeAll(() => {
   (globalThis as { ethers?: unknown }).ethers = { utils };
 });
-
-const SIGNER = '0x1234567890123456789012345678901234567890';
-const PROOF: S2SProof = {
-  type: 'eip712',
-  signer: SIGNER,
-  signature: `0x${'11'.repeat(65)}`,
-};
 
 const V1_ITEM: S2SContentItem = {
   public: {
@@ -48,7 +39,6 @@ const V1_ITEM: S2SContentItem = {
     plaintextHash: `0x${'ab'.repeat(32)}`,
   },
   objectId: `0x${'aa'.repeat(32)}`,
-  proof: PROOF,
   encryption: false,
   body: '{"title":"v1"}',
 };
@@ -69,7 +59,6 @@ const V2_ITEM: S2SContentItemV2 = {
     plaintextHash: `0x${'ab'.repeat(32)}`,
   },
   objectId: `0x${'bb'.repeat(32)}`,
-  proof: PROOF,
   encryption: true,
   body: 'ciphertext-for-s2s',
 };
@@ -77,7 +66,6 @@ const V2_ITEM: S2SContentItemV2 = {
 const V3_ITEM: S2SContentItemV3 = {
   public: V2_ITEM.public,
   objectId: `0x${'cc'.repeat(32)}`,
-  proof: PROOF,
   encryption: true,
   bodies: { [S2S_BODIES_KEY]: 'ciphertext-for-s2s', 'pub.eth': 'ciphertext-for-pub' },
 };
@@ -147,11 +135,6 @@ describe('bodyForKey', () => {
     expect(bodyForKey(malformed)).toBeUndefined();
   });
 
-  it('makes verifyAuthorship return false, not throw, on a null body map', async () => {
-    const malformed = { ...V3_ITEM, bodies: null } as unknown as AnyS2SContentItem;
-
-    expect(await verifyAuthorship(malformed, async () => 'plaintext')).toBe(false);
-  });
 });
 
 // ============================================================================
@@ -209,14 +192,6 @@ describe('itemBodies falling back to a legacy body', () => {
 // buildSignedContentItem writes the map
 // ============================================================================
 
-function signerOf(wallet: Wallet): TypedDataSigner {
-  return {
-    getAddress: () => wallet.address,
-    signTypedData: (domain, types, value) =>
-      wallet._signTypedData(domain as never, types as never, value),
-  };
-}
-
 const BODY: S2SContentBody = { title: 'Hello', slug: 'hello', content: '# Hello' };
 
 describe('buildSignedContentItem storage layout', () => {
@@ -236,7 +211,6 @@ describe('buildSignedContentItem storage layout', () => {
         tags: ['a'],
       },
       BODY,
-      signerOf(wallet),
       noOpEncrypt,
       wallet.address,
     );
@@ -267,7 +241,6 @@ describe('buildSignedContentItem storage layout', () => {
         tags: ['a'],
       },
       BODY,
-      signerOf(wallet),
       noOpEncrypt,
       wallet.address,
     );

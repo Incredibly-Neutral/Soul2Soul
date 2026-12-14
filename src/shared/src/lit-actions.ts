@@ -8,7 +8,6 @@ export type {
   S2SBody,
   S2SContentItem,
   S2SPublicContent,
-  S2SProof,
   S2SContentBody,
   S2SCollectionItem,
   S2SCollectionDocument,

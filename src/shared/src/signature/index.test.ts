@@ -19,13 +19,6 @@ import {
   verifySafeSignature,
   type SignatureValueRead,
 } from './index';
-import {
-  buildSignedContentItem,
-  noOpEncrypt,
-  type TypedDataSigner,
-} from '../manuscript/identity/sign-content';
-import { verifyAuthorship } from '../manuscript/identity/verify-content';
-import type { S2SContentBody } from '../manuscript/types';
 
 const CHAIN_ID = 8453;
 const SAFE: `0x${string}` = '0x1111111111111111111111111111111111111111';
@@ -221,104 +214,5 @@ describe('verifySafeSignature', () => {
     expect(calls).toEqual([
       [SAFE, IS_VALID_SIGNATURE_ABI, 'isValidSignature', [DIGEST, '0xsig']],
     ]);
-  });
-});
-
-const BODY: S2SContentBody = { title: 'Hello', slug: 'hello', content: '# Hello' };
-
-function signerOf(wallet: Wallet): TypedDataSigner {
-  return {
-    getAddress: () => wallet.address,
-    signTypedData: (domain, types, value) =>
-      wallet._signTypedData(domain as never, types as never, value),
-  };
-}
-
-describe('verifyAuthorship with a Safe proof', () => {
-  const owner = ownerOf(`0x${'55'.repeat(32)}`);
-
-  async function safeItem() {
-    return buildSignedContentItem(
-      {
-        specVersion: '2',
-        postType: 'post',
-        mediaType: 'text/markdown',
-        parent: '',
-        position: '',
-        publication: 'example.eth',
-        locale: 'en',
-        creationDate: 1700000000,
-        modifiedDate: 1700000100,
-        tags: ['a', 'b'],
-        attributes: { x: 1 },
-      },
-      BODY,
-      signerOf(owner.wallet),
-      noOpEncrypt,
-      SAFE,
-      {
-        safe: SAFE,
-        sign: (digest) =>
-          signSafeMessage({
-            owners: [{ address: owner.wallet.address, sign: owner.sign }],
-            chainId: CHAIN_ID,
-            safe: SAFE,
-            digest,
-            threshold: 1,
-          }),
-      },
-    );
-  }
-
-  it('records the Safe as signer with scheme erc1271', async () => {
-    const item = await safeItem();
-    expect(item.proof.scheme).toBe('erc1271');
-    expect(item.proof.signer).toBe(SAFE);
-  });
-
-  it('verifies through the injected 1271 verifier', async () => {
-    const item = await safeItem();
-    const seen: { safe: string; digest: string; signature: string }[] = [];
-    const ok = await verifyAuthorship(item, async () => 'unused', async (args) => {
-      seen.push(args);
-      return true;
-    });
-    expect(ok).toBe(true);
-    expect(seen[0]?.safe).toBe(SAFE);
-    expect(seen[0]?.digest).toBe(item.objectId);
-    expect(seen[0]?.signature).toBe(item.proof.signature);
-  });
-
-  it('is false without a verifier and false when the verifier says no', async () => {
-    const item = await safeItem();
-    expect(await verifyAuthorship(item, async () => 'unused')).toBe(false);
-    expect(
-      await verifyAuthorship(item, async () => 'unused', async () => false),
-    ).toBe(false);
-  });
-
-  it('leaves the EOA path unchanged and scheme absent', async () => {
-    const wallet = new Wallet(`0x${'66'.repeat(32)}`);
-    const item = await buildSignedContentItem(
-      {
-        specVersion: '2',
-        postType: 'post',
-        mediaType: 'text/markdown',
-        parent: '',
-        position: '',
-        publication: 'example.eth',
-        locale: 'en',
-        creationDate: 1700000000,
-        modifiedDate: 1700000100,
-        tags: ['a', 'b'],
-        attributes: { x: 1 },
-      },
-      BODY,
-      signerOf(wallet),
-      noOpEncrypt,
-      wallet.address,
-    );
-    expect(item.proof.scheme).toBeUndefined();
-    expect(await verifyAuthorship(item, async () => 'unused')).toBe(true);
   });
 });

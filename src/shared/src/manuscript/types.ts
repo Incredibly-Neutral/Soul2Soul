@@ -1,11 +1,10 @@
 // ============================================================================
-// Manuscript types — the authored thing and its proof.
+// Manuscript types — the authored thing.
 //
-// A manuscript is what an author signs: the public metadata (S2SPublicContent),
-// the body (S2SContentBody, possibly encrypted), the digest that names it
-// (objectId), and the signature over it (S2SProof). The author is the author
-// Safe's bare address; the signature is EIP-712 over the canonical form in
-// ./identity.
+// A manuscript is the public metadata (S2SPublicContent), the body
+// (S2SContentBody, possibly encrypted), and the digest that names it
+// (objectId). The author is the author Safe's bare address. Authorship is the
+// chain record, not a signature carried by the item.
 //
 // Everything here is dependency-free — no zod, no viem, no ethers import — so
 // the types can travel into a Lit Action bundle (INV-7) and into a browser
@@ -74,20 +73,10 @@ export interface S2SPublicContentV2 {
   label?: string;
 }
 
-/** EIP-712 author signature over S2SPublicContent */
-export interface S2SProof {
-  type: 'eip712';
-  signer: `0x${string}`; // eoa: the recovered EOA; erc1271: the Safe address
-  signature: `0x${string}`; // eoa: the EIP-712 signature; erc1271: the packed Safe signature
-  /** Absent means 'eoa' (items written before Safe signatures existed). */
-  scheme?: 'eoa' | 'erc1271';
-}
-
 /** The stored object — one flat shape, no discriminated union */
 export interface S2SContentItem {
   public: S2SPublicContent; // signed
   objectId: string; // = EIP-712 digest of `public` (available pre-upload, pre-CID)
-  proof: S2SProof;
   encryption: boolean; // true → `body` is ciphertext; false → `body` is stringified JSON
   body: string; // ciphertext OR JSON.stringify({ title, slug, content, custom })
 }
@@ -96,7 +85,6 @@ export interface S2SContentItem {
 export interface S2SContentItemV2 {
   public: S2SPublicContentV2; // signed
   objectId: string;
-  proof: S2SProof;
   encryption: boolean;
   body: string;
 }
@@ -122,7 +110,6 @@ export const S2S_BODIES_KEY = 's2s';
 export interface S2SContentItemV3 {
   public: S2SPublicContentV2; // signed
   objectId: string;
-  proof: S2SProof;
   encryption: boolean;
   bodies: Record<string, string>; // key holder name → ciphertext or stringified JSON
 }

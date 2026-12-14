@@ -31,9 +31,9 @@ export interface S2SContentInfo {
   contentGenesis?: string;
   /**
    * EIP-712 digest of the content item's `public` block (the item's `objectId`
-   * sibling field). Distinct from contentGenesis (the on-chain deal id) and from
-   * plaintextHash (the body). Emitted on the page as author.proof.objectId so a
-   * reader can check the author's signature without re-fetching the item.
+   * field). Distinct from contentGenesis (the on-chain deal id) and from
+   * plaintextHash (the body). Kept on the type for callers that carry item
+   * identity; the page no longer emits an author signature to hang it on.
    */
   objectId?: string;
   /** The real IPFS deal CID of the encrypted content item (NOT a bytes32 id). */

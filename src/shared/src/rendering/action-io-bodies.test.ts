@@ -42,16 +42,9 @@ const PUBLIC_V2 = {
   plaintextHash: `0x${'ab'.repeat(32)}`,
 };
 
-const PROOF = {
-  type: 'eip712',
-  signer: '0x1234567890123456789012345678901234567890',
-  signature: `0x${'11'.repeat(65)}`,
-};
-
 const V1_ITEM = {
   public: PUBLIC_V1,
   objectId: `0x${'aa'.repeat(32)}`,
-  proof: PROOF,
   encryption: false,
   body: '{"title":"v1"}',
 };
@@ -59,7 +52,6 @@ const V1_ITEM = {
 const V2_ITEM = {
   public: PUBLIC_V2,
   objectId: `0x${'bb'.repeat(32)}`,
-  proof: PROOF,
   encryption: true,
   body: 'ciphertext',
 };
@@ -67,7 +59,6 @@ const V2_ITEM = {
 const V3_ITEM = {
   public: PUBLIC_V2,
   objectId: `0x${'cc'.repeat(32)}`,
-  proof: PROOF,
   encryption: true,
   bodies: { s2s: 'ciphertext-for-s2s', 'pub.eth': 'ciphertext-for-pub' },
 };
@@ -75,6 +66,21 @@ const V3_ITEM = {
 describe('s2sContentItemSchema accepts all three storage layouts', () => {
   it('accepts a v1 item with a single body', () => {
     expect(s2sContentItemSchema.safeParse(V1_ITEM).success).toBe(true);
+  });
+
+  it('strips a legacy proof and still parses the item', () => {
+    const legacy = {
+      ...V3_ITEM,
+      proof: {
+        type: 'eip712',
+        signer: '0x1234567890123456789012345678901234567890',
+        signature: `0x${'11'.repeat(65)}`,
+      },
+    };
+    const parsed = s2sContentItemSchema.safeParse(legacy);
+
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && 'proof' in parsed.data).toBe(false);
   });
 
   it('accepts a v2 item with a single body', () => {
@@ -111,7 +117,6 @@ describe('s2sContentItemSchema rejects an item carrying both layouts', () => {
     const v1WithMap = {
       public: PUBLIC_V1,
       objectId: `0x${'dd'.repeat(32)}`,
-      proof: PROOF,
       encryption: false,
       body: 'b',
       bodies: { s2s: 'c' },
@@ -182,14 +187,12 @@ describe('s2sContentItemSchemaV3', () => {
     expect(s2sContentItemSchemaV3.safeParse(v1Public).success).toBe(false);
   });
 
-  it('requires objectId, proof and encryption', () => {
+  it('requires objectId and encryption', () => {
     const { objectId: _objectId, ...noObjectId } = V3_ITEM;
-    const { proof: _proof, ...noProof } = V3_ITEM;
     const { encryption: _encryption, ...noEncryption } = V3_ITEM;
 
     expect(s2sContentItemSchemaV3.safeParse(V3_ITEM).success).toBe(true);
     expect(s2sContentItemSchemaV3.safeParse(noObjectId).success).toBe(false);
-    expect(s2sContentItemSchemaV3.safeParse(noProof).success).toBe(false);
     expect(s2sContentItemSchemaV3.safeParse(noEncryption).success).toBe(false);
   });
 });
