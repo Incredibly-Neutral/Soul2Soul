@@ -50,9 +50,9 @@ by CID, executed on Lit nodes or on the Bun runner by the render mode. Globals: 
 | `render/config.ctrl.ts`    | `getConfig`, `getTaskConfig`                                                                                                                                      | live                                                                               |
 | `render/data.ctrlr.ts`     | `initTemplateData`, `fetchCollections`, path helpers                                                                                                              | live                                                                               |
 | `render/metadata.ts`       | `addAndSignMetadata` (provenance)                                                                                                                                 | live (see GAP-1, GAP-2)                                                            |
-| `libs/protocol.factory.ts` | in-action `getManifest` — the document and `VERSION()`, both on the hardcoded records module                                                                     | live (dup of shared, see Gotchas)                                                  |
-| `libs/ens.factory.ts`      | `getDomainOwnerAndModules` — the publication and records kinds are read from the factory the record names, and nowhere else; `moduleAddress(safe, kind)` per kind, answer needs code | live |
-| `libs/module.factory.ts`   | `getLatestEntry` / `getAgreements` / `fetchById` / `fetchByPublication` — reads latest cid from the publication module + IPFS cat (replaces `lens.factory`, GAP-10 ✅). The module's published set is `getAgreements(offset, limit)`; the helper asks for it by that name from bundle **0.1.2**, and earlier bundles ask for `getDeals`, which the module does not expose | live on **0.1.2**; dead on 0.1.0/0.1.1                                           |
+| `libs/protocol.factory.ts` | in-action `getManifest` — the document, one `getManifest()` call on the hardcoded manifest module                                                              | live (dup of shared, see Gotchas)                                                  |
+| `libs/ens.factory.ts`      | `getDomainOwnerAndModules` — the publication and records kinds are read from the factory the manifest document names, and nowhere else; `moduleAddress(safe, kind)` per kind, answer needs code | live |
+| `libs/module.factory.ts`   | `getLatestEntry` / `getAgreements` / `fetchById` / `fetchByPublication` — reads latest cid from the publication module + IPFS cat (replaces `lens.factory`, GAP-10 ✅). The module's published set is `getAgreements(offset, limit)` | live                                                                               |
 | `libs/evm.ts`              | `evmRead` (catch-all failover + aggregated error), `evmGetCode` (one `eth_getCode`, same failover), `evmWrite`, `toHexString`                                      | live ⚠ GAP-15 (partly addressed)                                                   |
 | `libs/ipfs.factory.ts`     | IPFS cat/add/dag/MFS + `contenthashToIPFS`                                                                                                                        | live (dag/cbor helpers mostly dead)                                                |
 | `libs/gates.ts`            | `canPublish`, `canRead`, `hasAgreement`, `dealInForce`, `canPreview`, `canAuthorVerdict`, `isOutOfForce`, `canReset`, `canReview`, `extractSignerAddress`; the run admission asks `canPublish`, then `isOutOfForce` with `canAuthorVerdict`, or on a preview asks `dealInForce` on the trigger and, when held, `canPreview` (an unheld trigger is admitted); the preview item gate asks `hasAgreement` for everyone, then `canPreview` for an offer | live |
@@ -67,9 +67,10 @@ by CID, executed on Lit nodes or on the Bun runner by the render mode. Globals: 
 
 ## Shared surface consumed (bundled INTO the action files)
 
-Entry point: **`@s2s/soul2soul-shared/lit-actions`** — **types + ABIs only, no runtime** (INV-7).
-Imports: types `S2SJob`, `S2STemplateConfig`, `S2SBody`, `S2SRipple`, `S2SPublicationConfig`,
-`S2SManifest`, `PKP`, `S2SContentInfo`; and the contract ABIs (`Abi_S2SRecordsModuleV0_1`, etc.).
+Entry point: **`@s2s/soul2soul-shared/lit-actions`** — **types, ABIs and pure helpers, no Node
+runtime** (INV-7). Imports: types `S2SJob`, `S2STemplateConfig`, `S2SBody`, `S2SRipple`,
+`S2SPublicationConfig`, `S2SManifest`, `S2SContentInfo`; the contract ABIs
+(`Abi_S2SRecordsModuleV0_1`, etc.); and the pure identity and collection helpers.
 These compile into each bundled action — they are this package's code, not an external service.
 **Constraint:** nothing imported here may pull in a runtime/Node dep (would break the bundle). The
 zod validators in shared are deliberately _not_ exported through this entry.
@@ -88,7 +89,7 @@ type ActionResult<T> =
   | { ok: false; action: string; error: string; trace: any[] };
 ```
 
-Discriminated on `ok`; `action` is the producer (`"prep"|"single"|"evm-update"`). `trace` is on
+Discriminated on `ok`; `action` is the producer (`"prep"|"render"|"evm-update"`). `trace` is on
 **both** branches → survives a throw. Per-action `<A>Input`/`<A>Data` interfaces also live in
 `types.ts`; `Data` is the `T`. Types re-export through `@s2s/soul2soul-shared/lit-actions`
 (zod-free, INV-7).
@@ -163,9 +164,9 @@ The same release writes a second capability into the document it files, `capabil
 the render action it pins admits a preview caller against the trigger (an unheld trigger needs no
 `canPreview`; a held one does) and opens each item through `hasAgreement` first, then `canPreview`
 for an offer, so an offer may be previewed before it is accepted. Nothing in the press reads the
-flag; the safe-app
-requires it for an offer row, beside `unsignedRender`, which every preview still needs. The two
-arrive together because 0.1.4 is unfiled, so one pin enables the whole preview.
+flag. The safe-app gates a row on neither capability; `shared/src/rendering/sequence.ts`
+still refuses `preview` unless the pin advertises `capabilities.unsignedRender`, so every preview
+needs that one. The two are filed together by the release, so one pin enables the whole preview.
 
 ## Action contracts (= test fixtures)
 
@@ -177,54 +178,57 @@ arrive together because 0.1.4 is unfiled, so one pin enables the whole preview.
 | ------------------- | ----------------- | ------------------------------- | -------------------------------------------- |
 | `publication`       | ENS name          | caller                          | e.g. `alice.soul2soul.eth`                   |
 | `configCid`         | `string?`         | caller                          | if absent, `getConfig` reads `config` record |
-| `contentIds`        | `string[]`        | caller                          | Lens post ids                                |
+| `contentIds`        | `string[]`        | caller                          | bytes32 genesis ids                          |
+| `revoke`            | `RevokeTarget[]?` | caller                          | ids to withdraw; the path is the publication's template's |
+| `endpoints`         | `{ ipfsGateway?, ipfsGatewayAuth?, rpcs }` | caller | gateway and RPC lists |
 
-**Produces** `{ success: true, jobs: S2SJob[], remove?: { path, replacedBy? }[] }` — deduped by `id`. For a **single** contentId
+**Produces** `data: { jobs: S2SJob[], remove?: { path, replacedBy? }[] }` — deduped by `id`. For a **single** contentId
 (`contentIds.length === 1`), also expands **ripples** — i.e. appends _additional re-render jobs_
 for pages whose output depends on the published content (see "Ripples vs collections" below).
 
-**Network/chain:** `getManifest` (one BASE `getRecord` and one `VERSION()`) then
-`getDomainOwnerAndModules` (ETHEREUM + BASE reads); `getConfig` (BASE read + IPFS cat); `fetchById`/`fetchByQuery` (Lens testnet); **version
+**Network/chain:** `getManifest` (one BASE `getManifest()`) then
+`getDomainOwnerAndModules` (ETHEREUM + BASE reads); `getConfig` (BASE read + IPFS cat); `fetchById` / `fetchByPublication` (publication module + IPFS); **version
 log reads** for slug-change detection (BASE reads). No signing, no PKP. **Runs on Bun runner.**
 
 **Invariants:** INV-4 (module discovery): the publication and records modules are read from the
-factory the `publication_factory` record names — not from whichever factory deployed the Safe. It
+factory the manifest document's `publicationFactory` names — not from whichever factory deployed the Safe. It
 answers `moduleAddress(safe, bytes32 kind)`, where `kind` is
 `keccak256("s2s.module.publication")` (`0x93cd3ffe…`) or `keccak256("s2s.module.records")`
 (`0x32af023b…`), derived at bundle load with `ethers.utils.id(...)`; the same pair lives in
 `shared/src/protocol/constants.ts` for the app. A Safe the factory has no record of still gets an
 answer: `S2SPublicationModulesFactoryV0_1.sol:299-304` returns a fresh prediction, and `address(0)`
 when the kind has no implementation set. An answer without code at it is no module, and so is the
-zero answer. A revert happens when the record itself names a factory older than `moduleAddress`:
+zero answer. A revert happens when the document names a factory older than `moduleAddress`:
 the read fails, the action fails loudly, and the publication is refused. The code does not separate
 that revert from a transport failure, because ethers v5 wraps a transport `SERVER_ERROR` as
 `CALL_EXCEPTION` with `data="0x"` (see SPEC-system-contract GAP-15); failing closed is the rule
 instead. There is no fallback for these two kinds — no module-list read, no ERC-165 probe, no
-`NAME()` match, no CREATE2 version walk. **Not resolved at all:** `PROTOCOL_RECORDS_MODULE`
-(`0xBB0BBd828c19502a8fCFbF07f5ACEcd8E8641D29`, `libs/protocol.factory.ts`) — the bootstrap root,
-where the `publication_factory` record itself is read from; it is a plain-CREATE deployment no
-factory made, so no factory can resolve it. **Different authority, not a different source:** the
+`NAME()` match, no CREATE2 version walk. **Not resolved at all:** `MANIFEST_MODULE`
+(`0x0CbCB9FbbEA0A8DE0547fDb5389b24edB447873F`, `libs/protocol.factory.ts`) — the bootstrap root,
+whose document names `publicationFactory`; it is a CREATE2 deployment of that factory, so its
+address is carried rather than discovered. **Different authority, not a different source:** the
 author Safe's drafts module lives in `shared/src/gates/modules.ts`, which also
 asks a factory for `draftsModuleAddress` (:46-60) — there the
 predictions are only probe order, and the Safe's `getModulesPaginated` list (:197) with
 `supportsInterface` (:149) decide. This change does not touch that path. **Outside this package:**
 the operator tools `scripts/lit/fetch-items.ts` and `scripts/lit/probe-archive.ts` still scan by
 `NAME()`; they are pinned to the legacy fleet and use the viem helper from `shared`, not this
-package's discovery, so the kind-based rule does not govern them. **Gotcha:** returns `undefined`
-(not an error) if modules missing — caller must treat falsy `jobs` as failure.
+package's discovery, so the kind-based rule does not govern them. **Gotcha:** a missing module
+throws `modules not found for '<publication>'`, so the envelope is `ok:false`, not an empty job list.
 
-**Slug-change detection (auto `remove`):** for each contentId, prep reads the first (genesis)
-version's CID from the on-chain version log (`getVersion(genesis, 0)`), fetches the content item
-from IPFS, extracts the old slug, and diffs it against the current slug. The slug is parsed from the
+**Slug-change detection (auto `remove`):** for each contentId, prep reads the previous
+version's CID from the on-chain version log (`getVersionCount`, then `getVersion(genesis, count - 2)`
+in `libs/module.factory.ts`), fetches the content item from IPFS, extracts the old slug, and diffs it
+against the current slug. The slug is parsed from the
 item's `s2s` body (`storedBody`, i.e. `bodies.s2s` on a v3 item, `body` on a v1/v2 item), and an
 item with no `s2s` body yields no old slug rather than an error. If the slugs differ, the old
-slug path is emitted as a `remove` entry with `replacedBy: contentId`. This replaces the previous
+page path is emitted as a `remove` entry with `replacedBy: contentId`. This replaces the previous
 plan of having neutralpress track slug changes in frontmatter — prep is the single auditable
 location. The `remove` array flows through `renderwithLitActions` unchanged into the update action.
 
 ---
 
-### A2 — `single` `main({ job, signature, authorSafeAddress, configCid, publication, preview, unsigned })`
+### A2 — `render` `main({ job, signature, authorSafeAddress, configCid, publication, preview, unsigned, triggeredContentIds?, maintainCache?, endpoints })`
 
 **Consumes**
 
@@ -238,8 +242,11 @@ location. The `remove` array flows through `renderwithLitActions` unchanged into
 | `publication`       | ENS name                                       | caller      |                                               |
 | `unsigned`          | `boolean?`                                     | caller      | true for `dev` and `preview`; skips only the PKP key read inside `addAndSignMetadata`, so the colophon is embedded with its proof options and no `proofValue`. Absent/false keeps the signing attempt. Read by the render action released in 0.1.4; older actions ignore it. |
 | `preview`           | `boolean?`                                     | caller      | true for `dev` and `preview`, false for `publish`. Every deployed render reads it for the cache-refresh gate; the 0.1.4 render also uses it to choose the run's caller admission (`dealInForce` on the trigger, then `canPreview` only when held; an unheld trigger has nothing recorded to gate and is admitted), the item gate (`hasAgreement` on a publish, or on a preview `hasAgreement` for everyone then `canPreview` for an offer), and to keep an offer-only genesis live in its revoke guard. The update action reads it to skip the per-page add gate, since a preview writes no publication root. |
+| `triggeredContentIds` | `string[]?`                                  | caller      | the ids the caller rendered; the caller admission judges the first, falling back to the body id |
+| `maintainCache`     | `boolean?`                                     | caller      | the orchestrator's cache-drift signal            |
+| `endpoints`         | `{ ipfsGateway?, ipfsGatewayAuth?, rpcs }`      | caller      | gateway and RPC lists; required                |
 
-**Produces** `{ success, timestamp, job, html, logz, errors? }` where `job.html` = CID of the
+**Produces** `data: { job, html, timestamp, maintainCache?, availability? }` where `html` = CID of the
 uploaded page, `job.path` = interpolated slug path, `job.revoked` set when the gate refused the
 decryption, or when the genesis is out of force for this mode.
 
@@ -251,12 +258,12 @@ decryption, or when the genesis is out of force for this mode.
    proved by recovery; a Safe by its own `isValidSignature`, so the Safe's threshold answers and no
    owner is looked up. `signerAddress` is `proof.signer` throughout — the Safe under `erc1271` —
    never a recovered owner.
-2. `getManifest(false)` (in-action) → `S2SManifest` — one `getRecord('manifest')` and one
-   `VERSION()` on `PROTOCOL_RECORDS_MODULE` (the host-side reader asks for the same record through
-   the batched `getRecords` with that one key), no ENS walk; the record is one JSON document. A
-   missing record, bad JSON, a bad shape or a major mismatch fails here with that reason stated
+2. `getManifest(rpcs)` (in-action) → `S2SManifest` — one `getManifest()` on
+   `MANIFEST_MODULE` (the host-side reader makes the same one call), no ENS walk, no `VERSION()`;
+   the answer is one JSON document. A missing document, bad JSON, a bad shape or a version that
+   disagrees with the one asked for fails here with that reason stated
 3. `getDomainOwnerAndModules(publication, rpcs, protocolInfo.moduleFactory)` → `{ multisig, configModule, publicationModule }` (INV-4). The factory names both kinds and each answer is kept only when code sits at it.
-4. caller admission, once per run: a publish asks `canPublish`, and only when that is false admits the revocation path, which needs `isOutOfForce(genesis)` and an `ok` `canAuthorVerdict` for the genesis author whose page the site has carried. The ids differ: the admission judges the trigger, `triggeredContentIds[0]` (falling back to the body id), not the ripple destination. A preview asks `dealInForce(trigger)` first; an unheld trigger has nothing recorded to gate and is admitted (content the publication once held and no longer does), while a held one asks `canPreview(trigger, publicationModule, signerAddress, rpcs)`. A caller admitted by neither is refused before the body is fetched
+4. caller admission, once per run: a publish asks `canPublish`, and only when that is false admits the revocation path, which needs `isOutOfForce(genesis)` and an `ok` `canAuthorVerdict` for the genesis author whose page the site has carried. The ids differ: the admission judges the trigger, `triggeredContentIds[0]` (falling back to the body id), not the ripple destination. A preview asks `dealInForce(trigger)` first; an unheld trigger has nothing recorded to gate and is admitted (content the publication once held and no longer does), while a held one asks `canPreview` on the trigger with the caller's proof. A caller admitted by neither is refused before the body is fetched
 5. `fetchById(signerId)` → body, where `signerId = job.sourceId ?? job.id`
 6. `getConfig(configCid, configModule)` → config
 7. `initTemplateData(...)` → decrypts body if `body.encryption` (a publish gates on `hasAgreement`
@@ -271,15 +278,15 @@ decryption, or when the genesis is out of force for this mode.
    fetch of a referenced partial, and an empty render each fail the job here (fatal `template`
    availability entry). A failed signature fails a publish; an unsigned preview skips only the key
    read and emits the signatureless colophon
-9. if the job is a triggered id and the page has a path: `isRevokedByAgreementState(job.id,
+9. if the job is a triggered id and the page has a path: `isRevokedByAgreementState(signerId,
    publicationModule, rpcs, preview)`. A publish revokes when `hasAgreement` is false. A preview
    reads the module's `safe()` and then one `canRead(genesis, safe)`, which answers
    agreement-or-offer in a single execution, and revokes on a definitive false. A failed read
    revokes nothing
 10. a revoked job: `job.revoked = true`, empty html/path
 
-**Network/chain:** ETHEREUM+BASE reads (modules, config, gates), Lens testnet (body/collections),
-IPFS add/cat, **PKP** for `Lit.Actions.Decrypt` and the metadata signature. **Runs on Lit for
+**Network/chain:** ETHEREUM+BASE reads (modules, config, gates), the publication module and IPFS
+(body/collections), **PKP** for `Lit.Actions.Decrypt` and the metadata signature. **Runs on Lit for
 `preview` and `publish`, on the Bun runner for `dev` (unsigned).**
 
 **Invariants:** INV-1, 5, 7, 9, and the gates: a publish decrypts under GATES-3's
@@ -314,11 +321,11 @@ offer, and a listed reviewer opens the offer. A publish asks `hasAgreement` per 
 run after the run-level admission. A throw on any read fails the page job, as the publish path
 already did; a collection item that fails it
 drops individually through `decryptCollectionItem`. A preview also skips the per-page add gate: the run writes the caller's page into a temp copy of the publication tree and never to its root, so `canPublish` has nothing to protect. `update` is told `preview` for both `dev` and `preview` runs (`shared/src/rendering/sequence.ts` sets it to `mode !== 'publish'`), so this holds for a plaintext page too. For an encrypted body the item gate judges the bytes at the decrypt stage. A plaintext body has no item gate, but the caller admission still runs, and the only output is a temp root CID, never the publication root. `publish` keeps the add gate unchanged. `genesis = toBytes32Id(contentId)` — `toBytes32Id` lives in `@s2s/soul2soul-shared` and is imported at the top of
-`gates.ts`. **Gotchas:** GAP-1 (provenance is now built from the item's public metadata in `render/main.ts`, not literals — only the `S2SContentInfo` type-rename tail remains; see the A3 trust TODO for the planned genesis-as-explicit-signed-field addition); the `assets_gateway` shape mismatch (see Gotchas); **GAP-13** (informational) — the Bun shim has no `Lit.Actions.Decrypt`, so a `dev` render cannot open an encrypted body and the app does not offer it for one. A `preview` render runs on Lit for exactly that reason and passes `unsigned: true`, so it decrypts without signing, and that preview is also how a publication reviews an offer. The separate `decrypt` action serves a draft's author and is not a publication read (A1 library table, `libs/author-draft.ts`).
+`gates.ts`. **Gotchas:** GAP-1 (provenance is built from the item's public metadata in `render/main.ts`, not literals — only the `S2SContentInfo` type-rename tail remains; see the A3 trust TODO for the planned genesis-as-explicit-signed-field addition); **GAP-13** (informational) — the Bun shim has no `Lit.Actions.Decrypt`, so a `dev` render cannot open an encrypted body and the app does not offer it for one. A `preview` render runs on Lit for exactly that reason and passes `unsigned: true`, so it decrypts without signing, and that preview is also how a publication reviews an offer. The separate `decrypt` action serves a draft's author and is not a publication read (A1 library table, `libs/author-draft.ts`).
 
 ---
 
-### A3 — `updateEvm` (merged) `mergedMain({ signature, authorSafeAddress, publication, jobs, preview })`
+### A3 — `updateEvm` (merged) `main({ signature, authorSafeAddress, publication, jobs, preview, remove?, reset?, baseCid?, endpoints })`
 
 **Consumes**
 
@@ -331,6 +338,9 @@ drops individually through `decryptCollectionItem`. A preview also skips the per
 | `jobs`              | `S2SJob[]`                                 | single outputs (`renderedJobs`) | each has `path` + `html` (CID)                                                                                                                                                    |
 | `preview`           | `boolean`                                  | caller                          | true for `dev` and `preview` ⇒ skip the on-chain write; false for `publish`                                                                                                                                                        |
 | `remove`            | `{ path: string; replacedBy?: string }[]?` | caller (orchestrator)           | MFS paths to delete — slug **renames** (`replacedBy` = superseding job genesis, validated against `jobs`) or **revocations** (no `replacedBy`). See Sequence + trust model below. |
+| `reset`             | `boolean?`                                 | caller                          | publication-owner gated; starts the tree empty, never batched |
+| `baseCid`           | `string?`                                  | caller                          | the root this batch expects the published record to name; a mismatch refuses before any copy or write |
+| `endpoints`         | `{ ipfsGateway?, ipfsGatewayAuth?, rpcs }` | caller                          | gateway and RPC lists; required |
 
 Every action that gates reads `signatureScheme` from its input, and every action input that
 carries it declares it in the shared zod schema (`rendering/action-io.ts`). The validator strips
@@ -338,9 +348,9 @@ keys it does not know, so a field the action reads but the schema omits arrives 
 ERC-1271 proof fails the signature check — the failure was silent until the maintain-cache gate
 reported `cannot publish` on a run whose update had already landed.
 
-**Produces** `{ success, cid?, response?, logz }` — `cid` = new site root.
+**Produces** `data: { cid, trace? }` — `cid` = new site root.
 
-**Sequence:** recover signer (INV-1) → `getManifest` (the document, whose `publicationFactory` is the factory discovery asks for, plus `VERSION()`) → modules (INV-4, with that factory) →
+**Sequence:** recover signer (INV-1) → `getManifest` (the document, whose `publicationFactory` is the factory discovery asks for) → modules (INV-4, with that factory) →
 read prev `contenthash_wrapped` via `getText` on `protocolInfo.ensRecords` → `contenthashToIPFS`
 (INV-6) → copy prev root into temp MFS → `cp` each job's html CID to `{path}/index.html` →
 **`remove` loop** (delete stale paths — see below) → `cp` `config.assetsCid` → `/assets` (INV-11) →
@@ -354,7 +364,7 @@ processes `input.remove[]`. For each `{ path, replacedBy? }`: strip leading/trai
 empty / `index.html`); if `replacedBy` is present it must equal a genesis in the incoming
 `jobs[].id` set — a **rename** (same content moved to a new path), allowed; a mismatch is skipped
 (traced). With no `replacedBy` it is a **revocation**, allowed only while the page's genesis is
-out of force and skipped once a deal is in force (the shared `isOutOfForce` is the read). Each
+out of force and skipped once an agreement is in force (the shared `isOutOfForce` is the read). Each
 validated entry is `files/rm`'d (recursive) on the temp MFS tree.
 **Trust model:** the orchestrator supplies the `remove` list — the same actor that supplies `jobs`
 (what to add). No gate stands in front of the loop, because a removal takes away a path the
@@ -487,8 +497,7 @@ input.remove[] →  per-entry (parallel)
 ```
 
 Every `hasAgreement(bytes32)` read in this section is the module's one agreement boolean, asked by
-`verifyPathAvailable`, `verifyRevocable` and the publish shape of the render revoke guard from bundle
-**0.1.2**; 0.1.0/0.1.1 ask for `hasDeal`, which the module does not expose.
+`verifyPathAvailable`, `verifyRevocable` and the publish shape of the render revoke guard.
 The render revoke guard has two shapes. A publish asks `hasAgreement` alone, so an ended agreement
 is a revoke. A preview reads the module's `safe()` and then one `canRead(genesis, safe)`, which
 answers agreement-or-offer in a single execution and cannot observe a deal mid-transition; it revokes
@@ -516,8 +525,10 @@ trusts it. If copy loop throws, remove loop never runs.
 - **Check 2 (sha256) is mandatory, not optional.** The PKP signs the schema, not the HTML; `sha256`
   is what binds schema→bytes. Skip it → graft attack: stolen signed schema wrapped around junk HTML
   passes. 1+2 together = "PKP signed _this_ HTML claiming _this_ genesis."
-- **`canonicalize` must be identical on both sides (GAP-2).** Top-level key sort, current quirk.
-  Co-evolve or share the function; a one-sided GAP-2 "fix" silently breaks every sig.
+- **`canonicalize` must be identical on both sides (GAP-2).** New pages are signed under JCS-RFC8785
+  and carry `proof.canonicalization`; older pages carry no marker and verify under the legacy
+  top-level key-sort scheme, which stays frozen. Both functions are shared with `update/verify.ts`;
+  a one-sided change silently breaks every signature under that scheme.
 - **A non-publishing tree is unsigned by design (INV-7/GAP-6).** The render action skips only
   the PKP key read when `unsigned` is true, so a page from `dev` or `preview` carries the full
   colophon with a proof that has no `proofValue`; a `dev` render through an older pinned action
@@ -529,16 +540,16 @@ trusts it. If copy loop throws, remove loop never runs.
   rejects, so `jobGenesisSet` always contains verified HTML. The rename guard
   `jobGenesisSet.has(replacedBy)` transitively proves the target is verified.
 - **Remove-revoke (`!replacedBy`) checks `!hasAgreement` on-chain — not authorship.** Any caller,
-  trusted or not, can remove any path that has no active deal. "Author A can only remove Author B's
-  content when there is no deal — when B or the publication revoked the deal first." Deal revocation
-  is an on-chain operation performed by the deal-striking author or publication admin before the
-  update action runs.
+  trusted or not, can remove any path that has no active agreement. "Author A can only remove
+  Author B's content when there is no agreement — when B or the publication revoked it first."
+  Revocation is an on-chain operation performed by the manuscript's author or the publication admin
+  before the update action runs.
 - **Rename (`replacedBy`) does NOT check `hasAgreement`.** A rename changes the tree path but preserves
-  the content — the deal references the genesis, not the path. Buyer still gets what they paid for
-  at the new slug.
+  the content — the agreement references the genesis, not the path. Buyer still gets what they paid
+  for at the new slug.
 - **Pre-gate content (no JSON-LD schema) is conservatively skipped.** The MFS read
   fails, `verifyRevocable` throws, the remove is skipped (traced). Without a genesis to pass to
-  `hasAgreement` the action can't confirm the content has no active deal, so it refuses the removal.
+  `hasAgreement` the action can't confirm the content has no active agreement, so it refuses the removal.
   Pre-gate content can be removed once a deal is revoked by calling `remove` with `replacedBy`
   set to a verified genesis arriving in the same update (rename the pre-gate path through
   verified content).
@@ -599,33 +610,32 @@ pages must be regenerated** because their rendered output embeds/lists that cont
 produces _additional jobs_, not in-page data. Example: publishing a `post` ripples to `home`,
 because the home page shows the latest posts — so `home` must be re-rendered too.
 
-`S2SRipple = { origins: string[]; destination: string; reference: string; query: {method,args} }`
+`S2SRipple = { origins: string[]; destination: string; reference: string; query?: { genesis?: string }; filters?: any[]; trigger_filters?: Record<string,string>[] }`
 
 - `origins` — the `postType`s that _trigger_ this ripple (selected in `getTaskConfig` via
-  `ripples.filter(r => r.origins.includes(body.postType))`).
+  `ripples.filter(r => r.origins.includes(body.postType))`); `trigger_filters`, when present, must
+  also all match the body (`rippleFiresForBody`).
 - `destination` — the `templateConfig.reference` to render the cascaded page with (e.g. `home`).
-- `query` — how to locate the destination page(s) to re-render; the destination page is itself a
-  Lens post (e.g. the home page has a fixed Lens `postId`), fetched via `fetchByQuery`.
+- `query` — the destination page: `query.genesis` names one; otherwise the destinations are the
+  publication's agreements (`fetchByPublication`), narrowed by `filters`.
 - `reference` — present in the type/config but **unused** in `prep` (only `destination` + `query`
   are read); likely redundant/legacy — confirm before relying on it.
 
 **How it runs (prep):** for the primary body, push its job; then _only if a single contentId was
-requested_, for each matching rippleConfig: `fetchByQuery(query)` → destination page(s), look up
-the `destination` template, push a job per destination page. Dedupe by `id`. The cascaded job then
+requested_, for each matching rippleConfig: read the destination from `query.genesis`, or
+`fetchByPublication` and apply `filters`; look up the `destination` template, push a job per
+destination page. Dedupe by `id`. The cascaded job then
 flows through `single` like any other — and _its_ collections pull the now-current data (so the
 freshly published post appears in home's `posts` collection). **Ripple + collection thus compose:**
 the ripple says "re-render home"; home's collection says "list the latest posts."
 
-**Behavioral gotcha to confirm:** ripples expand **only** for `contentIds.length === 1`. A bulk
-render (multiple ids) skips cascade expansion — presumably because a full render already covers the
-dependent pages, but it means publishing N>1 items in one batch will _not_ trigger a `home`
-re-render on its own. Verify this is intended, not a stale-page hazard.
+**Behavioral gotcha:** ripples expand **only** for `contentIds.length === 1`. A bulk render
+(multiple ids) skips cascade expansion — a full render already covers the dependent pages, so
+publishing N>1 items in one batch does _not_ trigger a `home` re-render on its own.
 
 _Doc drift:_ `action-flow-diagram.md` describes ripples via `getRipplesOnce` from OrbisDB — stale
-(Ceramic era), same drift noted in SPEC-00 Q5. The action-path data source has since moved again:
-Lens `fetchByQuery` → `module.factory` (`getAgreements` / `fetchByPublication`, GAP-10 ✅). The
-cascade/ripple expansion logic in `prep` needs re-confirmation against current code before this
-section is relied upon.
+(Ceramic era), same drift noted in SPEC-00 Q5. The action path reads the publication module
+(`query.genesis` or `fetchByPublication`, GAP-10 ✅).
 
 ### Collection bundles
 
@@ -658,45 +668,47 @@ revoke takes the whole folder.
 
 | fn                                                                                    | in              | out                                                                                                                                                                                                                                                                                                         |
 | ------------------------------------------------------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `getManifest(dev, rpcs?)`                                                             | `boolean`, RPCs? | `S2SManifest` — one `getRecord('manifest')` on the `PROTOCOL_RECORDS_MODULE` constant, parsed as the JSON document, then one `VERSION()` the document's major and minor must equal; `publicationFactory` and `moduleFactory` are the same field of that document, so there is nothing left to reconcile                                                                                                              |
+| `getManifest(rpcs?, version?)`                                                          | RPCs?, version?  | `S2SManifest` — one `getManifest()` on `MANIFEST_MODULE`, or `getManifest(version)` for a filed snapshot, parsed as the JSON document; a document whose own `version` disagrees with the one asked for is refused. `publicationFactory` and `moduleFactory` are the same field of that document, so there is nothing left to reconcile                                                                                                              |
 | `getDomainOwnerAndModules(pub, rpcs, factory)`                                        | `pub`, rpcs, factory | `{ multisig, configModule, publicationModule }` (null per kind the factory cannot name) — one `moduleAddress(safe, kind)` per kind, kept only when `evmGetCode` finds code; a throwing factory read propagates                                                                                              |
 | `getConfig(configCid?, configModule)`                                                 | cid?/addr       | `S2SPublicationConfig` (parsed JSON)                                                                                                                                                                                                                                                                        |
 | `getTaskConfig(config, body)`                                                         | config, body    | `{ templateConfig, rippleConfigs }` (throws if no mapping)                                                                                                                                                                                                                                                  |
 | `fetchById(genesis, pubModule, rpcs, gateway)`                                        | bytes32 genesis | `S2SBody \| undefined` — `getLatest` → IPFS cat → `toBody` (`module.factory`, GAP-10 ✅)                                                                                                                                                                                                                    |
 | `fetchByPublication(pubModule, rpcs, gateway)`                                        | module addr     | `S2SBody[]` — `getAgreements` (paginated) → cat each → `toBody`                                                                                                                                                                                                                                                  |
-| `getAgreements(pubModule, rpcs, pageSize=100)`                                        | module addr     | `Entry[]` — enumerates the publication's agreements, the module read being `getAgreements(offset, limit)`, which the helper asks for by that name from bundle 0.1.2 (0.1.0/0.1.1 ask for `getDeals`); `pageSize` defaults to **100** (was 200, briefly 10) to keep each RPC response minimal inside the Lit fetch budget                                                                                                                                                        |
-| `initTemplateData(protocolInfo, authorSafe, signer, templateConfig, body, pubModule)` | —               | templateData `{ ...body, assets_gateway, path, content(unescaped), revoked }`                                                                                                                                                                                                                               |
-| `fetchCollections(templateConfig, pubModule, rpcs, gateway)`                          | templateConfig  | `{ [slug]: items[] }` — calls `fetchByPublication` **once**, caches in `allDeals`, filters per-collection in-memory (Lit fetch-budget fix; previously one `getAgreements` call per collection). An encrypted item is judged only on the fields it exposes in the clear (`id`, `author`, `locale`, `parent`, `position`, `postType`, dates, `tags`, `attributes`, `publication`, `label`): a filter on a private field (`title`, `slug`, `custom`, `content`) is deferred and applied in `render/main.ts` after `mergeDecrypted`, where the plaintext exists                                                                                                                        |
+| `getAgreements(pubModule, rpcs, pageSize=100)`                                        | module addr     | `Entry[]` — enumerates the publication's agreements with `getAgreements(offset, limit)`; `pageSize` defaults to **100** (was 200, briefly 10) to keep each RPC response minimal inside the Lit fetch budget                                                                                                                                                        |
+| `initTemplateData(protocolInfo, authorSafe, auth, templateConfig, body, pubModule)`   | —               | templateData `{ ...body, gateway, path, content(unescaped), revoked }`                                                                                                                                                                                                                                       |
+| `fetchCollections(templateConfig, pubModule, rpcs, gateway, archiveCid?)`              | templateConfig  | `{ collections, drift, skips }` — one enumeration read (the archive when its pointer is set, otherwise `fetchByPublication`), caches in `allDeals`, filters per-collection in-memory (Lit fetch-budget fix; previously one `getAgreements` call per collection). An encrypted item is judged only on the fields it exposes in the clear (`id`, `author`, `locale`, `parent`, `position`, `postType`, dates, `tags`, `attributes`, `publication`, `label`): a filter on a private field (`title`, `slug`, `custom`, `content`) is deferred and applied in `render/main.ts` after `mergeDecrypted`, where the plaintext exists                                                                                                                        |
 | `renderHTML(config, templateConfig, templateData)`                                    | —               | `string` (HTML)                                                                                                                                                                                                                                                                                             |
 | `addAndSignMetadata(id, html, protocolInfo, contentInfo?)`                            | —               | `string` (HTML + signed JSON-LD)                                                                                                                                                                                                                                                                            |
-| `canPublish(authorSafe, pubModule, signer)`                                           | —               | `boolean` (the module's canPublish ∧ the proof verifies with `signer` as the author Safe) — the **add** gate, asked per page on a publish: a destination path that does not yet carry the incoming genesis; never asked on a preview                                                                                                                                                                        |
-| `canRead(contentId, safe, pubModule, signer)`                                         | —               | `boolean` (the publication's `canRead(genesis, safe)` ∧ either `canAuthor`: the drafts log names that Safe and the proof verifies, the append block reported as provenance, refusal when the Safe's modules cannot be resolved, **or** the proof verifying directly for the publication Safe or a listed reviewer) |
-| `canPreview(contentId, pubModule, signer, rpcs?)` | — | `boolean` — the preview admission, asked for a held trigger and for an offered collection item. It requires `hasAgreement` or `hasOffer` for every path and refuses before any further read when neither holds: the contract's `canReview(genesis, signer)`, a listed reviewer under an offer or an agreement; **or** the manuscript's author, whose Safe the module's `authorOf(genesis)` records and whose drafts log must name that same Safe, with the proof verified by `canAuthor`; **or** the publication Safe the module's `safe()` getter names, whose proof must verify. The author path comes before the publication-Safe path. Fail-closed: a throw or a non-`true` answer refuses the question it was asked, an `authorOf` that is not a usable address or a drafts log naming another Safe refuses the author path, and a `safe()` that is not a usable address refuses the publication-Safe path |
-| `canAuthorVerdict(genesis, safe, signer)`                                             | bytes32 genesis | `CanAuthorVerdict` — `ok` plus what the answer was read from: `block`, `ownerSet` (`append-block` \| `live`), `modules`, `modulesError`, `author`. One call for the whole author question; the decrypt action reads the entry from it                                                                          |
-| `isOutOfForce`                                                                        | `bytes32 genesis` | `boolean` — no deal in force for the genesis. The **remove** limit: a page whose genesis is out of force may come off the tree, and no gate asks who is asking                                                                                                                                                |
-| `decrypt(pkpId, body, authorSafe, pubModule, signer, rpcs?, { preview })`                                 | —               | decrypted obj \| false (after the run-level admission, gated by `hasAgreement` on the normalised genesis on a publish, or on a preview by `hasAgreement` for everyone then `canPreview` for an offer)                                                                                                                                                                                                                                 |
+| `canPublish(authorSafe, pubModule, proof, digest, verifyProof, rpcs?)`                 | —               | `boolean` (the module's canPublish ∧ the proof verifies with the named author Safe) — the **add** gate, asked at most once per call, when a publish adds a path that does not yet carry the incoming genesis; never asked on a preview                                                                                                                                                                        |
+| `canRead(contentId, pubModule, proof, digest, verifyProof, rpcs?)`                     | —               | `boolean` (the publication's `canRead(genesis, safe)` ∧ either `canAuthor`: the drafts log names that Safe and the proof verifies, the append block reported as provenance, refusal when the Safe's modules cannot be resolved, **or** the proof verifying directly for the publication Safe or a listed reviewer) |
+| `canPreview(contentId, pubModule, proof, digest, verifyProof, rpcs?)` | — | `boolean` — the preview admission, asked for a held trigger and for an offered collection item. It requires `hasAgreement` or `hasOffer` for every path and refuses before any further read when neither holds: the contract's `canReview(genesis, signer)`, a listed reviewer under an offer or an agreement; **or** the manuscript's author, whose Safe the module's `authorOf(genesis)` records and whose drafts log must name that same Safe, with the proof verified by `canAuthor`; **or** the publication Safe the module's `safe()` getter names, whose proof must verify. The author path comes before the publication-Safe path. Fail-closed: a throw or a non-`true` answer refuses the question it was asked, an `authorOf` that is not a usable address or a drafts log naming another Safe refuses the author path, and a `safe()` that is not a usable address refuses the publication-Safe path |
+| `canAuthorVerdict(genesis, safe, proof, digest, verifyProof, rpcs?)`                   | bytes32 genesis | `CanAuthorVerdict` — `ok` plus what the answer was read from: `block`, `ownerSet` (`append-block` \| `live`), `modules`, `modulesError`, `author`. One call for the whole author question; the decrypt action reads the entry from it                                                                          |
+| `isOutOfForce`                                                                        | `bytes32 genesis` | `boolean` — no agreement in force for the genesis (an open offer is out of force). The **remove** limit: a page whose genesis is out of force may come off the tree, and no gate asks who is asking                                                                                                            |
+| `decryptRaw(pkpId, body, authorSafe, pubModule, auth, rpcs?, { preview })`                | —               | `DecryptedPlaintext \| undefined` (`raw`, `parsed`, `rawFromDecryptor`); `decrypt` returns the parsed body (after the run-level admission, gated by `hasAgreement` on the normalised genesis on a publish, or on a preview by `hasAgreement` for everyone then `canPreview` for an offer)                                                                                                                                                                                                                                 |
 | `evmRead(chain, addr, abi, method, args, rpcs?)`                                      | —               | call result — **catch-all failover**: tries each URL in `rpcs[]`, collects every failure in `failures[]`, throws one aggregated `Error` (`.failures` attached) on total failure. No transport-vs-revert distinction (attempted & reverted — ethers v5 wraps `SERVER_ERROR` as `CALL_EXCEPTION`; see GAP-15) |
-| `evmWrite(chain, pkp, addr, abi, method, args, confirm?)`                             | —               | `{ success, hash, ... }` (PKP-signed)                                                                                                                                                                                                                                                                       |
+| `evmWrite(chain, pkp, addr, abi, method, args, confirm?, rpc)`                        | —               | `{ success, hash, ... }` (PKP-signed; `rpc` required)                                                                                                                                                                                                                                                       |
 | `toHexString(cid)`                                                                    | CIDv0 or CIDv1  | `0xe30101…` contenthash, **always CIDv1** (INV-6); a CIDv0 root is normalised with `toV1()` (same multihash)                                                                                                                                                                                                                                                                               |
 | `contenthashToIPFS(hex)`                                                              | contenthash hex | CIDv0 string (INV-6)                                                                                                                                                                                                                                                                                        |
 | `uploadFile(str)` / `catFile(cid)`                                                    | —               | CID / text (Kubo `add`/`cat`)                                                                                                                                                                                                                                                                               |
 
 ## Key data shapes (capture these as fixtures)
 
-- **`S2SBody`** (from `formatSingle`): discriminated union — `S2SBodyPlain` (`encryption: false, content, title, slug, custom?`) / `S2SBodyEncrypted` (`encryption: true`, no plaintext fields). Common base: `id, author, locale, parent, position, postType, creationDate, modifiedDate, tags[]`.
+- **`S2SBody`** (from `toBody`): discriminated union — `S2SBodyPlain` (`encryption: false, content, title, slug, custom?`) / `S2SBodyEncrypted` (`encryption: true`, no plaintext fields). Common base: `id, author, locale, parent, position, postType, creationDate, modifiedDate, tags[]`.
 - **`S2SJob`**: `{ id, templateConfig: S2STemplateConfig, templateData?, html: string, path?, revoked? }`.
 - **`S2STemplateConfig`**: `{ reference, path (may contain `{slug}`), collections?[], ... }`.
 - **`S2SPublicationConfig`**: `{ mapping: { templateConfig[], ripples[] }, assetsCid?, ... }`.
   Canonical example: **`website-starter/mapping.json`** (the downloadable starter; the live
   showcase `s2s/sentiment` is an external repo). A `collection` is
-  `{ slug, source:"lens", key, value, query:{method,args}, filters:[{...}] }`.
-  ⚠ `mapping.json` embeds **publication-specific identifiers** (collection `feedAddress`, ripple
-  destination `postId`). **Currently** the safe-app `ConfigBuilder` uses `mapping.json` verbatim, so
-  they are author-owned in the publication's repo. **Planned (admin-app TODO):** `ConfigBuilder`
-  should inject the `feedAddress` at build time. Until then, a copied `website-starter` carries
-  someone else's values.
-- **`S2SManifest`**: `{ addr, recordsModule, dataGateway, assetsGateway, lensApp, ensRecords,
-pkp{ethAddress,publicKey,tokenId}, litActionPrep/Single/Cbor/RootUpdate }`.
+  `{ slug, filters?, sortBy?, sortDirection? }`, `sortBy` one of `position`,
+  `creationDate`, `modifiedDate`, `title`.
+  ⚠ `mapping.json` embeds **publication-specific identifiers** (a ripple's `query.genesis`, for
+  instance). **Currently** the safe-app `ConfigBuilder` uses `mapping.json` verbatim, so they are
+  author-owned in the publication's repo. **Planned (admin-app TODO):** `ConfigBuilder` should
+  inject them at build time. Until then, a copied `website-starter` carries someone else's values.
+- **`S2SManifest`**: `{ version, gateway, ensRegistry, ensRecords, publicationFactory,
+  recordsFactory, moduleFactory, pkp, litActions{prep, render, update, maintainCache?,
+  repointArchive?, encrypt?, decrypt?}, capabilities?{unsignedRender?, offerPreview?} }`. `pkp` is
+  the key's address; `moduleFactory` is `publicationFactory` under the name discovery uses.
 
 ---
 
@@ -711,8 +723,8 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
 
 - **A stored item's integrity is checked in one order.**
   `inspectItemIntegrity` (`libs/item-integrity.ts`) checks, in order: the shape, `public.author`
-  against the deal's author, `plaintextHash` against the stored body, and `objectId` against the
-  EIP-712 digest of `public`. The author is the ledger's: `Entry.author`, written by the append. On the
+  against the deal's author, the first-version `objectId` anchor when the caller supplies one,
+  `plaintextHash` against the stored body, and `objectId` against the EIP-712 digest of `public`. The author is the ledger's: `Entry.author`, written by the append. On the
   direct read path a first-version item is also anchored: when `getVersionCount(genesis) === 1`,
   its `objectId` must equal the genesis id. That anchor is the only check the ledger can supply,
   because the ledger records the CID and the author, not the objectId; a later version is
@@ -733,56 +745,48 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
   upstream, or dropping `assetsCid` altogether, does not leave it published forever. The `ls` of
   `assets/txt` is fatal on any failure other than kubo's "file does not exist": only an absent
   directory may read as "no root txt", or a broken call would publish a site with no `/robots.txt`.
-- **Shape mismatch (illustrative of the whole testing rationale):** `getManifest` returns
-  `assetsGateway` (camelCase); `initTemplateData` reads `protocolInfo.assets_gateway` (snake) →
-  silently `undefined`. Likely vestigial post the assets-into-`/assets` refactor (templates now use
-  root-absolute `/assets/...`), but confirm. **This is exactly the bug class boundary fixtures catch.**
 - **Two `getManifest`:** `libs/protocol.factory.ts` (ethers/evmRead, in-action) and
-  `shared/src/protocol/index.ts` (viem, client). Same record-key _set_, but **different field
-  _order_ in each destructure** — each is internally consistent, but the key set must stay in sync
-  (INV-2). Both are typed `S2SManifest` (the action takes the type from
-  `@s2s/soul2soul-shared/lit-actions`, never the viem reader), so a shape drift is a compile error
-  rather than a silent `undefined`. Named *manifest* because the protocol is Polyphony and this is
-  one implementation's list of references to code, not the code. The in-action one walks no ENS: it reads the `publication_factory` record on the
-  constant and the records on the constant (see the records-module gotcha), so it has no `dev`
-  branch and no `configModule` to check (cf. GAP-8).
+  `shared/src/protocol/index.ts` (viem, client). Both read the same document with one
+  `getManifest()` call on `MANIFEST_MODULE_ADDRESS`; the action validates by hand (zod cannot enter
+  a bundle) and the client through the shared zod schema. Both are typed `S2SManifest` (the action
+  takes the type from `@s2s/soul2soul-shared/lit-actions`, never the viem reader), so a shape drift
+  is a compile error rather than a silent `undefined` (INV-2). Named *manifest* because the protocol
+  is Polyphony and this is one implementation's list of references to code, not the code. The
+  in-action one walks no ENS and has no `dev` branch and no `configModule` to check (cf. GAP-8).
 - **Lit action ABI fragments (module.factory.ts):** the generated ABIs at
   `protocol/contracts/generated/abis/S2SPublicationModuleV2.ts` are not importable by esbuild Lit
   action bundles. Hand-copy only the needed function fragments into `module.factory.ts` using the
   full JSON `components` format (not human-readable ABI strings — ethers v5 in the Lit runtime can't
   decode struct returns from them). When the contract changes, update fragments in that one file.
 - **The one ENS walk left (redundant-walk note, 2026-08-06; settled 2026-11-16).** `getManifest` walks
-  nothing: both readers read the `manifest` record and `VERSION()` on `PROTOCOL_RECORDS_MODULE`, the
-  action side with `getRecord` and the host side through the batched `getRecords` on that one key. The third
-  walk (`parentDomainController`) and the records-only discovery path that used it are gone with it.
-  What remains is `getDomainOwnerAndModules`' two-hop walk (`nameWrapper()`→`ownerOf()`) for the
-  publication Safe, and the document read on the constant.
-- **The document, not a key set (2026-11-17).** The manifest is one record, `manifest`, holding a
-  JSON document with its own `version`. The keys it replaced (`data_gateway`, `lit_action_prep`, …)
-  are gone: `update-protocol.ts` writes the document and its mirror and nothing else. The mirror is
-  `manifest@x.y.z`, version history: a reader pinned to a release finds the document it was
-  written for, and a retained version may name CIDs the Lit group has since removed — the group's
-  action list decides what runs, not the record. The record and its `@` mirror are the records
-  module's version of this, and they are a stopgap: the manifest module below replaces both with one
-  document per version and no key convention, so the mirror is not carried forward.
+  nothing: both readers make one `getManifest()` call on `MANIFEST_MODULE_ADDRESS`, the action with
+  `evmRead` and the client with `readContract`. The third walk (`parentDomainController`) and the
+  records-only discovery path that used it are gone with it. What remains is
+  `getDomainOwnerAndModules`' two-hop walk (`nameWrapper()`→`ownerOf()`) for the publication Safe,
+  and the document read on the constant.
+- **The document, not a key set (2026-11-17).** The manifest is one JSON document per version on
+  the manifest module, with its own `version`. The keys it replaced (`data_gateway`,
+  `lit_action_prep`, …) are gone. `release.ts` (the `update-protocol` command) files the document
+  with `setManifest(version, json)` and nothing else; `getManifest()` answers the live version and
+  document, `getManifest(version)` a filed snapshot, `getVersions()` the history. A retained version
+  may name CIDs the Lit group has since removed — the group's action list decides what runs, not the
+  document. A publication names the document it follows in its records module's `manifest_version`
+  record; `release.ts` reads that pin and leaves the write to the publication's owners.
 - **Version agreement.** Three numbers, one meaning. The document names `x.y.z`: major changes when
   the document's shape changes, the second when an optional field is added, the third when a value
   moves, an action CID or an address. A CID change is a small bump, so it lands in the third digit.
-  The contract carries the manifest version's major and minor and nothing else: `VERSION()` on
-  `S2SRecordsModuleV0_1` returns `"0.1"`, and the suffix is that pair joined by an underscore,
-  `V0_1`, never the patch and never `x.y.z`. A contract refactor moves that number; a document
-  bump inside `0.1` does not, because the module is not redeployed when the document moves. Every
-  reader compares the document's major and minor to `VERSION()` and throws on a difference rather
-  than guessing.
-  `update-protocol.ts` builds the document with a plain `MANIFEST_VERSION` constant and asserts it
-  against `VERSION()` before the batch, which is what keeps the hardcoded address safe.
-  The first document is `0.1.0`, and only `0.1` has ever been written: nothing is live, so there is
-  no old document to read and no compatibility path from one.
-- **The manifest has its own kind, and its own module (2026-11-17, written; not deployed).**
+  The module has no `VERSION()` and carries no major of its own: it cannot tell one document shape
+  from another, so the document names its own version, and a read by version refuses a document
+  whose `version` is not the one asked for. The contract's name carries the line it was written
+  for, `V0_1`, never the patch and never `x.y.z`; a contract refactor moves that name, and a
+  document bump inside `0.1` does not, because the module is not redeployed when the document
+  moves. `release.ts` takes the version from its argument and files the document under it.
+  The first document is `0.1.0`; the line is at `0.1.5`.
+- **The manifest has its own kind, and its own module (2026-11-17; deployed).**
   `src/manifest/src/S2SManifestModuleV0_1.sol` is the document's contract, in its own package beside the
-  contracts: `pnpm compile`, `pnpm test` and the four scripts (`deploy:impl`, `set:impl`,
-  `create:module`, `upgrade:module`) live there, and nothing about it is in the publication package
-  except the factory it is approved by. The three calls the safe has to make are proposed to it the
+  contracts: `pnpm compile`, `pnpm test` and the five scripts (`deploy:impl`, `set:impl`,
+  `create:module`, `upgrade:module`, `set:manifest`) live there, and nothing about it is in the publication package
+  except the factory it is approved by. The calls the safe has to make are proposed to it the
   way the writer proposes: `PROTOCOL_PRIVATE_KEY` signs a batch on the Safe Transaction Service and
   prints the transaction hash; `--json` and `--data` print the same call for a machine that cannot
   reach the service. `setManifest(version, json)` writes an `x.y.z` beside the
@@ -819,37 +823,35 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
   **Storage.** The proxy holds the document, its version and history; upgrades move code only, so a
   future implementation must append variables and never reorder them. The owning Safe cannot change;
   a migration is an upgrade.
-  **State:** the contract compiles, has twelve node tests in `src/manifest/test`, and is in no
-  deployment. The readers still read `manifest` from the records module; `PROTOCOL_RECORDS_MODULE`
-  becomes `MANIFEST_MODULE` once the module exists on Base, and the two disagree only about where
-  the document lives until then, not about its shape.
-- **Read cost and gate ordering.** Every action starts with `getManifest` — one `getRecord('manifest')`
-  and one `VERSION()` on the hardcoded module — and discovery takes its factory from that document,
-  so there is no separate factory read and nothing to reconcile. An action that gates after
-  discovery pays the document read before the gate: two requests, where `main` paid the full walk.
+  **State:** the contract compiles, has twelve node tests in `src/manifest/test`, and is deployed
+  on Base at `0x0CbCB9FbbEA0A8DE0547fDb5389b24edB447873F`. The readers read the document there; a
+  publication's records module keeps only its `manifest_version` pin.
+- **Read cost and gate ordering.** Every action starts with `getManifest` — one `getManifest()` on
+  the hardcoded module — and discovery takes its factory from that document, so there is no
+  separate factory read and nothing to reconcile. An action that gates after discovery pays the
+  document read before the gate: one request, where `main` paid the full walk.
   A read costs one request per RPC URL tried, so a second URL adds a request only where the earlier
   one fails. Nothing is otherwise retried in-session; the single exception is the remove check's
   repeat of `hasAgreement` (above), which bypasses the cache by design. Most of these reads are L2 and the walk is L1. The
   isolated bounds below assume one URL per chain. `getDomainOwnerAndModules` at most 6 (2 walk, one
-  `moduleAddress` per kind, one `evmGetCode` per non-zero answer); `getManifest` 2. Per action that
+  `moduleAddress` per kind, one `evmGetCode` per non-zero answer); `getManifest` 1. Per action that
   is a fixed prologue, one URL per chain: prep, render, update, maintain-cache and repoint-archive
-  8 each (the document read plus `VERSION`, at most 6 for discovery).
-  Against `main`: prep 6 → 8, render 11 → 8, and update, maintain-cache and repoint-archive 12 → 8.
+  7 each (the document read plus at most 6 for discovery).
+  Against `main`: prep 6 → 7, render 11 → 7, and update, maintain-cache and repoint-archive 12 → 7.
   `main` spent the difference on a module-list read plus role and `NAME()` probes, and on a
   five-request protocol path.
-- **The manifest read from a hardcoded records module (2026-11-13):** `getManifest` calls
-  `getRecord("manifest")` on `PROTOCOL_RECORDS_MODULE`
-  (`0xBB0BBd828c19502a8fCFbF07f5ACEcd8E8641D29`, `libs/protocol.factory.ts`), the Base records
-  module `update-protocol.ts` writes to. That constant is the one place a redeploy can drift: point
-  it at a retired module and `getRecord` answers the empty string there, so **every action fails**
-  with `manifest: no 'manifest' record` and no other trace. Change the constant with the
-  records-module redeploy, and keep it in step with `press/scripts/lit/update-protocol.ts`
-  (`RECORDS_MODULE_ADDRESS`).
+- **The manifest read from a hardcoded module (2026-11-13):** `getManifest` calls
+  `getManifest()` on `MANIFEST_MODULE`
+  (`0x0CbCB9FbbEA0A8DE0547fDb5389b24edB447873F`, `libs/protocol.factory.ts`), the Base module
+  `release.ts` writes to. That constant is the one place a redeploy can drift: point it at a
+  retired module and the read reverts or answers empty, so **every action fails** with
+  `manifest: cannot read the current version on …` and no other trace. Change the constant with the
+  module redeploy, and keep it in step with `shared/src/protocol/constants.ts`
+  (`MANIFEST_MODULE_ADDRESS`).
 - **Lit enclave fetch budget (fixed 2026-08-06):** Lit nodes have an internal fetch budget
-  exhausted by **repeated identical RPC calls**, not response size. The enumeration read — named
-  `getDeals` then, `getAgreements` from bundle 0.1.2 once the contract renamed the set — returns a
-  dynamic `tuple[]`, and calling it 3+ times returned `"missing response"` (empty body) from both
-  DRPC and Alchemy. `fetchCollections` previously called `fetchByPublication` (→ that enumeration)
+  exhausted by **repeated identical RPC calls**, not response size. The enumeration read
+  (`getAgreements`) returns a dynamic `tuple[]`, and calling it 3+ times returned
+  `"missing response"` (empty body) from both DRPC and Alchemy. `fetchCollections` previously called `fetchByPublication` (→ that enumeration)
   **once per collection**; it now fetches **once** and filters per-collection in-memory. The
   helper's `pageSize` (100, lowered from 200) supplies the read's `limit`: it is a helper
   parameter (`module.factory.ts`), not an argument of `getAgreements(offset, limit)`. Lesson:
@@ -946,7 +948,10 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
   `S2SContentInfo` type-rename.
   The A3 trust TODO plans adding the genesis as an explicit field in the page's PKP-signed metadata (currently implicit via
   `contentUrl`'s `body.cid || body.id` fallback).
-- **Canonicalization (GAP-2):** `render/metadata.ts` sorts only top-level keys.
+- **Canonicalization (GAP-2):** `render/metadata.ts` signs JCS-RFC8785 of the schema and proof
+  options and records `proof.canonicalization`; a page without the marker verifies under the legacy
+  canonicaliser, byte-identically. `update/verify.ts` selects by the marker, so both schemes live at
+  once.
 - **Dead code:** `__renderer/`, most dag/cbor helpers in `ipfs.factory.ts`,
   `processBase`/commented base-merge in `render/data.ctrlr.ts`.
 
@@ -964,14 +969,16 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
 
 > The I/O tables in §A are fixture definitions; this section records **which tests exist and their
 > status**, so gaps surface in the spec rather than only at runtime. Statuses: ✅ covered, ⚠ stale,
-> ⛔ missing, ⊘ skipped. **The action tag ≠ dir ≠ config name** (see §Sub-component map): dir/config
-> `render`/`update` emit tags `'single'`/`'evm-update'` — tests assert the tag.
+> ⛔ missing, ⊘ skipped. **The action tag ≠ dir ≠ config name** (see §Sub-component map): the
+> `update` action emits `'evm-update'`, which its tests assert; the `render` action emits `'render'`
+> on success and `'single'` on failure.
 
 | Seam / invariant                                                               | Test file                                | Status                | Note                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ------------------------------------------------------------------------------ | ---------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --- | --------------------------------------------------------- | ------------------------- | --------- | --------------------------------------------------------------------------------------- |
+| ------------------------------------------------------------------------------ | ---------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ActionResult` envelope (ok/action/trace; fatal-vs-non-fatal; `requireFields`) | `shared/src/rendering/action-io.test.ts` | ✅                    | shape-only, Lens-era fixtures but value-agnostic                                                                                                                                                                                                                                                                                                                                                                  |
-| dev `prep→single→update` sequence (Bun runner, no gates)                       | `shared/src/rendering/sequence.test.ts`  | ⚠ **stale + blocked** | (1) hardcodes Lens-era `SINGLE_POST` (decimal post id) but `prep` now calls `fetchById(genesis)`→`getLatest(bytes32)` — a decimal id breaks ABI encoding; (2) ignores the `TEST_CONTENT_IDS` env var `.env` already provides; (3) `MAINNET_RPC_URL`/`BASE_RPC_URL` absent from `.env` → `chainReady=false` → live tests **silently skip**. Fix: read `TEST_CONTENT_IDS`, set RPC env, use a real bytes32 genesis. |
-| dev sequence shape contract (prep→single input handoff)                       | `sequence.test.ts` “seam contract”       | ⚠ stale               | inherits the same `SINGLE_POST` fixture                                                                                                                                                                                                                                                                                                                                                                           |     | non-fatal trace survives (ok:true + trace, no error join) | `sequence.test.ts` Test 3 | ⊘ skipped | `describe.skip` — TODO, never authored. The fatal-vs-non-fatal rule (§I/O) is untested. |
+| dev `prep→single→update` sequence (Bun runner, no gates)                       | `shared/src/rendering/sequence.test.ts`  | ⚠ **blocked (live)**  | reads `TEST_CONTENT_IDS` (comma-separated) and falls back to a real bytes32 genesis; `chainReady` requires `MAINNET_RPC_URL`, `BASE_RPC_URL`, `TEST_PUBLICATION` and `TEST_PRIVATE_KEY`, so the live tests skip without them |
+| dev sequence shape contract (prep→single input handoff)                       | `sequence.test.ts` “seam contract”       | ⚠ blocked (live)      | runs prep live and validates every job with `validateSingleInput`; same `chainReady` gate |
+| non-fatal trace survives (ok:true + trace, no error join)                     | `sequence.test.ts` Test 3                | ⊘ skipped             | `describe.skip` — TODO, never authored. The fatal-vs-non-fatal rule (§I/O) is untested. |
 | stage-failure envelope (ok:false, string error, no throw)                      | `sequence.test.ts` Test 4                | ✅ (gated)            | runs only when `chainReady`; covers a no-modules publication                                                                                                                                                                                                                                                                                                                                                      |
 | stage transport per render mode + preview capability gate                     | `sequence.test.ts` (mode blocks)         | ✅                    | mocked `runAction`: runner/Lit per stage for `dev`, `preview`, `publish`; `preview`/`unsigned` input values; `preview` without `capabilities.unsignedRender` throws before any dispatch |
 | preview item gate + preview revoke guard                                       | `press/actions/src/libs/decrypt.test.ts`, `render/revoke-guard.test.ts` | ✅                    | `decryptRaw` asks `hasAgreement` on the normalised genesis first on both a publish and a preview, so an agreed item is public and lists for every author; in a preview an offer falls through to `canPreview`, so another author's offer is dropped and a listed reviewer opens it; a non-`true` answer refuses and a read that throws propagates so the job fails; the guard asks `hasAgreement` alone on a publish, and in a preview asks `safe()` then the module's one `canRead(genesis, safe)`, keeping an offer-only genesis live when it admits or when either read fails, and revoking on a definitive false even when a separate `hasOffer` would say true. `canPreview`'s three paths and its fail-closed reads are covered in `shared/src/gates/index.test.ts`, and the start-gate split (unheld trigger admitted, held trigger through `canPreview`, admission on the trigger id) in `render/start-gate.test.ts` |
@@ -983,7 +990,7 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
 | `update` budget + fail-closed reads | `update/requests.test.ts`, `reset.test.ts`, `root-txt.test.ts`, `revoke-retry.test.ts`, `verify.sanitize.test.ts`, `verify.chain.test.ts` | ✅ | requests counted per path (four pages fit, five do not); a preview writes no contenthash; an unreadable destination is re-asked once, then refused — never treated as free; `sanitizeRemovePath` refuses traversal and the reserved roots; a failed copy of the previous root says the tree must be rebuilt; the pointer is read once per call |
 | INV-append / `makeOffer` / `hasAgreement` on-chain gating (the trust boundary)      | —                                        | ⛔ **missing**        | no `.t.sol`, no Hardhat tests under `protocol/`. The genesis-author append gate (INV-append) is entirely untested on-chain.                                                                                                                                                                                                                                                                                       |
 | INV-8 desync (records-updated-but-group-not, and inverse)                      | —                                        | ⛔ missing            | flagged as a contract test in §Test seams; not authored                                                                                                                                                                                                                                                                                                                                                           |
-| GAP-2 canonicalization (nested-key sort → verify fail)                         | —                                        | ⛔ missing            | flagged; not authored                                                                                                                                                                                                                                                                                                                                                                                             |
+| GAP-2 canonicalization (nested-key tamper → verify fail; legacy pages still verify) | `update/verify.canonicalization.test.ts` | ✅ | a frozen legacy page is the oracle; a nested field the legacy scheme ignored invalidates a JCS signature |
 | determinism (frozen clock: `metadata.ts` `new Date()`, `update` `Date.now()`)  | —                                        | ⛔ missing            | output CIDs non-deterministic; no clock injection                                                                                                                                                                                                                                                                                                                                                                 |
 
 ### Fixture requirement (dev-path test unblock)
@@ -993,25 +1000,23 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
 
 - **publication:** `s3nl.soul2soul.eth` (`.env: TEST_PUBLICATION`, len 18)
 - **genesis / contentId:** `0x9a1600a648241726b0470d0b0b85df1d166e0aa74b88789b5f569294baa5a063`
-- **env vars present in `.env`:** `TEST_PUBLICATION`, `TEST_PRIVATE_KEY`, `TEST_AUTHOR_SAFE`, `TEST_CONTENT_IDS` (set, but **not read** by the test)
+- **env vars present in `.env`:** `TEST_PUBLICATION`, `TEST_PRIVATE_KEY`, `TEST_AUTHOR_SAFE`, `TEST_CONTENT_IDS` (read by the test, comma-separated)
 - **env vars MISSING from `.env`:** `MAINNET_RPC_URL`, `BASE_RPC_URL` → must be added or the live tests skip silently (`describe.skipIf(!chainReady)`)
 
-**Code-edit handoff (specs can't touch code):**
+**Remaining fixture work:**
 
-1. `shared/src/rendering/sequence.test.ts` — replace the hardcoded `SINGLE_POST` with
-   `env('TEST_CONTENT_IDS')` (split on comma), fallback to the genesis above; pass it as
-   `contentIds` in the prep + seam-contract tests.
-2. `shared/src/rendering/fixtures/inputs.ts` — `sampleJob.id` and `validPrepInput.contentIds` use
+1. `shared/src/rendering/fixtures/inputs.ts` — `sampleJob.id` and `validPrepInput.contentIds` use
    `'lens-post-1'`; update to a genesis-shaped id for consistency (value-agnostic for the local
    shape tests, but stops misleading readers).
-3. `.env` — add `MAINNET_RPC_URL` + `BASE_RPC_URL` (L1/L2 endpoints) so `chainReady` is true.
+2. `.env` — add `MAINNET_RPC_URL` + `BASE_RPC_URL` (L1/L2 endpoints) so `chainReady` is true.
 
 ### Tests hit live infra — hermeticity gap
 
 The live sequence test fetches CIDs from the chain, calls the real Bun runner
 (`run.transport-union.dev`), and (in `preview:true` merged) **pins to the shared Kubo node** (skips
-only the on-chain write). There is **no unit test with mocked IPFS/RPC/runner** — runs are flaky and
-mutate shared state. A mocked-transport unit layer is the next step after the fixture unblock.
+only the on-chain write). The action tests stub IPFS and RPC locally, and `sequence.test.ts` mocks
+`runAction` to assert the mode routing, but no test drives the full pipeline hermetically — live
+runs are flaky and mutate shared state.
 
 ---
 
@@ -1019,13 +1024,14 @@ mutate shared state. A mocked-transport unit layer is the next step after the fi
 
 - **Determinism:** freeze the clock — `metadata.ts` `new Date().toISOString()` and `updateDagItem`
   `Date.now()` make output CIDs non-deterministic. Inject a test key for `getPrivateKey` to make
-  signatures reproducible (and to verify INV-5 round-trip / expose GAP-2).
-- **Endpoints:** `IPFS_URL`, RPC URLs, and the run URL are hardcoded — parameterize
-  to point unit/integration runs at ephemeral infra. (Lens is gone from the action path — GAP-10.)
+  signatures reproducible (and to verify the INV-5 round-trip).
+- **Endpoints:** the runner URL is hardcoded; the gateway and RPC lists arrive in the `endpoints`
+  input. Parameterize the runner URL to point integration runs at ephemeral infra. (Lens is gone
+  from the action path — GAP-10.)
 - **Per-action fixtures:** capture one real `S2SManifest`, `S2SPublicationConfig`, encrypted +
   unencrypted `S2SBody`, and a `S2SJob`. Assert output shapes per the tables above.
 - **Sequence test:** prep.jobs → single(job) → update(renderedJobs); assert the shape handed
   across each boundary (this is where the camelCase/snake class of bug surfaces first).
 - **Negative tests that prove invariants:** path-gateway serve → `/assets` breaks (INV-11);
-  reordered nested metadata keys → signature verify fails (GAP-2); records-updated-but-group-not
-  (INV-8) as a contract test.
+  records-updated-but-group-not (INV-8) as a contract test. The canonicalisation negative test
+  exists (`update/verify.canonicalization.test.ts`).

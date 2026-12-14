@@ -22,7 +22,7 @@ Lit runs Chipotle as one confidential VM on Phala Cloud, built on dstack and Int
 
 ## Code: actions addressed by their content
 
-Each action is a bundle of JavaScript, identified by its CID; there are five: prep, render, update, maintain-cache and repoint-archive. To change what the press does, the implementation's governance publishes a new CID and adds it to the group. The protocol's Safe records the current CIDs in one document that names its own version, and every build reads them there, so a client can't choose the code that builds a page. Each version is kept, so the record says what the press ran at any point, and the document's major number has to agree with the version the records contract reports, or the read fails.
+Each action is a bundle of JavaScript, identified by its CID; there are seven: prep, render, update, maintain-cache, repoint-archive, encrypt and decrypt. To change what the press does, the implementation's governance publishes a new CID and adds it to the group. The protocol's Safe records the current CIDs in one document that names its own version, and every build reads them there, so a client can't choose the code that builds a page. Each version is kept, so the record says what the press ran at any point; the module holds no version of its own, and a read by version fails unless the document names that version.
 
 ## Keys: one key for everything
 
@@ -38,7 +38,7 @@ A build is three action calls. Prep decides what to build, render builds each pa
 
 Prep takes the manuscripts the author asks to publish, reads the publication's config from its records, and returns a list of jobs, one per page, ripples included: a home page, for example, depends on a new post. When a manuscript's slug has changed, prep marks the old path for removal. Prep uses no key and writes nothing; its output is a list of requests.
 
-Render runs once per job. It looks up the manuscript's latest version in the publication module, fetches it by CID, decrypts it if the gate for the run passes, and checks the plaintext against the hash the item commits to. A manuscript that doesn't match is left off the page. Render then lays out the page with the templates and config the publication recorded, signs the colophon and stores the page by CID. If the agreement for a manuscript the author published has ended, render returns that page's path for removal instead; a preview does not treat an offer still waiting as an end.
+Render runs once per job. It looks up the manuscript's latest version in the publication module, fetches it by CID, decrypts it if the gate for the run passes, and checks the plaintext against the hash the item commits to. A manuscript that doesn't match fails its page; a collection item that doesn't match is left off the page. Render then lays out the page with the templates and config the publication recorded, signs the colophon and stores the page by CID. If the agreement for a manuscript the author published has ended, render returns that page's path for removal instead; a preview does not treat an offer still waiting as an end.
 
 A folder collection is one manuscript that becomes several pages. Render opens the bundle and lays out each member as its own page, and a member whose type the publication does not template is not published.
 
