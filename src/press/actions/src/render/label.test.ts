@@ -82,7 +82,7 @@ const bodyJsonWithLabel = jcs({
 });
 const hashOfBodyWithLabel = keccak256(toUtf8Bytes(bodyJsonWithLabel));
 
-/** The signed public block, optionally carrying the unsigned label. */
+/** The digested public block, optionally carrying the label. */
 const publicV2 = (label?: string, hash: string = plaintextHash) => ({
   specVersion: '2',
   author: AUTHOR.address as Address,

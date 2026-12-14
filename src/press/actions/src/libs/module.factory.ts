@@ -111,7 +111,7 @@ export type StoredContentItem = Omit<
   public: Partial<Omit<S2SPublicContent, 'author'>> &
     Pick<S2SPublicContent, 'author'> & {
       /**
-       * v2 envelope only (specVersion '2'): signing time of the genesis version
+       * v2 envelope only (specVersion '2'): record time of the genesis version
        * and of this version. Both unix seconds. A v1 item carries `createdAt`
        * instead; the two are never mixed on one item.
        */
@@ -356,7 +356,7 @@ export const readItemByEntry = async (
   if (!check.ok) {
     // Same taxonomy as the archive path (data.ctrlr causeOf): an item that
     // cannot be read (malformed) is 'unavailable'; an item that arrived and is
-    // not what the author signed is 'integrity'.
+    // not what the item's digest commits to is 'integrity'.
     return {
       ok: false,
       kind: check.code === 'malformed-item' ? 'unavailable' : 'integrity',
@@ -411,9 +411,9 @@ export const toBody = (entry: Entry, item: StoredContentItem): any => {
     specVersion: p.specVersion,
     mediaType: p.mediaType,
   };
-  // The two flat dates come from the SIGNED dates, never from the chain
+  // The two flat dates come from the digested dates, never from the chain
   // Entry.timestamp: the chain says when the deal was recorded, the envelope
-  // says when the author signed (and v2 signs two different instants).
+  // says when the version was recorded (v2 carries two different instants).
   const v2 = p.specVersion === '2';
   // The public label — a template needs it for an encrypted item, whose title is
   // inside the ciphertext. Same rule as the writer and the shared schema (see
@@ -422,14 +422,14 @@ export const toBody = (entry: Entry, item: StoredContentItem): any => {
   const label = publicLabel(p.specVersion, p.label);
   const base = {
     id: entry.genesis, // job identity is the genesis
-    // Pass through from IPFS exactly as signed: a pre-change item carries the
+    // Pass through from IPFS exactly as stored: a pre-change item carries the
     // old prefixed author here, and comparisons normalise it (addressOf).
     author: p.author,
     locale: p.locale,
     parent: p.parent,
     position: p.position,
     postType: p.postType,
-    creationDate: v2 ? String(p.creationDate) : String(p.createdAt), // genesis signing time
+    creationDate: v2 ? String(p.creationDate) : String(p.createdAt), // genesis record time
     modifiedDate: v2 ? String(p.modifiedDate) : String(p.createdAt), // this version's
     tags: p.tags,
     attributes: p.attributes,
@@ -535,10 +535,10 @@ const firstVersionObjectId = async (
  * content item — exactly ONE cat per fetch.
  *
  * Integrity (direct read path): when the item is plaintext (`encryption ===
- * false`) the stored `body` IS the canonical plaintext JSON the author signed
- * over (`public.plaintextHash`), so it is verified here. A mismatch throws
+ * false`) the stored `body` IS the canonical plaintext JSON the item commits
+ * to (`public.plaintextHash`), so it is verified here. A mismatch throws
  * {@link ContentIntegrityError}: the caller must fail the job rather than
- * render (or republish) a body the author never signed. Items with no
+ * render (or republish) a body the item does not commit to. Items with no
  * `plaintextHash` (legacy, pre-specVersion-1) are not failed — there is
  * nothing to check against.
  *
@@ -584,7 +584,7 @@ export const fetchById = async (
 };
 
 /**
- * Verify a DECRYPTED body against the item's signed `plaintextHash`.
+ * Verify a DECRYPTED body against the item's `plaintextHash`.
  *
  * The direct read path can only check plaintext items in situ (the stored body
  * IS the canonical JSON). For encrypted items the check moves to the first
@@ -604,7 +604,7 @@ export const verifyDecryptedBody = (
   raw: unknown,
 ): DecryptedBodyVerdict => {
   const expected = item.public?.plaintextHash ?? item.plaintextHash;
-  // No hash: nothing was signed to compare against. `uncheckable` (NOT
+  // No hash: nothing to compare against. `uncheckable` (NOT
   // `verified`) so a caller can log the doubt instead of claiming a check it
   // could not run.
   if (!expected) return 'uncheckable';
@@ -618,7 +618,7 @@ export const verifyDecryptedBody = (
   // to be re-serialised first, and JSON.stringify(parsed) is NOT the bytes the
   // author hashed: JCS orders integer-like keys lexically ({"10":…,"2":…}) while
   // JSON.stringify emits them numerically ({"2":…,"10":…}). That both rejects
-  // correctly signed items and accepts differently-formatted forgeries, so a
+  // correctly digested items and accepts differently-formatted forgeries, so a
   // non-string fails closed as 'mismatch'.
   if (typeof raw !== 'string') return 'mismatch';
   return verifyBodyHash(raw, expected) ? 'verified' : 'mismatch';

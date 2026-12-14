@@ -20,7 +20,7 @@
 /** An author address: the Safe that signs, as a bare 0x address. */
 export type Address = `0x${string}`;
 
-/** The PUBLIC, queryable, SIGNED metadata. Every field here is signed via EIP-712. */
+/** The PUBLIC, queryable metadata. Every field here enters the EIP-712 digest. */
 export interface S2SPublicContent {
   specVersion: string; // envelope/format version, e.g. "1" — pins canonicalization + algos
   author: Address; // the author Safe
@@ -32,16 +32,16 @@ export interface S2SPublicContent {
   locale: string;
   createdAt: number; // unix seconds; this version's timestamp
   base?: string;
-  tags: string[]; // public + queryable → MUST be signed
-  attributes?: Record<string, unknown>; // public + queryable → MUST be signed
+  tags: string[]; // public + queryable → MUST be in the digest
+  attributes?: Record<string, unknown>; // public + queryable → MUST be in the digest
   plaintextHash: string; // keccak256 of the canonical secret JSON (computed before encryption)
 }
 
 /**
- * v2 of the signed public metadata. Same fields in the same order, except the
- * single `createdAt` becomes two signed dates:
- *   creationDate — signing time of the genesis version (the document's birth)
- *   modifiedDate — signing time of this version
+ * v2 of the digested public metadata. Same fields in the same order, except the
+ * single `createdAt` becomes two recorded dates:
+ *   creationDate — record time of the genesis version (the document's birth)
+ *   modifiedDate — record time of this version
  * Both unix seconds. The different struct name and shape give a different type
  * hash, so v1 items keep verifying under S2S_TYPES and v2 items under S2S_TYPES_V2.
  */
@@ -66,7 +66,7 @@ export interface S2SPublicContentV2 {
    * The real title sits inside the ciphertext, where a reader needs a key to
    * reach it. The label is what a listing shows instead: it rides on the stored
    * public part and is deliberately absent from S2S_TYPES_V2, so it is not
-   * committed by the signature and an item's objectId is the same bytes with it
+   * committed by the digest and an item's objectId is the same bytes with it
    * and without it. Absent means the genesis id, resolved by whoever displays
    * it and never stored here.
    */
@@ -75,7 +75,7 @@ export interface S2SPublicContentV2 {
 
 /** The stored object — one flat shape, no discriminated union */
 export interface S2SContentItem {
-  public: S2SPublicContent; // signed
+  public: S2SPublicContent; // digested
   objectId: string; // = EIP-712 digest of `public` (available pre-upload, pre-CID)
   encryption: boolean; // true → `body` is ciphertext; false → `body` is stringified JSON
   body: string; // ciphertext OR JSON.stringify({ title, slug, content, custom })
@@ -83,7 +83,7 @@ export interface S2SContentItem {
 
 /** The stored object for a v2 envelope */
 export interface S2SContentItemV2 {
-  public: S2SPublicContentV2; // signed
+  public: S2SPublicContentV2; // digested
   objectId: string;
   encryption: boolean;
   body: string;
@@ -108,7 +108,7 @@ export const S2S_BODIES_KEY = 's2s';
  * v3 storage pairs with the v2 envelope; a v1-envelope item is never rewritten.
  */
 export interface S2SContentItemV3 {
-  public: S2SPublicContentV2; // signed
+  public: S2SPublicContentV2; // digested
   objectId: string;
   encryption: boolean;
   bodies: Record<string, string>; // key holder name → ciphertext or stringified JSON
@@ -123,8 +123,8 @@ export type AnyS2SContentItem = S2SContentItem | S2SContentItemV2 | S2SContentIt
 
 /**
  * One member of a folder collection, as it sits inside the bundle's body.
- * Members are not signed individually: the bundle is signed once and the
- * press expands it into N page bodies after a single decrypt.
+ * Members are outside the digest individually: the bundle's public part is
+ * digested once and the press expands it into N page bodies after a single decrypt.
  */
 export interface S2SCollectionItem {
   key: string;

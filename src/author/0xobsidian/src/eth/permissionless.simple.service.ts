@@ -84,7 +84,7 @@ export class PermissionlessSimpleService
       transport: http(
         `https://api.pimlico.io/v2/${this.chainId}/rpc?apikey=${main.plugin.settings.pimlico_key}`,
         { timeout: 8000 },
-      ),
+      ) as Transport,
       entryPoint: {
         address: ENTRYPOINT_ADDRESS_V07,
         version: "0.7",

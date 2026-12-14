@@ -13,7 +13,7 @@ import {
 // The gate itself is shared and tested there (`canAuthorVerdict`); what is tested
 // here is what this file does with its answer: read the entry at the block the
 // gate reported and from the module it reported, refuse unless the blob is that
-// author's and hashes to the signed plaintextHash, hand the decryptor the value
+// author's and hashes to the public.plaintextHash, hand the decryptor the value
 // the item's body parses to, and keep every refusal's wording. No module is
 // resolved here, so the chain reads below are the entry read and nothing else.
 // ============================================================================
@@ -458,7 +458,7 @@ describe('decryptAuthorDraft — refusals', () => {
     expect(outcome.ok).toBe(true);
   });
 
-  it('refuses plaintext that does not hash to the signed plaintextHash', async () => {
+  it('refuses plaintext that does not hash to the public.plaintextHash', async () => {
     const { deps } = runtime();
     deps.decrypt = vi.fn(async () => ({ decrypted: PLAINTEXT + ' ' }));
     const outcome = await decryptAuthorDraft(INPUT, deps);

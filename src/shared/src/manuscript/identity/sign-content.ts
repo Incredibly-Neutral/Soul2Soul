@@ -18,19 +18,6 @@ import {
 } from '../types';
 
 /**
- * Signer abstraction — any object that can produce an EIP-712 typed data signature.
- * Kept for callers that type a signer; `buildContentItem` no longer takes one.
- */
-export interface TypedDataSigner {
-  signTypedData(
-    domain: Record<string, unknown>,
-    types: Record<string, { name: string; type: string }[]>,
-    value: Record<string, unknown>,
-  ): Promise<string>;
-  getAddress(): string;
-}
-
-/**
  * Signs an action-auth digest through a Safe instead of an EOA. `sign` receives
  * the digest and returns the packed ERC-1271 Safe signature — see
  * `signSafeMessage` in `../../signature`. The content item carries no signature.

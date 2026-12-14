@@ -90,12 +90,6 @@ const AUTHOR_ADDR = '0x2222222222222222222222222222222222222222';
 // the retired spelling now.
 const AUTHOR = AUTHOR_ADDR;
 
-/** A TypedDataSigner for the context; the write path no longer signs with it. */
-const fakeSigner = {
-  getAddress: () => AUTHOR_ADDR,
-  signTypedData: () => Promise.resolve('0x' + '33'.repeat(65)),
-};
-
 const FAKE_SAFE = {
   address: AUTHOR_ADDR as `0x${string}`,
   eoa: AUTHOR_ADDR as `0x${string}`,
@@ -555,7 +549,6 @@ describe('authorWrite honors frontmatter encryption', () => {
       },
       protocolInfo: { pkp: overrides.pkp },
       lit: { encrypt: overrides.encrypt ?? vi.fn() },
-      signer: fakeSigner,
       safeAuthorSigner: (safe: string) => fakeSafeAuthorSigner(safe),
       // only reached on the `offer: true` path (the service mock ignores it)
       authorRunner: () => Promise.resolve({}),

@@ -162,8 +162,9 @@ const mockChain = (entry: Entry, versionCount = 2): void => {
 const readDirect = async (
   item: unknown,
   entry: Entry = mkEntry(),
+  versionCount = 2,
 ): Promise<{ served: boolean; code: string | null; cause: 'integrity' | 'unavailable' | null }> => {
-  mockChain(entry);
+  mockChain(entry, versionCount);
   vi.mocked(catFile).mockResolvedValue(JSON.stringify(item));
   try {
     const body = await fetchById(GENESIS, PUBLICATION, [], GATEWAY);
@@ -245,6 +246,12 @@ describe('parity: the two read paths agree about the same item', () => {
     expect(direct.served).toBe(true);
     expect(archive.served).toBe(true);
     expect(inspectItemIntegrity(item, AUTHOR.address).level).toBe('verified');
+
+    // The same attack, now on a first version: the anchor catches it because
+    // the item's objectId is not the genesis.
+    const anchored = await readDirect(item, mkEntry(), 1);
+    expect(anchored.served).toBe(false);
+    expect(anchored.code).toBe('objectid-anchor-mismatch');
   });
 
   it('(c) stripped plaintextHash on a specVersion item — REFUSED by both', async () => {

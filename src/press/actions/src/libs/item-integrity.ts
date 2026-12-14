@@ -40,9 +40,11 @@ import { addressOf } from './address';
 //     and NO code on either path recomputes the multihash over the bytes it
 //     received. A substituted blob therefore arrives looking exactly like a
 //     real deal's item, and these checks are the SOLE control on both paths.
-//     That is why the author binding is the check that matters for anyone who
-//     controls the gateway, and why the verdict is not "defence in depth"
-//     anywhere: it is the defence, everywhere.
+//     The author binding ties the blob's public name to the ledger; it does
+//     not bind the body. A self-consistent forged blob under the real author's
+//     name passes it. The body is pinned only on the direct path, and only at
+//     version 1, where the item's objectId must equal the genesis. Later
+//     versions and the archive path have no such body anchor.
 //
 // INTEGRITY — what inspectItemIntegrity() actually proves
 // ------------------------------------------------------
@@ -66,8 +68,9 @@ import { addressOf } from './address';
 // The item carries no author signature. Authorship is the chain record: the
 // publication module's `authorOf(genesis)` and the `Entry.author` of the append
 // that published this CID. Without the author binding above, a self-consistent
-// forged item (attacker's author + own hash) would satisfy the other checks
-// within the blob; the binding is what ties it to the ledger.
+// forged item (attacker's own author + own hash) would satisfy the other checks
+// within the blob; the binding ties the public author name to the ledger, not
+// the body to the author.
 //
 // FIRST VERSION ANCHOR: the ledger records the genesis id, and a genesis's
 // first item has objectId === genesis. Callers that know `getVersionCount` is 1
@@ -287,18 +290,23 @@ export const inspectItemIntegrity = (
     }
   }
 
+  const specVersion = typeof pub.specVersion === 'string' && pub.specVersion !== '';
+
   // ── 1b. first-version objectId anchor ──
   // Only a caller with the on-chain version count can supply this. It is the
   // one objectId check the ledger itself supports: for version 1 the genesis
-  // id IS the item's objectId.
-  if (typeof anchorObjectId === 'string' && anchorObjectId !== '') {
-    const anchored = typeof it.objectId === 'string' ? it.objectId.toLowerCase() : '';
-    if (anchored !== anchorObjectId.toLowerCase()) {
-      return mismatch(
-        'objectid-anchor-mismatch',
-        `objectId ${String(it.objectId)} is not the genesis ${anchorObjectId} of a first-version item`,
-      );
-    }
+  // id IS the item's objectId. A legacy item has no objectId to anchor; it is
+  // served as 'legacy-item' below instead of failing this check.
+  if (
+    specVersion &&
+    typeof anchorObjectId === 'string' &&
+    anchorObjectId !== '' &&
+    (typeof it.objectId !== 'string' || it.objectId.toLowerCase() !== anchorObjectId.toLowerCase())
+  ) {
+    return mismatch(
+      'objectid-anchor-mismatch',
+      `objectId ${String(it.objectId)} is not the genesis ${anchorObjectId} of a first-version item`,
+    );
   }
 
   // Downgrade-only bookkeeping: the first check that cannot be performed wins
@@ -313,8 +321,6 @@ export const inspectItemIntegrity = (
       reason = r;
     }
   };
-
-  const specVersion = typeof pub.specVersion === 'string' && pub.specVersion !== '';
 
   // ── 2. plaintext hash (plaintext bodies only) ──
   if (it.encryption === true) {

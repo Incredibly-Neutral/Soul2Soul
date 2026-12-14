@@ -111,7 +111,7 @@ describe('rippleFiresForBody: revoke path (GAP-10)', () => {
     const r = ripple({ origins: ['post'] });
     const revokedBody = body({
       postType: 'post',
-      // revoked content still has the same signed fields as a live post
+      // revoked content still has the same digested fields as a live post
     });
     expect(rippleFiresForBody(r, revokedBody)).toBe(true);
   });

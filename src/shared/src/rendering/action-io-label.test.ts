@@ -83,7 +83,7 @@ describe('label on the v2 public content schema', () => {
   it('parses a label of any other shape as no label, with no label key left behind', () => {
     // `label` is unsigned and cosmetic, so it is typed on `unknown` and normalised
     // rather than validated: a producer writing null, a number, an object or an
-    // array must not turn a signed manuscript into a `malformed-item`. The key goes
+    // array must not turn the manuscript into a `malformed-item`. The key goes
     // with the value, because `jcs` throws on an own key holding `undefined`.
     for (const label of [null, 42, {}, [], '', '   ']) {
       const parsed = s2sContentItemSchema.parse({ ...ITEM_V3, public: { ...PUBLIC_V2, label } });

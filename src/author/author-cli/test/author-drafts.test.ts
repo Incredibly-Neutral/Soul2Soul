@@ -37,7 +37,7 @@ vi.mock('../src/core/service', () => ({
 }));
 
 // The render action talks to Lit nodes; everything else in shared stays real, so
-// the signed item is the item the CLI actually builds.
+// the content item is the item the CLI actually builds.
 vi.mock('@s2s/soul2soul-shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@s2s/soul2soul-shared')>();
   return {

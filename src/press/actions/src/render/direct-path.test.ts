@@ -2,8 +2,8 @@
  * render/main.ts — direct read path: content identity + integrity.
  *
  * Contract under test:
- *   - a plaintext job body whose bytes are not the author-signed
- *     `public.plaintextHash` FAILS the job: ok:false, nothing rendered, signed
+ *   - a plaintext job body whose bytes do not hash to
+ *     `public.plaintextHash` FAILS the job: ok:false, nothing rendered, uploaded
  *     or published (no fallback to the unverified body);
  *   - a verified plaintext body renders, and the metadata handed to
  *     addAndSignMetadata carries the REAL deal cid, the genesis, plaintextHash,
@@ -373,7 +373,7 @@ describe('render action — v2 envelope dates', () => {
     // swapping the wiring in main.ts fails here.
     expect(metadata?.creationDate).toBe(String(SIGNED_CREATION_DATE));
     expect(metadata?.modifiedDate).toBe(String(SIGNED_MODIFIED_DATE));
-    // The author node keeps the genesis signing time.
+    // The author node keeps the genesis record time.
     expect(metadata?.author?.createdAt).toBe(String(SIGNED_CREATION_DATE));
   });
 });

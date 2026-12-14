@@ -106,7 +106,7 @@ describe('label is public but unsigned', () => {
   it('writes nothing for a null or blank label, so the item still parses', async () => {
     // `ParsedNote.label` is `string | null`: a writer handing it straight over must
     // not store a null the reader's schema refuses, because a cosmetic field may
-    // never turn a signed manuscript into a `malformed-item`.
+    // never turn the manuscript into a `malformed-item`.
     for (const label of [null, '', '   ']) {
       const item = await buildContentItem(
         { ...pubV2(), label: label as unknown as string },

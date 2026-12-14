@@ -5,7 +5,7 @@
  * and no `body` at all; a v1/v2 item carries the single `body`. Every press
  * reader resolves the body through `storedBody`, so:
  *
- *   - a v3 item and the legacy v2 item with the same signed envelope render to
+ *   - a v3 item and the legacy v2 item with the same digested envelope render to
  *     the same body text;
  *   - a v3 item's own second entry (a publication's key) is not what the press
  *     reads — `s2s` is;
@@ -78,7 +78,7 @@ const serve = (item: unknown): void => {
   vi.mocked(catFile).mockResolvedValue(JSON.stringify(item));
 };
 
-/** The signed public block shared by the v2 and v3 fixtures (same envelope). */
+/** The digested public block shared by the v2 and v3 fixtures (same envelope). */
 const publicV2 = {
   specVersion: '2',
   author: AUTHOR.address as Address,
@@ -121,7 +121,7 @@ const mkItemV3 = (bodies: Record<string, string> = { s2s: bodyJson }, encryption
   bodies,
 });
 
-/** Storage v2: the legacy single `body`, same signed envelope. */
+/** Storage v2: the legacy single `body`, same digested envelope. */
 const mkItemV2 = (body = bodyJson, encryption = false) => ({
   public: publicV2,
   ...envelope(),

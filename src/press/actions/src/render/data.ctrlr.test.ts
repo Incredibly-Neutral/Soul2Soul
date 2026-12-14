@@ -709,7 +709,7 @@ const mkItem = (genesis: string, opts?: ItemOpts) => {
 // initTemplateData: post-decryption integrity gate.
 //
 // The stored encrypted body is ciphertext, so nothing can be checked at rest.
-// The decryptor's RAW STRING is hashed against the author-signed plaintextHash
+// The decryptor's RAW STRING is hashed against the item's plaintextHash
 // (verifyDecrypted → module.factory.verifyDecryptedBody, the same function the
 // collection path in render/main.ts uses). Mismatch fails the job; a decryptor
 // that returns a parsed object falls back to JCS re-canonicalisation (weaker:
@@ -1157,7 +1157,7 @@ describe('fetchCollections: encrypted items and private-field filters', () => {
 // fetchCollections: archive read-path integrity (plaintextHash).
 //
 // The archive stores re-serialised items, so a stored item's cid can never be
-// re-verified by hashing it — the author-signed `public.plaintextHash` is the
+// re-verified by hashing it — `public.plaintextHash` is the
 // substitute. Whoever can write the ENS cache pointer could otherwise serve a
 // schema-valid item claiming a REAL deal cid while carrying a fake body, and it
 // would render. Every served plaintext item is hash-checked; a mismatch is

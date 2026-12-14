@@ -141,9 +141,9 @@ const MODULES_UNRESOLVED =
  * Warn-once latch for decrypted plaintexts that can only be called a DOUBT.
  *
  * `verifyDecryptedBody` returns a verdict, not a boolean:
- *   'verified'    — the raw bytes hash to the author-signed plaintextHash;
+ *   'verified'    — the raw bytes hash to the item's plaintextHash;
  *   'mismatch'    — they do not (tampering: the item is dropped below);
- *   'weak'        — the signed digest is not a keccak hex, so it cannot be
+ *   'weak'        — the expected digest is not a keccak hex, so it cannot be
  *                   checked with keccak (a third-party hash algorithm — the same
  *                   carve-out as inspectItemIntegrity's 'hash-malformed');
  *   'uncheckable' — there is nothing to check against (legacy item).
@@ -465,7 +465,7 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
       // several collections (a bundle, a post appearing in two feeds), and the
       // decrypt, the integrity verdict and the availability error are the same
       // answer each time. The CID is part of the key: the same genesis at two
-      // different CIDs is two different plaintexts, each with its own signed
+      // different CIDs is two different plaintexts, each with its own
       // plaintextHash, so they must be decrypted and verified separately. The
       // PROMISE is what is cached, so collections visited in parallel share one
       // in-flight decrypt and the availability entry is logged once. A failed
@@ -498,16 +498,16 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
             return null;
           }
           // Integrity: the decrypted plaintext must hash to the
-          // author-signed plaintextHash (the stored body is ciphertext, so
+          // item's plaintextHash (the stored body is ciphertext, so
           // the check in readItemByEntry cannot apply). Hash the RAW bytes
           // the decryptor returned (d.raw) — never JSON.stringify(d.parsed),
-          // which is not the string the author signed. A mismatch is
+          // which is not the string the digest commits to. A mismatch is
           // handled exactly like a decrypt failure — non-fatal to the page
           // (the item is dropped), because the remaining collections can
           // still render honestly. The unverified plaintext is NEVER used.
           const plaintextVerdict = verifyDecryptedBody(item, d.raw);
           if (plaintextVerdict === 'mismatch') {
-            const errorMsg = `Plaintext hash mismatch for item ${item.id || 'unknown'}${item.cid ? ` (${item.cid})` : ''}: decrypted body does not match the author-signed plaintextHash`;
+            const errorMsg = `Plaintext hash mismatch for item ${item.id || 'unknown'}${item.cid ? ` (${item.cid})` : ''}: decrypted body does not match the item's plaintextHash`;
             console.log(errorMsg);
             errors.push(errorMsg);
             availability.push({
@@ -520,7 +520,7 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
             return null;
           }
           if (plaintextVerdict !== 'verified') {
-            // Doubt, not tampering: 'weak' (the signed digest is not a
+            // Doubt, not tampering: 'weak' (the expected digest is not a
             // keccak hex — a third-party hash algorithm, which
             // inspectItemIntegrity also serves as 'unverifiable') or
             // 'uncheckable' (nothing to check against). Dropping these
@@ -628,12 +628,12 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
         // `ipfs://0x…` for the bytes32 genesis, which is not a CID).
         const metadata: S2SContentInfoWithDates = {
           author: {
-            // The item's own `public.author`, passed through as signed: an item
+            // The item's own `public.author`, passed through as stored: an item
             // pinned before the author became a bare address still carries the
             // old form here, and addAndSignMetadata normalises the value it
             // writes into the page.
             address: body.author || '',
-            // Genesis signing time: the author node's dateCreated does not move
+            // Genesis record time: the author node's dateCreated does not move
             // when the document is republished.
             createdAt: body.creationDate || '',
           },
@@ -648,7 +648,7 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
             url: body.publication || '',
           },
           contentGenesis: signerId,
-          // The page's two signed dates: genesis signing time and this
+          // The page's two recorded dates: genesis record time and this
           // version's. On a v1 item both are the item's single createdAt.
           creationDate: body.creationDate || '',
           modifiedDate: body.modifiedDate || '',
@@ -664,7 +664,7 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
                 genesis: toBytes32Id(body.parent),
                 contentHash: '',
                 // NOT the parent's timestamp: the flat body carries this
-                // document's genesis signing time, and the parent's dates are
+                // document's genesis record time, and the parent's dates are
                 // never read. Kept as-is so the emitted isBasedOn node does not
                 // change shape.
                 timestamp: body.creationDate || '',

@@ -16,7 +16,7 @@ import { ContentController } from '../../src/content/content.ctrlr';
 import { makeMain, makeVaultFile } from '../helpers/main';
 
 // The writer hard-codes `noOpEncrypt`, so an encrypted publish cannot be reached
-// through the controller: it is modelled at the signed item the write-back reads
+// through the controller: it is modelled at the content item the write-back reads
 // its flag from. Off by default, so the other tests see the real builder.
 const signedItemFixture = vi.hoisted(() => ({ encrypted: false }));
 vi.mock('@s2s/soul2soul-shared', async (importOriginal) => {
@@ -57,7 +57,7 @@ function yamlRoundTrip(frontmatter: Record<string, any>): Record<string, any> {
 }
 
 describe('ContentController.publishContent', () => {
-	it('builds a signed content item and writes genesis/author to frontmatter', async () => {
+	it('builds a content item and writes genesis/author to frontmatter', async () => {
 		const { ctrlr, sharedFm } = setupPublish({}, RAW);
 		const before = Math.floor(Date.now() / 1000);
 		const result = await ctrlr.publishContent(
@@ -205,7 +205,7 @@ describe('ContentController.publishContent', () => {
 		expect(typeof reread.encrypted).toBe('boolean');
 	});
 
-	it('writes encrypted: true when the signed item is encrypted', async () => {
+	it('writes encrypted: true when the content item is encrypted', async () => {
 		signedItemFixture.encrypted = true;
 		try {
 			const { ctrlr, sharedFm } = setupPublish({}, RAW);

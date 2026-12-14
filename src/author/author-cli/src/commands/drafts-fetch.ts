@@ -9,7 +9,7 @@
 //
 // The read is the log, then the item at its latest CID, then — when the item
 // says its body is ciphertext — the GATES-1 decrypt action (`core/draft-content.ts`).
-// What comes back is the plaintext the author signed, which is rebuilt into a
+// What comes back is the plaintext the digest commits to, which is rebuilt into a
 // note the CLI can upload again: frontmatter carries the row's genesis, CID,
 // author and dates, the title is the item's `label` (else the genesis), and the
 // body below it is the body document's content.

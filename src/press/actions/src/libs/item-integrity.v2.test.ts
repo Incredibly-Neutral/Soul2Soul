@@ -6,7 +6,7 @@
  * from `public.specVersion`, and the FULL read path must serve the result:
  *
  *   - a v2 item is served by the collection reader and the direct reader, and
- *     its flat body carries both signed dates;
+ *     its flat body carries both recorded dates;
  *   - its digest is NOT the v1 digest of the same values;
  *   - altering either signed date AFTER signing is a mismatch on both readers;
  *   - a v1 item keeps verifying under S2SContent, unchanged.
@@ -147,7 +147,7 @@ beforeEach(() => {
 });
 
 describe('v2 envelope — full read path', () => {
-  it('serves a genuine v2 item, with both signed dates on the flat body', async () => {
+  it('serves a genuine v2 item, with both recorded dates on the flat body', async () => {
     const item = mkItemV2();
     serve(item);
 
@@ -156,8 +156,8 @@ describe('v2 envelope — full read path', () => {
     expect(bodies).toHaveLength(1);
     expect(bodies[0]).toMatchObject({
       specVersion: '2',
-      creationDate: '1600000000', // genesis signing time
-      modifiedDate: '1700000100', // this version's signing time
+      creationDate: '1600000000', // genesis record time
+      modifiedDate: '1700000100', // this version's record time
     });
     // the archive seed carries the same canonical item, unmangled
     expect(items.get(GENESIS)?.public).toMatchObject({ creationDate: 1600000000, modifiedDate: 1700000100 });

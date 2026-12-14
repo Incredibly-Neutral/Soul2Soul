@@ -451,7 +451,7 @@ describe('addAndSignMetadata — structural invariants', () => {
   });
 });
 
-describe('addAndSignMetadata — the two signed dates', () => {
+describe('addAndSignMetadata — the two recorded dates', () => {
   it('page dateCreated is creationDate (genesis), dateModified is modifiedDate (this version)', async () => {
     const { schema } = await render(
       contentInfo({ creationDate: '1600000000', modifiedDate: '1700000100' }),
@@ -460,7 +460,7 @@ describe('addAndSignMetadata — the two signed dates', () => {
     // Unix-second strings, as the rest of the block uses them.
     expect(schema.dateCreated).toBe('1600000000');
     expect(schema.dateModified).toBe('1700000100');
-    // The author node keeps its own dateCreated (the genesis signing time).
+    // The author node keeps its own dateCreated (the genesis record time).
     expect(schema.author.dateCreated).toBe('2025-01-02T03:04:05.000Z');
   });
 
