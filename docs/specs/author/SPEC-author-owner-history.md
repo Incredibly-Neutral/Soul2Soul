@@ -72,12 +72,13 @@ a claim to re-verify against Safe 1.5.x, and see *Test seams* for what that cost
 
 ## The install
 
-The contracts stay deployed for a Safe that wants a history record. No CLI command installs them
-any more (2026-12-14): `s2s author new` and `s2s author init` create and enable the drafts module and
-install the records module, and neither calls `createOwnerHistoryModule` nor `setGuard`. The author
-Safe proves authorship itself over ERC-1271, so admission needs no history. A Safe that already
-carries the module and guard keeps both and keeps its eras, and `s2s author upgrade` still upgrades
-the module like any other.
+The contracts stay deployed for a Safe that wants a history record. No CLI command adds them to a
+Safe that carries neither (2026-12-14): `s2s author new` and `s2s author init` create and enable the
+drafts module and install the records module, and neither calls `createOwnerHistoryModule` nor
+`setGuard`. `s2s author migrate` creates the next history generation only for a Safe that already has
+one enabled. The author Safe proves authorship itself over ERC-1271, so admission needs no history.
+A Safe that already carries the module and guard keeps both and keeps its eras, and `s2s author
+upgrade` still upgrades the module like any other.
 
 The install below is the manual path: `createOwnerHistoryModule(safe)` on the factory, then one Safe
 transaction carrying `enableModule(moduleProxy)` and `setGuard(guard)`. What a Safe carries is read

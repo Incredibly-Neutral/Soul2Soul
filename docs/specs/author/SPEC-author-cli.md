@@ -1158,8 +1158,8 @@ Both commands run the same sequence, in order:
    below). `enableModule` is `onlySelf`, so an entry on that list is the Safe's own statement that it
    adopted the module; the factory index is a lead. A Safe whose list already answers the drafts
    role carries the install; the run reports `already` and sends nothing for it, whatever the
-   permissionless index has accumulated since. The owner-history module and its guard are not read:
-   the install neither adds nor removes them.
+   permissionless index has accumulated since. The owner-history module and its guard are read only
+   to report them, never installed or removed.
 3. **Whatever the list lacks:** `createDraftsModule(safe)` on the factory. The create is
    permissionless ([SPEC-author-drafts](SPEC-author-drafts.md)) — anyone can add an entry for any
    Safe — so the index is read as "what still needs creating", never as evidence of an install.
@@ -1482,14 +1482,15 @@ run has no guard step.
 2. **Create whichever predicted module has no code.** The drafts module always, the owner-history
    module only when one is enabled. A create is permissionless and CREATE2, so the address is known
    before the transaction and unchanged by it; the read-back is the code itself.
-   `guardFor(newHistory)` is read after this step, because `createOwnerHistoryModule` is what writes
-   it.
+   `guardFor(newHistory)` is read after this step when a history generation is being migrated,
+   because `createOwnerHistoryModule` is what writes it.
 3. **Absorb the old drafts log, one page per Safe call.** `absorb` is `onlySafe` and
    `ABSORB_PAGE_SIZE` versions per page, so a long log is several Safe transactions. The source is
    the previous-generation drafts module on the Safe's enabled list, and only on the first run, so
    a repeat cannot copy the log twice: with a history generation the guard move marks that run,
-   without one the new drafts module not being enabled yet does. A module the Safe never enabled is
-   not a source: the enabled list is what names it. Versions carried in this way hold block `0`,
+   without one the new drafts module holding no drafts yet does, even if it was enabled out of
+   band. A module the Safe never enabled is not a source: the enabled list is what names it.
+   Versions carried in this way hold block `0`,
    which is no block to judge ownership at; the draft gate verifies the Safe's proof and reports the
    append block as provenance. An absorbed version is not a different kind of version — see
    [SPEC-author-drafts](SPEC-author-drafts.md).
