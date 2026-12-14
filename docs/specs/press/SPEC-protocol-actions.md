@@ -44,9 +44,9 @@ by CID, executed on Lit nodes or on the Bun runner by the render mode. Globals: 
 | `prep/main.ts`             | Stage 1 — build `jobs[]` from contentIds (cheap, no signing)                                                                                                      | live                                                                               |
 | `render/main.ts`           | Stage 2 — per-job: gate → decrypt → render → colophon (signed on publish, no `proofValue` when `unsigned`) → upload HTML                                                                          | live                                                                               |
 | `update/main.ts`           | Stage 3 (merged) — assemble MFS tree, **remove stale paths**, pin, write root                                                                                     | live                                                                               |
+| `render-dev/main.ts`       | Dev kit — renders an injected template, partials and body, then returns HTML; no chain, key or upload (Bun runner only)                                          | live                                                                               |
 | `cbor/`                    | old root-builder                                                                                                                                                  | **gone** — merged into `update` (GAP-5 ✅); no longer in the group's permitted set |
 | `renderer/`                | Handlebars render (`renderHTML`)                                                                                                                                  | live                                                                               |
-| `__renderer/`              | older renderer copy                                                                                                                                               | **dead** — duplicate (GAP-4)                                                       |
 | `render/config.ctrl.ts`    | `getConfig`, `getTaskConfig`                                                                                                                                      | live                                                                               |
 | `render/data.ctrlr.ts`     | `initTemplateData`, `fetchCollections`, path helpers                                                                                                              | live                                                                               |
 | `render/metadata.ts`       | `addAndSignMetadata` (provenance)                                                                                                                                 | live (see GAP-1, GAP-2)                                                            |
@@ -81,7 +81,8 @@ The **definition** of conformant action I/O. The `lit-actions-io` skill is the _
 produce it; **if skill and spec disagree, this section wins.** The Consumes/Produces tables in
 §A1–A3 are the per-action instances.
 
-**Envelope — every action returns one shape.** `ActionResult<T>` (`shared/src/lit/actions/types.ts`):
+**Envelope — every action except `encrypt` and `render-dev` returns one shape.**
+`ActionResult<T>` (`shared/src/lit/actions/types.ts`):
 
 ```ts
 type ActionResult<T> =
@@ -89,10 +90,13 @@ type ActionResult<T> =
   | { ok: false; action: string; error: string; trace: any[] };
 ```
 
-Discriminated on `ok`; `action` is the tag the action emits (`"prep"|"render"|"single"|"evm-update"`;
-the render action emits `render` on success and `single` on failure). `trace` is on
-**both** branches → survives a throw. Per-action `<A>Input`/`<A>Data` interfaces also live in
-`types.ts`; `Data` is the `T`. Types re-export through `@s2s/soul2soul-shared/lit-actions`
+Discriminated on `ok`; `action` is the tag the action emits (`"prep"|"render"|"single"|"evm-update"`
+on the three build stages; `maintain-cache`, `repoint-archive` and `decrypt` emit their own names).
+The render action emits `render` on success and `single` on failure. `encrypt` returns
+`{ ciphertext }`; `render-dev` returns `{ ok, action: 'render-dev', html, trace }` with no `data`
+wrapper. `trace` is on **both** branches → survives a throw. The per-action
+`<A>Input`/`<A>Data` interfaces live in `types.ts` (render-dev's are in `render-dev/schema.ts`);
+`Data` is the `T`. Types re-export through `@s2s/soul2soul-shared/lit-actions`
 (zod-free, INV-7).
 
 **Fatal vs non-fatal — the rule that decides throw vs record.** Fatal (can't produce a result) →
@@ -128,7 +132,7 @@ async function runAction<T>(transport: 'runner' | 'lit', lit, cid, inputs, litUs
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cid, inputs }),
     }).then((r) => r.json());
-    if (w.success === false) throw new Error(`runner: ${w.error ?? 'transport'}`);
+    if (w.response === undefined) throw new Error(`runner: ${w.error ?? 'transport'}`);
     return w.response;
   } // Bun wraps {success,response}
   const code = await fetch(`https://neutralpress.mypinata.cloud/ipfs/${cid}`).then((r) => r.text());
@@ -139,12 +143,12 @@ async function runAction<T>(transport: 'runner' | 'lit', lit, cid, inputs, litUs
 `renderwithLitActions` takes a `RenderMode` (`'dev' | 'preview' | 'publish'`) and routes the three
 stages: prep is runner in every mode; render is runner in `dev`, Lit in `preview` and `publish`;
 update is runner in `dev` and `preview`, Lit in `publish`. `maintain-cache` runs only on publish, on
-Lit, and runs even when every render job failed: it derives the archive from chain and IPFS, not
-from the render, so a page that dies on the request budget no longer leaves the pointer naming a
-snapshot nobody refreshed. The result rides on the thrown error so the caller can mirror the CID
-with the pinning services. Every mode makes a single attempt, publish included: `RENDER_RETRY_ATTEMPTS` is 1 by operator
-directive (2026-10), because each retry re-fires the Lit action and re-drains a fresh session's
-50-request budget. Fail fast; the orchestrator marks the job failed.
+Lit, and fires on the all-render-failed path when no removal is left to apply: it derives the
+archive from chain and IPFS, not from the render, so a page that dies on the request budget no
+longer leaves the pointer naming a snapshot nobody refreshed. The result rides on the thrown
+error so the caller can mirror the CID with the pinning services. Every mode makes a single
+attempt, publish included: `RENDER_RETRY_ATTEMPTS` is 1 by operator directive (2026-10), because
+each retry re-fires the Lit action and re-drains a fresh session's 50-request budget. Fail fast; the orchestrator marks the job failed.
 
 **Two error levels, verified:** a thrown action error returns `success:true, response:{ok:false}`, so
 runner `success:false` means **transport/crash only**, action `ok:false` means **logic failure**.
@@ -343,22 +347,23 @@ drops individually through `decryptCollectionItem`. A preview also skips the per
 | `baseCid`           | `string?`                                  | caller                          | the root this batch expects the published record to name; a mismatch refuses before any copy or write |
 | `endpoints`         | `{ ipfsGateway?, ipfsGatewayAuth?, rpcs }` | caller                          | gateway and RPC lists; required |
 
-Every action that gates reads `signatureScheme` from its input, and every action input that
-carries it declares it in the shared zod schema (`rendering/action-io.ts`). The validator strips
-keys it does not know, so a field the action reads but the schema omits arrives as `'eoa'` and an
-ERC-1271 proof fails the signature check — the failure was silent until the maintain-cache gate
-reported `cannot publish` on a run whose update had already landed.
+Every build-stage action input that carries `signatureScheme` declares it in the shared zod schema
+(`rendering/action-io.ts`); the auxiliary actions declare it in their own input types. The
+validator strips keys it does not know, so a field the action reads but the schema omits arrives as
+`'eoa'` and an ERC-1271 proof fails the signature check — the failure was silent until the
+maintain-cache gate reported `cannot publish` on a run whose update had already landed.
 
 **Produces** `data: { cid, trace? }` — `cid` = new site root.
 
 **Sequence:** recover signer (INV-1) → `getManifest` (the document, whose `publicationFactory` is the factory discovery asks for) → modules (INV-4, with that factory) →
-read prev `contenthash_wrapped` via `getText` on `protocolInfo.ensRecords` → `contenthashToIPFS`
-(INV-6) → copy prev root into temp MFS → `cp` each job's html CID to `{path}/index.html` →
+read prev `contenthash_wrapped` via `getText` on the L1 records contract (`libs/records.ts`) →
+`contenthashToIPFS` (INV-6) → copy prev root into temp MFS → `cp` each job's html CID to
+`{path}/index.html` →
 **`remove` loop** (delete stale paths — see below) → `cp` `config.assetsCid` → `/assets` (INV-11) →
 mirror every file in `assets/txt/` to the tree root and drop the stale root txt →
 `files/stat` new root → `pin/add` →
-**if `!preview`**: `toHexString(root)` + `evmWrite setText(node,"contenthash_wrapped")` with the
-**PKP** (INV-10) → `finally` rm temp MFS.
+**if `!preview`**: `toHexString(root)` + one `evmWrite batchSetRecords` (contenthash on every write
+node, `''` on a dropped alias) with the **PKP** (INV-10) → `finally` rm temp MFS.
 
 **Tree-path removal (`remove`) — new 2026-08-06:** after the copy loop, before stat+pin, the action
 processes `input.remove[]`. For each `{ path, replacedBy? }`: strip leading/trailing `/` (skip
@@ -375,9 +380,9 @@ than authorised by a caller. So the loop limits what may go, not who may ask: a 
 still has a deal in force stays, and a caller nobody trusts can cause the removal of a page nobody
 pays for.
 
-**Network/chain:** Kubo MFS/pin on `ipfs.transport-union.dev`; BASE read (`getText`) + BASE write
-(`setText`, PKP-signed). **Runs on Lit for `publish`; on the Bun runner for `dev` and `preview`
-(`preview=true`, no write).**
+**Network/chain:** Kubo MFS/pin on `ipfs.transport-union.dev`; L1 read (`getText`) + L1 write
+(`batchSetRecords`, PKP-signed) on the records contract (`libs/records.ts`). **Runs on Lit for
+`publish`; on the Bun runner for `dev` and `preview` (`preview=true`, no write).**
 
 **Invariants:** INV-1, 4, 6, 8, 9, 10, 11. **Gotchas:** Kubo `files/cp` does not overwrite — code
 `rm`s first; CID is CIDv0 (INV-6 / OPEN-TASK-1). **Tree-mutation integrity gate implemented 2026-08-07** — see §A3 Decision Tree below.
@@ -404,9 +409,9 @@ This closes that gap.
 
 ### Produce side (render/metadata.ts): `identifier` field added
 
-`identifier: id` (the job's genesis/objectId bytes32) added as a top-level field in the JSON-LD
-schema. Already covered by the existing PKP sig — signing covers the entire schema, so adding the
-field signs it automatically.
+`identifier: id` (the page's genesis bytes32, `job.sourceId ?? job.id`) added as a top-level
+field in the JSON-LD schema. Already covered by the existing PKP sig — signing covers the entire
+schema, so adding the field signs it automatically.
 
 ### Consume side (update): decision tree
 
@@ -422,7 +427,7 @@ input.jobs[] →  verifyProvenance(htmlCid, id, pkp, gateway)
                     │    │ Check 1: Sig                      │ Check 2: Sha256       │ Check 3: Genesis
                     │    │ recoverAddress(                    │ recompute             │ schema.identifier
                     │    │   keccak256(                       │ sha256(html body)     │ == expectedGenesis
-                    │    │     canonicalize(schema) +          │ == schema.encoding.   │ (job.id)
+                    │    │     canonicalize(schema) +          │ == schema.encoding.   │ (signerId)
                     │    │     canonicalize(proofOptions)      │   sha256              │
                     │    │   ), proofValue)                    │                       │
                     │    │ == protocolInfo.pkp                │                       │
@@ -437,11 +442,11 @@ input.jobs[] →  verifyProvenance(htmlCid, id, pkp, gateway)
                                           SLUG OVERWRITE check (before rm+cp):
                                           if existing entry at destPath and !preview:
                                             │
-                                            ├─ readGenesisAtMfsPath(destPath)
-                                            │   → extract schema.identifier
+                                            ├─ existingPage.identifier (one destination read)
                                             │
                                             ├─ existingGenesis == incomingGenesis?
-                                            │   └─ YES → allow (same page re-render)
+                                            │   └─ YES → allow (a JCS re-render; legacy/legacy is
+                                            │       refused)
                                             │
                                             └─ NO → hasAgreement(genesis) on publicationModule?
                                                     │
@@ -509,12 +514,13 @@ fails, as the publish guard does on its one read.
 
 ```
 1. per-page gate in the copy loop: add needs canPublish (and a proof that verifies for the author
-   Safe), refresh is ungated,
-   and a preview asks neither (it writes to a temp tree and never to the publication root)
+   Safe), refresh is ungated, a reset is gated once by canReset, and a preview asks neither (it
+   writes to a temp tree and never to the publication root)
 2. copy loop:  verifyProvenance() for each job → path gate → cp
 3. remove loop: sanitizeRemovePath() → replacedBy | isOutOfForce → files/rm
 4. assets copy → root txt mirror (every file in assets/txt → root; stale root txt cleared)
-5. stat root → pin → setText on-chain
+5. stat root → pin → `batchSetRecords` on-chain (one tx: contenthash on every write node, `''` on a
+   dropped alias)
 6. finally: rm temp MFS
 ```
 
@@ -554,14 +560,18 @@ trusts it. If copy loop throws, remove loop never runs.
   Pre-gate content can be removed once a deal is revoked by calling `remove` with `replacedBy`
   set to a verified genesis arriving in the same update (rename the pre-gate path through
   verified content).
+- **The path gate runs before the agreement question.** A legacy-signed incoming page is refused
+  on a free path and over a legacy-signed destination; a legacy-signed destination is never
+  replaced by a different genesis. Re-render a legacy page under `specVersion 1` (JCS) before
+  writing it. The agreement check below applies only when the genesis differs.
 - **Slug-overwrite deal check (`verifyPathAvailable`):** before `rm`+`cp` for an existing path,
   the copy loop reads the existing HTML's JSON-LD, extracts its genesis, and calls `hasAgreement`
   on-chain. If a deal exists **and** the incoming genesis differs, the update throws. This
   prevents an author from overwriting deal-protected content with their own content. Same-genesis
   re-renders are exempt (the page just updated, deal unaffected). A preview (`preview: true`) skips
-  this check, because it writes nothing. The check is asked again, twice more, against the chain and
-  not the session cache: a replica that has not yet seen the revoke still answers in force, and a
-  transport error never makes a live page look removable.
+  this check, because it writes nothing. The check is one `hasAgreement` read through `evmRead`;
+  the remove-revoke check, not this one, is the read that is repeated twice and bypasses the session
+  cache.
 
 ### What this does NOT need
 
@@ -681,7 +691,7 @@ revoke takes the whole folder.
 | `fetchByPublication(pubModule, rpcs, gateway)`                                        | module addr     | `S2SBody[]` — `getAgreements` (paginated) → cat each → `toBody`                                                                                                                                                                                                                                                  |
 | `getAgreements(pubModule, rpcs, pageSize=100)`                                        | module addr     | `Entry[]` — enumerates the publication's agreements with `getAgreements(offset, limit)`; `pageSize` defaults to **100** (was 200, briefly 10) to keep each RPC response minimal inside the Lit fetch budget                                                                                                                                                        |
 | `initTemplateData(protocolInfo, authorSafe, auth, templateConfig, body, pubModule)`   | —               | templateData `{ ...body, gateway, path, content(unescaped), revoked }`                                                                                                                                                                                                                                       |
-| `fetchCollections(templateConfig, pubModule, rpcs, gateway, archiveCid?)`              | templateConfig  | `{ collections, drift, skips }` — one enumeration read (the archive when its pointer is set, otherwise `fetchByPublication`), caches in `allDeals`, filters per-collection in-memory (Lit fetch-budget fix; previously one `getAgreements` call per collection). An encrypted item is judged only on the fields it exposes in the clear (`id`, `author`, `locale`, `parent`, `position`, `postType`, dates, `tags`, `attributes`, `publication`, `label`): a filter on a private field (`title`, `slug`, `custom`, `content`) is deferred and applied in `render/main.ts` after `mergeDecrypted`, where the plaintext exists                                                                                                                        |
+| `fetchCollections(templateConfig, pubModule, rpcs, gateway, archiveCid?)`              | templateConfig  | `{ collections, drift, skips }` — one enumeration read (the archive when its pointer is set, otherwise `fetchByPublication`), caches in `allDeals`, filters per-collection in-memory (Lit fetch-budget fix; previously one `getAgreements` call per collection). An encrypted item is judged only on the fields it exposes in the clear (`id`, `author`, `locale`, `parent`, `position`, `postType`, dates, `tags`, `attributes`, `publication`): a filter on a private field (`title`, `slug`, `custom`, `content`) is deferred and applied in `render/main.ts` after `mergeDecrypted`, where the plaintext exists                                                                                                                        |
 | `renderHTML(config, templateConfig, templateData)`                                    | —               | `string` (HTML)                                                                                                                                                                                                                                                                                             |
 | `addAndSignMetadata(id, html, protocolInfo, contentInfo?)`                            | —               | `string` (HTML + signed JSON-LD)                                                                                                                                                                                                                                                                            |
 | `canPublish(authorSafe, pubModule, proof, digest, verifyProof, rpcs?)`                 | —               | `boolean` (the module's canPublish ∧ the proof verifies with the named author Safe) — the **add** gate, asked at most once per call, when a publish adds a path that does not yet carry the incoming genesis; never asked on a preview                                                                                                                                                                        |
@@ -833,7 +843,8 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
   on Base at `0x0CbCB9FbbEA0A8DE0547fDb5389b24edB447873F`. The readers read the document there; a
   publication's records module keeps its `manifest_version` pin and the `config` record the render
   reads for the publication's config CID.
-- **Read cost and gate ordering.** Every action starts with `getManifest` — one `getManifest()` on
+- **Read cost and gate ordering.** Every action except `encrypt`, `decrypt` and `render-dev` starts
+  with `getManifest` — one `getManifest()` on
   the hardcoded module — and discovery takes its factory from that document, so there is no
   separate factory read and nothing to reconcile. An action that gates after discovery pays the
   document read before the gate: one request, where `main` paid the full walk.
@@ -854,7 +865,7 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
   `getManifest()` on `MANIFEST_MODULE`
   (`0x0CbCB9FbbEA0A8DE0547fDb5389b24edB447873F`, `libs/protocol.factory.ts`), the Base module
   `release.ts` writes to. That constant is the one place a redeploy can drift: point it at a
-  retired module and the read reverts or answers empty, so **every action fails** with
+  retired module and the read reverts or answers empty, so **every action that reads it fails** with
   `manifest: cannot read the current version on …` and no other trace. Change the constant with the
   module redeploy, and keep it in step with `shared/src/protocol/constants.ts`
   (`MANIFEST_MODULE_ADDRESS`).
@@ -962,7 +973,7 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
   options and records `proof.canonicalization`; a page without the marker verifies under the legacy
   canonicaliser, byte-identically. `update/verify.ts` selects by the marker, so both schemes live at
   once.
-- **Dead code:** `__renderer/`, most dag/cbor helpers in `ipfs.factory.ts`,
+- **Dead code:** most dag/cbor helpers in `ipfs.factory.ts`,
   `processBase`/commented base-merge in `render/data.ctrlr.ts`.
 
 ## Safe-to-change vs do-not-touch
@@ -998,7 +1009,7 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
 | private-field filter on an encrypted collection item | `press/actions/src/render/data.ctrlr.test.ts` | ✅ | an encrypted item survives a `title` filter for the post-decrypt pass, still fails a `postType` filter, and a plaintext item keeps the single pre-decrypt filter |
 | `update` gate classification (REFRESH vs ADD, remove as repair, reset via `canReset`, preview) | `press/actions/src/update/page-gate.test.ts` | ✅ | one destination read per job, reused by the gate and the refresh check; `canPublish` asked once per request, never for a removal; a removal whose `replacedBy` is in no job of the call is skipped and traced (batching rides on this rule) |
 | `update` budget + fail-closed reads | `update/requests.test.ts`, `reset.test.ts`, `root-txt.test.ts`, `revoke-retry.test.ts`, `verify.sanitize.test.ts`, `verify.chain.test.ts` | ✅ | requests counted per path (four pages fit, five do not); a preview writes no contenthash; an unreadable destination is re-asked once, then refused — never treated as free; `sanitizeRemovePath` refuses traversal and the reserved roots; a failed copy of the previous root says the tree must be rebuilt; the pointer is read once per call |
-| INV-append / `makeOffer` / `hasAgreement` on-chain gating (the trust boundary)      | —                                        | ⛔ **missing**        | no `.t.sol`, no Hardhat tests under `protocol/`. The genesis-author append gate (INV-append) is entirely untested on-chain.                                                                                                                                                                                                                                                                                       |
+| INV-append / `makeOffer` / `hasAgreement` on-chain gating (the trust boundary)      | —                                        | ⛔ **missing**        | the module's Hardhat suite has no test for the genesis-author append gate (its `makeOffer` test is a happy path); INV-append is untested on-chain.                                                                                                                                                                                                                                                                                       |
 | INV-8 desync (records-updated-but-group-not, and inverse)                      | —                                        | ⛔ missing            | flagged as a contract test in §Test seams; not authored                                                                                                                                                                                                                                                                                                                                                           |
 | GAP-2 canonicalization (nested-key tamper → verify fail; legacy pages still verify) | `update/verify.canonicalization.test.ts` | ✅ | a frozen legacy page is the oracle; a nested field the legacy scheme ignored invalidates a JCS signature |
 | determinism (frozen clock: `metadata.ts` `new Date()`, `update` `Date.now()`)  | —                                        | ⛔ missing            | output CIDs non-deterministic; no clock injection                                                                                                                                                                                                                                                                                                                                                                 |
