@@ -57,7 +57,6 @@ const PUBLICATION = 'test.soul2soul.eth';
 
 interface CapturedItem {
   public: { mediaType: string; author: string };
-  proof: { signer: string; scheme?: string; signature: string };
   bodies: Record<string, string>;
 }
 
@@ -120,10 +119,9 @@ describe('authorWrite signs a folder as a collection', () => {
     const payload = addToKubo.mock.calls[0]?.[0] ?? '';
     const item = JSON.parse(payload) as CapturedItem;
     expect(item.public.mediaType).toBe(COLLECTION_MEDIA_TYPE);
-    // The authorship proof is the author Safe's, not the EOA that owns it.
+    // Authorship is the author Safe's, not the EOA that owns it.
     expect(item.public.author).toBe(SAFE);
-    expect(item.proof.scheme).toBe('erc1271');
-    expect(item.proof.signer).toBe(SAFE);
+    expect(item).not.toHaveProperty('proof');
 
     const body = JSON.parse(item.bodies[S2S_BODIES_KEY] ?? '{}') as CapturedBody;
     expect(body.collection?.slug).toBe('book');

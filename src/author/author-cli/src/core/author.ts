@@ -497,14 +497,7 @@ export async function authorWrite(
   );
   const authorSigner = ctx.safeAuthorSigner(author.address);
   await authorSigner.assertCanSign();
-  const signedItem = await buildSignedContentItem(
-    pub,
-    body,
-    ctx.signer,
-    encryptFn,
-    author.address,
-    authorSigner,
-  );
+  const signedItem = await buildSignedContentItem(pub, body, encryptFn, author.address);
 
   const objectId = parsed.genesis ?? signedItem.objectId;
   // 2-space JSON.stringify is load-bearing: filecoin-pin builds the CAR from
@@ -907,7 +900,7 @@ async function assertStoredItemEncrypted(
  * distinguishable from the outside: `plaintextHash` is computed over the
  * canonical plaintext before `encryptFn` runs
  * (`shared/src/identity/sign-content.ts:53-73`), so both revisions share
- * `objectId`, `plaintextHash` and therefore the author's signature — only the
+ * `objectId` and `plaintextHash` — only the
  * body (and its `encryption` flag) differ. The previous item's flag is the only
  * trustworthy record; it is read from the CID the last upload recorded.
  *

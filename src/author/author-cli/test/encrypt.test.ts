@@ -90,7 +90,7 @@ const AUTHOR_ADDR = '0x2222222222222222222222222222222222222222';
 // the retired spelling now.
 const AUTHOR = AUTHOR_ADDR;
 
-/** A TypedDataSigner that produces a well-formed dummy signature (no keys). */
+/** A TypedDataSigner for the context; the write path no longer signs with it. */
 const fakeSigner = {
   getAddress: () => AUTHOR_ADDR,
   signTypedData: () => Promise.resolve('0x' + '33'.repeat(65)),
@@ -262,7 +262,7 @@ describe('buildEncryptFn', () => {
       { encryption: true },
     );
 
-    const item = await buildSignedContentItem(pub, body, fakeSigner, fn, AUTHOR);
+    const item = await buildSignedContentItem(pub, body, fn, AUTHOR);
 
     expect(item.encryption).toBe(true);
     expect(bodyForKey(item)).toBe(CIPHER);
@@ -300,7 +300,7 @@ describe('buildEncryptFn', () => {
     const fn = buildEncryptFn({ config: { lit: {} }, protocolInfo: {}, lit: { encrypt: vi.fn() } }, {
       encryption: false,
     });
-    const item = await buildSignedContentItem(pub, body, fakeSigner, fn, AUTHOR);
+    const item = await buildSignedContentItem(pub, body, fn, AUTHOR);
     expect(item.encryption).toBe(false);
     expect(JSON.parse(bodyForKey(item) ?? '')).toMatchObject({ title: 'Hello' });
   });
@@ -507,7 +507,7 @@ describe('LitService.encrypt executes the bundle fetched by CID', () => {
       { config: { lit: { usageKey: 'usage-key' } }, protocolInfo: { pkp: PKP }, lit: svc },
       { encryption: true },
     );
-    const item = await buildSignedContentItem(pub, body, fakeSigner, fn, AUTHOR);
+    const item = await buildSignedContentItem(pub, body, fn, AUTHOR);
     expect(item.encryption).toBe(true);
     expect(bodyForKey(item)).toBe(cipher);
   });

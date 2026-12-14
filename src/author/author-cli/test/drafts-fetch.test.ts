@@ -156,18 +156,12 @@ async function fullItem(): Promise<StoredDraftItem> {
       content: string;
       custom: Record<string, string>;
     };
-    signedItem = buildSignedContentItem(PUB_INPUT, body, SIGNER, noOpEncrypt, SAFE).then(
+    signedItem = buildSignedContentItem(PUB_INPUT, body, noOpEncrypt, SAFE).then(
       (signed) => signed as unknown as StoredDraftItem,
     );
   }
   return signedItem;
 }
-
-/** The signer `buildSignedContentItem` needs; the signature itself is not under test. */
-const SIGNER = {
-  getAddress: () => AUTHOR,
-  signTypedData: () => Promise.resolve(`0x${'33'.repeat(65)}`),
-};
 
 interface Captured {
   out: CliOut;
@@ -507,7 +501,7 @@ describe('buildDraftNote', () => {
       creationDate: 1700000000,
       modifiedDate: 1700000600,
     });
-    const rebuilt = await buildSignedContentItem(pub, body, SIGNER, noOpEncrypt, SAFE);
+    const rebuilt = await buildSignedContentItem(pub, body, noOpEncrypt, SAFE);
 
     // Public metadata: the whole stored block, field for field — post type,
     // locale, tags, parent, position, base, label, and the plaintext hash that
