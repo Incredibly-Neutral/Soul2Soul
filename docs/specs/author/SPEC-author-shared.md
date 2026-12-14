@@ -93,5 +93,6 @@ design worse, and the existing seams are the whole permitted surface.
   concatenate, when building preview/prod URLs.
 - **`runFilecoinLeg` fails open by design** — an unresolvable publication degrades to a warning, so an
   upload never fails on the durability leg. Do not "fix" that into a throw without checking the hosts.
-- **`authoring/` is not the identity layer.** Signing lives in `shared/src/identity/`
-  (`jcs`, `sign-content`, `verify-content`, `contract-id`); the `authoring/` module never signs.
+- **`authoring/` is not the identity layer.** The EIP-712 digest and the body hash live in
+  `shared/src/manuscript/identity/` (`jcs`, `sign-content`, `signing-view`, `verify-content`,
+  `contract-id`); the `authoring/` module builds neither.

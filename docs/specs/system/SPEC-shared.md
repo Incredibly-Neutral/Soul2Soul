@@ -78,11 +78,11 @@ Key design decisions (from HANDOFF-content-item):
   `objectId`; the publication module's `authorOf(genesis)` and the append's `Entry.author` are the
   authorisation. The EIP-712 type list still defines the digest, so the public part is hashed field
   by field through it. One field is deliberately outside that list — `label`, on a v2 public part, absent from `S2S_TYPES_V2`. It changes neither the objectId nor the digest, both of which are the same bytes with it and without it. It is a display name for a listing, resolved by whoever displays the manuscript as `label ?? genesis` and never stored resolved. Nothing may depend on it — no gate, index, cache key or identity — and a relayer may rewrite it, which is why it stays outside the digest. The exception and its cost: [ADR-003](../../adr/ADR-003-label-is-unsigned.md). A second unsigned field needs its own ADR.
-- **`specVersion` selects the struct.** A `'2'` envelope verifies under `S2S_TYPES_V2` with `creationDate`/`modifiedDate`; anything else stays under `S2S_TYPES` with `createdAt`, so a v1 digest still reproduces.
+- **`specVersion` selects the struct.** A `'2'` envelope computes its digest under `S2S_TYPES_V2` with `creationDate`/`modifiedDate`; anything else under `S2S_TYPES` with `createdAt`, so a v1 digest still reproduces.
 - **The body is outside the digest.** `plaintextHash` commits the plaintext instead.
-- **`objectId` = EIP-712 digest** of `public`, available pre-upload, pre-CID. It is the item's identity and the value the chain record ties to its author; it is not a signature.
+- **`objectId` = EIP-712 digest** of `public`, available pre-upload, pre-CID. It is the item's identity; the chain records its CID and, for a first version, the digest itself is the genesis id.
 - **`author` is the author Safe's bare `0x` address**, not a `did` string. The address is the identity; any prefix around it is decoration, so there is none.
-- **One body per key holder.** `bodies` is keyed by whose key it is: `s2s` is the protocol PKP's, and every item carries that entry. The layout leaves room for a publication with its own key to add its own ciphertext beside it, which needs no new signature; only the press's entry is written today. The envelope is unchanged, so `objectId`, `plaintextHash` and the EIP-712 type hash are the same bytes as a single-`body` item's. Read it with `bodyForKey(item)` / `itemBodies(item)` (default key `s2s`), never `item.body`: a body-less item is `malformed-item`.
+- **One body per key holder.** `bodies` is keyed by whose key it is: `s2s` is the protocol PKP's, and every item carries that entry. The layout leaves room for a publication with its own key to add its own ciphertext beside it, which changes neither the digest nor the chain record; only the press's entry is written today. The envelope is unchanged, so `objectId`, `plaintextHash` and the EIP-712 type hash are the same bytes as a single-`body` item's. Read it with `bodyForKey(item)` / `itemBodies(item)` (default key `s2s`), never `item.body`: a body-less item is `malformed-item`.
 - **`tags`/`attributes`** live in the digested public part. **`title`/`slug`/`content`/`custom`** live in the body.
 
 ### Collection bundle types
@@ -158,7 +158,7 @@ On the page, the author identifier is a JSON-LD `PropertyValue` node naming a CA
 | `ens/` | ENS abi + helpers (namehash, node) | shared `node` convention (INV-6) |
 | `ipfs/`, `pin/` | IPFS add/cat/dag + pinning | client-side counterpart to in-action `ipfs.factory` |
 | `metadata/` | `S2SContentInfo` type (+ client-side provenance helpers) | signing itself is in the action (`render/metadata.ts`, INV-5) |
-| `identity/` | **NEW** — sign-content, verify-content, JCS canonical JSON | EIP-712 digest construction and body-hash verification. `buildContentItem` computes the body hash and objectId and encrypts; it takes the author address and does not sign. `SafeSignatureSigner` still carries the Lit action-auth signature; no typed-data signer is wired into the content builder. |
+| `identity/` | **NEW** — sign-content, verify-content, JCS canonical JSON | EIP-712 digest construction and body-hash verification. `buildContentItem` computes the body hash, the objectId and the encryption from raw inputs, given the author address. The Lit action-auth signature stays in `SafeSignatureSigner`. |
 | `helpers/` | `withRetry`, `callWithTimeout` | |
 | `eth-rpc/` | RPC helpers |
 | `cid-view/` | **NEW** — the unified "all CIDs a publication uses" inventory + per-CID retrievability monitoring (dedicated section below) | exported wholesale via the `./safe-app` entry; collectors + coordinator + parser + ipfs-check client |

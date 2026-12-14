@@ -78,7 +78,7 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
   `publication/publish.ts publishToPublication`): `parseNote` → `{contentId, encryption, title, slug,
   label, content, summary, custom}` → **no encryption step**: `buildContentItem` is passed
   `noOpEncrypt` (`content.ctrlr.ts:174`), so the body is stored as a plain JSON string and
-  `S2SContentItem.encryption` comes out `false` — `shared/src/identity/sign-content.ts:104` derives
+  `S2SContentItem.encryption` comes out `false` — `shared/src/manuscript/identity/sign-content.ts` derives
   the flag from the encrypt function's identity, not from the frontmatter (which `parseNote`
   parses into `encryption` and nothing here acts on) → `uploadToKubo(item, kuboUrl)` →
   `makeOffer(objectId, cid)` (the single append+deal tx in V2 — no separate grant tx) → if

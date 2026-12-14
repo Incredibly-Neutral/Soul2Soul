@@ -16,7 +16,7 @@ encrypted: true
 
 In the white paper, the manuscript is what an author offers a publication and what the press turns into pages. The author authorizes it and encrypts it to the press's key, leaving a few details, such as its tags, public so a publication can sort what it is offered. A revision is a new authorized version, and every version is recorded. Since no one but the author can change it, a page that points back to its manuscript shows exactly what the author wrote. [White paper, section 2: The manuscript](https://polyphony.eth.link/manuscript)
 
-In Soul2Soul, a manuscript is a JSON object with a public part, which anyone can read, and a body, which the author can encrypt. The author's Safe authorizes the public part on chain, and the object is stored at its content address. The format is shared: every writing tool produces it, every publication reads it, and the renderer builds pages from it, so nothing about a manuscript depends on the tool that made it.
+In Soul2Soul, a manuscript is a JSON object with a public part, which anyone can read, and a body, which the author can encrypt. The author's Safe records the item's CID on chain, and the object is stored at its content address. The format is shared: every writing tool produces it, every publication reads it, and the renderer builds pages from it, so nothing about a manuscript depends on the tool that made it.
 
 ## Format: a JSON object
 
@@ -39,7 +39,9 @@ interface S2SPublicContent {
   locale: string;             // language
   creationDate: number;       // unix seconds, when the first version was recorded
   modifiedDate: number;       // unix seconds, when this version was recorded
-  tags: string[];
+  base?: string;              // a base URL for rendering, when one is set
+  tags: string[];             // digested as a keccak hash of the canonical list
+  attributes?: Record<string, unknown>; // digested the same way, when present
   plaintextHash: string;      // keccak256 of the body before encryption
   label?: string;             // a short public name; left out of the digest
 }
