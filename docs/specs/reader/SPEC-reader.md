@@ -54,13 +54,14 @@ comparing them proves nothing.
 Read against `src/reader/`, `src/shared/src/cid-view`, `src/press/actions/src/update/verify.ts`,
 `src/publication/ens-contracts`.
 
-The name layer is three contracts in `src/publication/ens-contracts/src`: `ENSL2nRecords`, the
-records contract (`ENSSubdomainRecordsContract`), with `ENSResolverDirect` and `ENSResolverWithCCIP`
-(`ENSResolverWthCCIP`) over it. The name is an ENS name on Ethereum mainnet, so the record lives
-there too: the records contract is deployed on mainnet, and a record is read in the same block as
-the name that points at it. `ENSResolverDirect` is what the name points at. It calls `getText` on
-the records contract and answers in that block, with no `OffchainLookup`, no callback and no
-gateway.
+The name layer is four contracts in `src/publication/ens-contracts/src`: `ENSOpenSubdomainRegistry`,
+which hands out subdomains of `soul2soul.eth`, `ENSL2nRecords`, the records contract
+(`ENSSubdomainRecordsContract`), `ENSResolverDirect`, and `ENSResolverWithCCIP`
+(`ENSResolverWthCCIP`). The name is an ENS name on Ethereum mainnet, so the record lives there too:
+the registry and the records contract are deployed on mainnet, and the record is read in the same
+block as the name that points at it. `ENSResolverDirect` is what the name points at. It calls
+`getText` on the mainnet records contract and answers in that block, with no `OffchainLookup`, no
+callback and no gateway. `ENSResolverWithCCIP` holds a separate records contract on Base.
 
 The domain holds one package: a CCIP-read gateway that relays a call to the chain its RPC list
 names. It is a relay — it decodes an `(address, bytes)` pair, calls that address with that data, and
@@ -68,8 +69,9 @@ returns the result. It makes no decision and checks no signature, and it will re
 handed, not only its own publication's. Its RPC list is Base. `ENSResolverWithCCIP` names a
 `baseRecordsContract` on that chain and reverts `OffchainLookup` with that address and the `getText`
 calldata; the gateway forwards it, and the callback decodes the answer without checking a
-signature. The Base store receives no writes, so the CCIP path answers from a record that does not
-change and cannot be a reader's path to a current record.
+signature. The Base records contract behind C5 receives no writes, so the CCIP path answers from a
+record that does not change and cannot be a reader's path to a current record. The publication's own
+records module is a different store on the Safe's chain and takes `setRecord` writes.
 
 Records live on mainnet because the name does. ENS resolves a name on the chain the name is on, and
 the record is a text record held by that name. A record kept on another chain reaches a resolver in
@@ -113,11 +115,11 @@ Everything else a reader needs lives outside this folder, and mostly inside the 
   membership — the code that reads the tree (`shared/src/cid-view/tree.ts`) lists what a root
   contains; it does not verify a page against it. The name-to-root step has a form that answers from
   the chain the record lives on: `ENSResolverDirect` calls `getText` on the L1 records contract in
-  the same block. The CCIP form answers from `ENSResolverWithCCIP`'s `baseRecordsContract` on Base,
-  a store that receives no writes, and its `OffchainLookup` callback `abi.decode`s the HTTP response
-  without checking a signature; a reader on that path trusts whichever gateway the resolver names
-  and reads a record that cannot be current. No reader tool in this repo verifies either path end to
-  end.
+  the same block. The CCIP form answers from `ENSResolverWithCCIP`'s `baseRecordsContract`, a Base
+  records contract that receives no writes, and its `OffchainLookup` callback `abi.decode`s the HTTP
+  response without checking a signature; a reader on that path trusts whichever gateway the resolver
+  names and reads a record that cannot be current. No reader tool in this repo verifies either path
+  end to end.
 - **READER-3's check exists, but only inside the press.** Before accepting a page the update action
   verifies the page's press signature, that the page has not been tampered with, and that the
   manifest it carries is well formed — exactly what READER-3 asks a reader to be able to do, done by
@@ -138,8 +140,8 @@ Everything else a reader needs lives outside this folder, and mostly inside the 
 
 - **Who the reader is, in practice.** An ENS-aware client reads the name and its record on
   mainnet, where the direct resolver answers in the same block. The CCIP form is not a fallback for
-  a client that cannot read mainnet: it answers from a Base store that receives no writes, so it
-  cannot return a current record. Whether ordinary ENS-aware wallets and browsers resolve through
-  the direct resolver, or whether reading through a bespoke tool is the real path, decides how much
-  of this chapter any reader will ever exercise — and it is not a question the repository can
-  answer.
+  a client that cannot read mainnet: it answers from the Base records contract behind C5, which
+  receives no writes, so it cannot return a current record. Whether ordinary ENS-aware wallets and
+  browsers resolve through the direct resolver, or whether reading through a bespoke tool is the
+  real path, decides how much of this chapter any reader will ever exercise — and it is not a
+  question the repository can answer.

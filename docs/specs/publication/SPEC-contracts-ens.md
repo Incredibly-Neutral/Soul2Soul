@@ -22,7 +22,9 @@ publication. Reusable as a standalone "neutral hosting" primitive.
 The actions read C3's address from `RECORDS_ADDRESS` in `src/press/actions/src/libs/records.ts` and
 write on `RECORDS_CHAIN` (`L1`); the manifest's `ensRecords` field names the Base deployment, not the
 address the write path uses. Reader-side tooling reads `getText` on the same mainnet contract
-directly (`src/publication/safe-app/src/lib/records.ts`). The actions' PKP must be `authorizedCaller` on C3 (INV-12). Shared conventions:
+directly in the safe app (`src/publication/safe-app/src/lib/cid-view/context.ts`,
+`components/s2s-app.ts`, `components/s2s-website-tree-tab.ts`); the shared `cid-view` layer is
+transport-agnostic, and its own comments still describe an L2 (Base) read. The actions' PKP must be `authorizedCaller` on C3 (INV-12). Shared conventions:
 `node = namehash(name)`, key `contenthash_wrapped` (INV-6).
 
 ## Cross-chain identity requirement
@@ -42,7 +44,7 @@ The L1 store the published **site root** lives in: `textRecords[node]["contentha
 |---|---|---|
 | `setText(node,key,value)` / `setAddress` / `batchSetRecords` | `onlyAuthorized` (authorizedCallers ∨ owner) | **the PKP writes the root here** |
 | `authorizeCaller(addr,bool)` | owner ∨ `protocolAddress` | grants write rights; the L1 deploy script prints the call and no script in this tree makes it |
-| `getText(node,key)` / `getAddress` / `getRecords` | view | C6 reads `getText` and `getAddress` in-block; the CCIP resolver path can read all three |
+| `getText(node,key)` / `getAddress` / `getRecords` | view | C6 reads `getText` and `getAddress` in-block; the CCIP resolver path encodes `getText` only |
 
 **INV-12:** the PKP eth address must be an `authorizedCaller` here, *in addition to* the Lit group
 permission (INV-8). The grant is `authorizeCaller(pkp.ethAddress,true)`, and the L1 deploy script
@@ -61,16 +63,17 @@ Owns wrapped `soul2soul.eth`. `registerSubdomain(label, owner)` is **free/permis
 
 ### C5 — `ENSResolverWthCCIP` (`ENSResolverWithCCIP.sol`, L1) — the CCIP path
 
-ENSIP-10 wildcard resolver. `resolve(name,data)` namehashes the DNS name, then for `contenthash`
-(and `addr`) reverts `OffchainLookup(rpcUrls, encode(baseRecordsContract, getText(node, key)))`,
-where `baseRecordsContract` is a Base deployment of the records contract fixed at construction. The
-client calls the **`ccip_gateway`**, which `eth_call`s `getText` on that Base contract and returns
-the value; the callback decodes it. The Base store receives no writes, so this path does not return
-a current record. **Wrapped names use `_wrapped`-suffixed keys** — origin of the literal
-`contenthash_wrapped` (INV-6).
+ENSIP-10 wildcard resolver. `resolve(name,data)` namehashes the DNS name, then reverts
+`OffchainLookup(rpcUrls, encode(baseRecordsContract, getText(node, key)))` for every selector it
+serves: `contenthash`, `addr`, `text` and `name`. `baseRecordsContract` is a Base deployment of the
+records contract fixed at construction. The client calls the **`ccip_gateway`**, which `eth_call`s
+`getText` on that Base contract and returns the value; the callback decodes it. The Base records
+contract behind C5 receives no writes, so this path does not return a current record. **Wrapped
+names use `_wrapped`-suffixed keys** — origin of the literal `contenthash_wrapped` (INV-6).
 
 **Gotchas:** contract name misspelled `ENSResolverWthCCIP`. Generic `text(bytes32,string)` is
-**stubbed** (hardcoded `"default"` key); only contenthash/addr resolve correctly on this resolver.
+**stubbed** (hardcoded `"default"` key), and the text branch of `resolve` uses that key too, so a
+generic text lookup ignores the key it was given. Contenthash, name and addr resolve correctly.
 Custom contenthash codec (no dag-pb byte) → only C5, C6 and the gateway resolve reliably; generic ENS
 tooling may not.
 
@@ -92,8 +95,8 @@ needs no EIP-3668 support.
 `updateEvm` `toHexString(cid)` → `evmWrite setText(node,"contenthash_wrapped")` on **C3** with the
 **PKP** (needs INV-8 group **and** INV-12 authorizedCaller) → read: client → **C6** `resolve` →
 `getText` on **C3** in the same block → `contenthashToIPFS` decode → IPFS fetch. The C5 + `ccip_gateway`
-pair reads the same node from a Base store that receives no writes, so it returns a record that does
-not change and is not a current-record read path. `node = namehash(publication)`. Codec custom &
+pair reads the same node from the Base records contract behind C5, which receives no writes, so it
+returns a record that does not change and is not a current-record read path. `node = namehash(publication)`. Codec custom &
 unversioned (SPEC-00 Q3 / SPEC-protocol-actions).
 
 ## Invariants this component preserves
