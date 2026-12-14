@@ -33,10 +33,9 @@ Neither contract gates anything. `canPublish` stays in
 [`SPEC-gates.md`](../gates/SPEC-gates.md); nothing there calls this module. The gap it was built to
 close — “the signer must be an owner of the author Safe” is present tense, and content outlives the
 key that signed it — is now closed by the proof itself: the author Safe answers ERC-1271 over its
-current threshold, so the Safe's identity does not move when its owners do. The module and guard stay
-installed and keep recording eras; a gate reports the module's address when it finds one and decides
-nothing from it. The history is read by `s2s signer history` and by anyone asking who held a Safe at a
-block, not by admission.
+current threshold, so the Safe's identity does not move when its owners do. A gate reports the
+module's address when it finds one and decides nothing from it. The history is read by `s2s signer
+history` and by anyone asking who held a Safe at a block, not by admission.
 
 ## Does the Safe offer a hook on owner rotation?
 
