@@ -1454,6 +1454,8 @@ never upgraded in place, and the old ones stay on chain. The records module is n
 migration: its address is recorded by the author factory on the first create and does not move
 with the drafts implementation.
 
+A Safe that already has an enabled owner-history module moves that generation too.
+
 The order is fixed.
 
 1. **Create the predicted drafts module when it has no code.** A create is permissionless and
