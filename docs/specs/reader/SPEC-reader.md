@@ -57,12 +57,14 @@ Read against `src/reader/`, `src/shared/src/cid-view`, `src/press/actions/src/up
 The domain holds one package: a CCIP-read gateway that relays a name resolution to the chain its
 RPC list names. It is a relay — it decodes an `(address, bytes)` pair, calls that address with that
 data, and returns the result. It makes no decision and checks no signature, and it will relay any
-call it is handed, not only its own publication's. Its RPC list is Base, so it serves the
-cross-chain resolver; the records contract itself lives on mainnet.
+call it is handed, not only its own publication's. Its RPC list is Base, so it serves the older
+CCIP resolver. That resolver still names its `baseRecordsContract`, while writes now go to the L1
+records contract, so the CCIP path returns records that no longer change.
 
-`src/publication/ens-contracts` also carries `ENSResolverDirect`, the resolver that reads the
-records contract on mainnet in the same block and never emits `OffchainLookup`. Everything else a
-reader needs lives outside this folder, and mostly inside the press.
+`src/publication/ens-contracts` also carries `ENSResolverDirect`, the resolver that reads the L1
+records contract in the same block and never emits `OffchainLookup`. That is the path that sees
+current writes. Everything else a reader needs lives outside this folder, and mostly inside the
+press.
 
 ## Readings
 
@@ -93,12 +95,13 @@ reader needs lives outside this folder, and mostly inside the press.
 
 - **READER-2 has no verifier.** Nothing in the tree takes a page and the recorded root and checks
   membership — the code that reads the tree (`shared/src/cid-view/tree.ts`) lists what a root
-  contains; it does not verify a page against it. The name-to-root step has two forms.
-  `ENSResolverDirect` reads the records contract on mainnet in the same block, so the answer comes
-  from the chain the record lives on. The CCIP-Read form returns the gateway's answer: its
-  `OffchainLookup` callback `abi.decode`s the HTTP response and returns it, with no signature to
-  check, so a reader on that path trusts whichever gateway the resolver names. No reader tool in
-  this repo verifies either path end to end.
+  contains; it does not verify a page against it. The name-to-root step has a working form and a
+  legacy one. `ENSResolverDirect` reads the L1 records contract in the same block, so the answer
+  comes from the chain the record lives on. The CCIP-Read form answers from the resolver's
+  `baseRecordsContract` on Base, which no longer receives writes, and its `OffchainLookup` callback
+  `abi.decode`s the HTTP response without checking a signature. A reader on that path trusts
+  whichever gateway the resolver names and sees stale records. No reader tool in this repo verifies
+  the working path end to end.
 - **READER-3's check exists, but only inside the press.** Before accepting a page the update action
   verifies the page's press signature, that the page has not been tampered with, and that the
   manifest it carries is well formed — exactly what READER-3 asks a reader to be able to do, done by

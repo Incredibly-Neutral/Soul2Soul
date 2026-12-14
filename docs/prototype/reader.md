@@ -24,7 +24,7 @@ The name lives on ENS, on Ethereum mainnet, and so does its record. Every build 
 
 ## Lookup: the resolver reads the record
 
-The resolver on mainnet reads the record on mainnet and answers in the same block. No gateway sits between the name and what it points to, so a reader that can read mainnet checks the answer itself. The CCIP-Read form and the gateway we host at `ccip.transport-union.dev` remain for the cross-chain path; on that path nothing on mainnet checks the gateway's answer, so whoever controls it can point a name at any root.
+The direct resolver on mainnet reads the record on mainnet and answers in the same block. No gateway sits between the name and what it points to, so a reader that can read mainnet checks the answer itself. The older CCIP-Read resolver still points at a Base records contract that receives no new writes, and the gateway we host resolves on Base, so that path returns stale records.
 
 ## Site: through eth.limo and eth.link
 
