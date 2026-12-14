@@ -89,7 +89,8 @@ type ActionResult<T> =
   | { ok: false; action: string; error: string; trace: any[] };
 ```
 
-Discriminated on `ok`; `action` is the producer (`"prep"|"render"|"evm-update"`). `trace` is on
+Discriminated on `ok`; `action` is the tag the action emits (`"prep"|"render"|"single"|"evm-update"`;
+the render action emits `render` on success and `single` on failure). `trace` is on
 **both** branches → survives a throw. Per-action `<A>Input`/`<A>Data` interfaces also live in
 `types.ts`; `Data` is the `T`. Types re-export through `@s2s/soul2soul-shared/lit-actions`
 (zod-free, INV-7).
@@ -269,7 +270,12 @@ decryption, or when the genesis is out of force for this mode.
 7. `initTemplateData(...)` → decrypts body if `body.encryption` (a publish gates on `hasAgreement`
    for the genesis, the renderer's GATES-3; a preview admits an agreed genesis for everyone and an
    offered one only through `canPreview`); sets `revoked`
-8. if not revoked: `fetchCollections` → per-item `decrypt` (a publish gates on `hasAgreement`; a
+8. if the job is a triggered id, the page has a path and decryption did not already mark it
+   revoked: `isRevokedByAgreementState(signerId, publicationModule, rpcs, preview)`. A publish
+   revokes when `hasAgreement` is false. A preview reads the module's `safe()` and then one
+   `canRead(genesis, safe)`, which answers agreement-or-offer in a single execution, and revokes
+   on a definitive false. A failed read revokes nothing
+9. if not revoked: `fetchCollections` → per-item `decrypt` (a publish gates on `hasAgreement`; a
    preview gates on `hasAgreement` first, then `canPreview` for an offer; one decrypt per
    `(genesis, cid)`) →
    `renderHTML` → `addAndSignMetadata` (the colophon; PKP sign unless
@@ -278,11 +284,6 @@ decryption, or when the genesis is out of force for this mode.
    fetch of a referenced partial, and an empty render each fail the job here (fatal `template`
    availability entry). A failed signature fails a publish; an unsigned preview skips only the key
    read and emits the signatureless colophon
-9. if the job is a triggered id and the page has a path: `isRevokedByAgreementState(signerId,
-   publicationModule, rpcs, preview)`. A publish revokes when `hasAgreement` is false. A preview
-   reads the module's `safe()` and then one `canRead(genesis, safe)`, which answers
-   agreement-or-offer in a single execution, and revokes on a definitive false. A failed read
-   revokes nothing
 10. a revoked job: `job.revoked = true`, empty html/path
 
 **Network/chain:** ETHEREUM+BASE reads (modules, config, gates), the publication module and IPFS
@@ -630,8 +631,9 @@ freshly published post appears in home's `posts` collection). **Ripple + collect
 the ripple says "re-render home"; home's collection says "list the latest posts."
 
 **Behavioral gotcha:** ripples expand **only** for `contentIds.length === 1`. A bulk render
-(multiple ids) skips cascade expansion — a full render already covers the dependent pages, so
-publishing N>1 items in one batch does _not_ trigger a `home` re-render on its own.
+(multiple ids) renders exactly the ids it was given and skips cascade expansion, so publishing N>1
+items in one batch does _not_ trigger a `home` re-render unless the caller names the destination
+id too.
 
 _Doc drift:_ `action-flow-diagram.md` describes ripples via `getRipplesOnce` from OrbisDB — stale
 (Ceramic era), same drift noted in SPEC-00 Q5. The action path reads the publication module
@@ -781,7 +783,8 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
   for, `V0_1`, never the patch and never `x.y.z`; a contract refactor moves that name, and a
   document bump inside `0.1` does not, because the module is not redeployed when the document
   moves. `release.ts` takes the version from its argument and files the document under it.
-  The first document is `0.1.0`; the line is at `0.1.5`.
+  The first version filed on the module is `0.1.1`; `0.1.0` is the records-module document the
+  migration copies. The line is at `0.1.5`.
 - **The manifest has its own kind, and its own module (2026-11-17; deployed).**
   `src/manifest/src/S2SManifestModuleV0_1.sol` is the document's contract, in its own package beside the
   contracts: `pnpm compile`, `pnpm test` and the five scripts (`deploy:impl`, `set:impl`,
@@ -825,7 +828,8 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
   a migration is an upgrade.
   **State:** the contract compiles, has twelve node tests in `src/manifest/test`, and is deployed
   on Base at `0x0CbCB9FbbEA0A8DE0547fDb5389b24edB447873F`. The readers read the document there; a
-  publication's records module keeps only its `manifest_version` pin.
+  publication's records module keeps its `manifest_version` pin and the `config` record the render
+  reads for the publication's config CID.
 - **Read cost and gate ordering.** Every action starts with `getManifest` — one `getManifest()` on
   the hardcoded module — and discovery takes its factory from that document, so there is no
   separate factory read and nothing to reconcile. An action that gates after discovery pays the
@@ -833,11 +837,14 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
   A read costs one request per RPC URL tried, so a second URL adds a request only where the earlier
   one fails. Nothing is otherwise retried in-session; the single exception is the remove check's
   repeat of `hasAgreement` (above), which bypasses the cache by design. Most of these reads are L2 and the walk is L1. The
-  isolated bounds below assume one URL per chain. `getDomainOwnerAndModules` at most 6 (2 walk, one
-  `moduleAddress` per kind, one `evmGetCode` per non-zero answer); `getManifest` 1. Per action that
-  is a fixed prologue, one URL per chain: prep, render, update, maintain-cache and repoint-archive
-  7 each (the document read plus at most 6 for discovery).
-  Against `main`: prep 6 → 7, render 11 → 7, and update, maintain-cache and repoint-archive 12 → 7.
+  isolated bounds below assume one URL per chain. `getDomainOwnerAndModules` costs 4 when both L2
+  batches answer and the factory names at least one module: 2 ENS reads, 1 batch for both
+  `moduleAddress` reads, 1 batch (or solo loop) for the `getCode` reads. A wholly refused batch
+  falls back to the per-kind, per-URL loop, so one refusal costs 6 and two cost 8. `getManifest` 1. Per action
+  that is a fixed prologue, one URL per chain: prep, render, update, maintain-cache and
+  repoint-archive 5 each (the document read plus 4 for discovery), 7 with one discovery batch
+  refused and 9 with both.
+  Against `main`: prep 6 → 5, render 11 → 5, and update, maintain-cache and repoint-archive 12 → 5.
   `main` spent the difference on a module-list read plus role and `NAME()` probes, and on a
   five-request protocol path.
 - **The manifest read from a hardcoded module (2026-11-13):** `getManifest` calls
