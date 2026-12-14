@@ -2,7 +2,7 @@
 
 Read against: `~/code/polyphony/whitepaper/author.md` (2026-10-29).
 
-Branches: [overview](SPEC-author-overview.md) (the model, host matrix, reading order) · [identity](SPEC-author-identity.md) · [publishing](SPEC-author-publishing.md) · [shared](SPEC-author-shared.md) · [hosts](SPEC-author-hosts.md) · [cli](SPEC-author-cli.md) · [signers](SPEC-author-signers.md) (a key that joins a Safe it did not create) · [nvim](SPEC-author-nvim.md) · [vscode](SPEC-author-vscode.md) · [nvim-s2s](SPEC-nvim-s2s.md) · [drafts](SPEC-author-drafts.md) (the draft log on the author Safe — appended before any offer, listed by `s2s drafts list`) · [support](SPEC-author-cli.md#s2s-support-the-assisted-access-session) (the assisted-access session: signup, stored token, background refresh, status).
+Branches: [overview](SPEC-author-overview.md) (the model, host matrix, reading order) · [identity](SPEC-author-identity.md) · [publishing](SPEC-author-publishing.md) · [shared](SPEC-author-shared.md) · [hosts](SPEC-author-hosts.md) · [cli](SPEC-author-cli.md) · [signers](SPEC-author-signers.md) (a key that joins a Safe it did not create) · [nvim](SPEC-author-nvim.md) · [vscode](SPEC-author-vscode.md) · [drafts](SPEC-author-drafts.md) (the draft log on the author Safe — appended before any offer, listed by `s2s drafts list`) · [support](SPEC-author-cli.md#s2s-support-the-assisted-access-session) (the assisted-access session: signup, stored token, background refresh, status).
 
 An author is an account that manuscripts are attributed to. Everything below is
 owed to that account, not to a person: the protocol never learns a legal name.
@@ -162,8 +162,8 @@ module asks for the id first and falls back to `NAME()` when no candidate answer
 recorded debt, deleted when a publication module implementing the role id is deployed and every live
 publication has migrated to it.
 
-The modules deployed today do not answer the id yet. A gate cannot resolve an unmigrated author Safe
-by role, so that Safe's drafts stay unreadable until it runs the migration. The cost is accepted, not
+The modules already enabled on existing author Safes do not answer the id yet. A gate cannot resolve
+an unmigrated author Safe by role, so that Safe's drafts stay unreadable until it runs the migration. The cost is accepted, not
 hidden: the alternative is a name or a factory index, and neither is evidence of adoption.
 
 ## Proposals
