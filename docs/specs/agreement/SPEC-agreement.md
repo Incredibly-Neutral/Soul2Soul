@@ -61,35 +61,37 @@ including one made through the protocol's governance, MAY make a manuscript usab
 # This implementation
 
 Read against `src/publication/contracts/src/S2SPublicationModuleV0_1.sol`,
-`src/shared/src/gates`, `src/press/actions/src/render/main.ts`.
+`src/shared/src/gates`, `src/press/actions/src/render/main.ts`,
+`src/press/actions/src/update/verify.ts`.
 
 ## Readings
 
 - **An agreement is not an object.** The module keeps a boolean per manuscript: `_isAgreement[genesis]`.
   The author is `genesisAuthor[genesis]`, set by the first version ever appended; the versions are an
-  append-only log under the same genesis; the permission is the boolean. There is no struct to read,
-  and nothing to enumerate beyond the two lists of agreements and offers. An agreement ended by
+  append-only log under the same genesis; the permission is the boolean. No struct represents the
+  agreement: `Version` is the log's record and `Entry` a read view of the latest version and the
+  author. The two lists are the only enumerators of agreements and offers. An agreement ended by
   `retract` leaves a third thing the module knows: `_ended[genesis]`, read by `hasEnded`.
 - **Offering and accepting are one call each.** `makeOffer(genesis, cid)` appends a version and then
   decides: the publication's own safe, or a trusted author, strikes the agreement immediately; anyone
   else leaves the manuscript as an offer. `admit(genesis)` turns an offer into an agreement, and there
   is no alias for it in this build.
-- **Ending has two effects, and only `retract` marks the end.** `reject(genesis)` is the
-  publication's verb: `onlySafe`, and it removes an agreement and returns it to the offers, or
-  declines an offer, so `hasAgreement` answers false and the manuscript stays in the queue; it does
-  not set `_ended`, and the Safe can admit the work again. `retract(genesis)` is the genesis author's
-  verb: on an agreement it sets `_ended[genesis]`, tombstones the latest version and drops the
-  agreement, and nothing re-opens it, because a later `makeOffer` or `admit` reverts `Ended()`.
+- **Two verbs remove an agreement, and only `retract` marks the end.** `reject(genesis)` is the
+  publication's verb: `onlySafe`. On an agreement it removes the agreement and returns the work to
+  the offers, so `hasAgreement` answers false and the Safe can admit it again; on an offer it
+  declines the offer. It never sets `_ended`. `retract(genesis)` is the genesis author's verb: on an
+  agreement it sets `_ended[genesis]`, tombstones the latest version and drops the agreement, and
+  nothing re-opens it, because a later `makeOffer` or `admit` reverts `Ended()`.
   Withdrawing a bare offer writes no flag, so that offer can be made again.
 - **AGREEMENT-5 is the live one, through `hasAgreement` or `canPreview`.** A publish decrypts by the
   module's `hasAgreement(genesis)`, read through the press's adapter: that is GATES-3, the renderer
   opening every item the publication approved. A preview admits its caller once against the trigger:
   an unheld trigger has nothing recorded to gate and is admitted, a held one asks `canPreview`,
-  which, while an agreement or an offer holds, admits the module's `canReview`, an owner of the
-  publication Safe, or the manuscript's author, named by the publication's `authorOf` and proved by
-  the drafts log and `canAuthor`. Each item then decrypts through `hasAgreement` for everyone, or
-  `canPreview` for an offer. The revoke guard reads the same bare boolean through `isOutOfForce`, and the
-  overwrite guard reads it directly.
+  which, while an agreement or an offer holds, admits the module's `canReview`, the publication
+  Safe, or the manuscript's author, named by the publication's `authorOf` and proved by the drafts
+  log and `canAuthor`. Each item then decrypts through `hasAgreement` for everyone, or
+  `canPreview` for an offer. The update action's revoke guard reads the same bare boolean through
+  `isOutOfForce`, and its overwrite guard reads it directly.
 - **Rule changes are upgrades.** The module sits behind a proxy; the publication's safe must start
   the upgrade and the target must be in the factory's approved set for the publication kind. The entry
   and ending rules therefore change through the protocol's procedure and never through the
@@ -107,8 +109,8 @@ Read against `src/publication/contracts/src/S2SPublicationModuleV0_1.sol`,
 ## Gaps without a proposal
 
 - **AGREEMENT-1 — approval is per version, and an untrusted revision suspends.** Only the genesis
-  author may append a later version. `makeOffer` then re-evaluates trust: a whitelisted author's
-  revision keeps the agreement, and a revision by a genesis author who is not whitelisted removes it
+  author may append a later version. `makeOffer` then re-evaluates trust on that author: a revision
+  keeps the agreement when the author is the Safe or on the author list, and otherwise removes it
   and re-enters the offer set with `AgreementSuspended`, so the new version is not carried until the
   Safe admits it. A trusted author's revision going straight out is the paper's own rule
   (PUBLICATION-10); the untrusted case waits.
