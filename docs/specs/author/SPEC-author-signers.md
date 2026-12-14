@@ -21,14 +21,12 @@
 The Safe exists and belongs to somebody else. This key is not an owner yet, the CLI will not
 deploy anything, and no bundler is involved in proposing: `signer add` proposes the key as one more
 owner, `signer rotate` swaps this machine's key for a fresh one, `signer queue` shows what is
-waiting, `signer history` says whether the rotation was recorded, `signer confirm` signs one
-proposal and executes it when the confirmations are enough. Every
-proposal is an ordinary `Safe` transaction — `to: safe`, zero gas fields — so the work is an HTTP
-POST to the Safe Transaction Service plus the sends the command decides on: a sponsored userOp when
-the Safe can validate one, otherwise a plain transaction from the EOA, and — once a rotation
-executes — the `sync()` that records the era it opened. "Can validate one" is narrow: a paymaster
-URL is configured, the Safe is 1-of-1, and `SAFE_4337_MODULE` is both enabled on the Safe and its
-fallback handler.
+waiting, `signer confirm` signs one proposal and executes it when the confirmations are enough.
+Every proposal is an ordinary `Safe` transaction — `to: safe`, zero gas fields — so the work is an
+HTTP POST to the Safe Transaction Service plus the sends the command decides on: a sponsored userOp
+when the Safe can validate one, otherwise a plain transaction from the EOA. "Can validate one" is
+narrow: a paymaster URL is configured, the Safe is 1-of-1, and `SAFE_4337_MODULE` is both enabled
+on the Safe and its fallback handler.
 
 All five actions are **store commands**: `cli.ts` dispatches them before `buildContext`, so they
 need no `CliContext` and no bundler of their own. `signer confirm` reaches the bundler only through
@@ -42,7 +40,6 @@ default `fetch`.
 s2s signer add      <safe> [--name <pet-name>] [--key <0x…> | --mnemonic <words>] [--json]
 s2s signer rotate   [--name <pet-name>] [--key <0x…> | --mnemonic <words>] [--json]
 s2s signer queue    [--json]
-s2s signer history  [--sync] [--self-paid] [--json]
 s2s signer confirm  <safeTxHash> [--no-execute] [--self-paid] [--json]
 ```
 
@@ -51,7 +48,7 @@ author files, resolved by `resolveSignerSafe`: `args.positionals` there is empty
 `<safe>` is refused rather than ignored, because a run that acted on the store's Safe while the
 operator read their own words as the target would be worse than the argument it replaced.
 
-An optional `[<safe>]` on `rotate`, `queue` and `history`, and a `--safe` flag on all four, were
+An optional `[<safe>]` on `rotate` and `queue`, and a `--safe` flag on all four, were
 added and that was the mistake: an argument nobody needs teaches that it is needed. A reader who
 sees `[<safe>]` in the usage line concludes the store's answer is a guess they should override, and
 the next command they write passes an address that changes nothing. `signer add <safe>` is where a
@@ -131,8 +128,8 @@ not move — a rotation is a swap, not a remove followed by an add, so the owner
 for a signature stay as they are.
 
 **There is no `<safe>` argument and no `--safe` flag.** The Safe is the one this machine files for
-its active author: the row's `safe`, which is also what `resolveSignerSafe` gives `queue`, `history`
-and `confirm`. A typed address is refused rather than ignored — `rotate` acts on the store's Safe, so
+its active author: the row's `safe`, which is also what `resolveSignerSafe` gives `queue` and
+`confirm`. A typed address is refused rather than ignored — `rotate` acts on the store's Safe, so
 ignoring one would rotate a different Safe than the operator asked for. `signer add <safe>` is the
 command that files a Safe, and the refusal names it.
 
@@ -314,108 +311,6 @@ that is not an owner has no other row to switch to. `reused` is present only on 
 `alreadyQueued` only when the hash came from the service. `note`, `mnemonic` and `privateKey` follow
 the rules of `signer add`.
 
-## `signer history [--sync] [--self-paid]`
-
-Does the OwnerHistory module hold the owners the rotation created? A rotation is a `swapOwner`
-inside `execTransaction`, and the answer is on chain, but no other command reads it: `author
-address` reads the factory index and `signer queue` reads proposals, and neither opens the module.
-For a Safe with none the command reports that nothing is recorded, which is the normal answer, not
-a fault.
-
-The command reads the module's eras: `eraCount()`, then every `eraAt(i)` in parallel, then
-`ownersEver()` and `lastSyncedBlock()`. An era is an owner set and the blocks it held; `endBlock ==
-0` is the current era and is reported as `head`. `lags` compares the newest era's owners against
-the Safe's live `getOwners()`, both lowercased and order-insensitive, and the human block ends with
-`sync() is permissionless and repairs it — rerun with --sync to send it` when they disagree. Two
-owners means two eras: the old one closed at the block the swap landed in, the new one open.
-
-**The module is taken from the Safe's enabled list, else from the guard in its guard slot, and
-never from the factory index.** The enabled list is what a gate reads, so it is the module that
-answers `canPublish` for this Safe. The guard slot is the Safe's own storage: 1.4.1 makes
-`getGuard()` internal, so the address is recovered from the guard-manager slot and its own
-`module()` and `safe()` prove what it is bound to. The factory index is permissionless — any
-account can call `createOwnerHistoryModule(victimSafe)` and append an entry — so it answers "what
-should be created", not "what this Safe carries", and a history read off a griefer's entry would
-read a module that has no eras at all. A guard that answers no `module()` is named as not an
-owner-history guard rather than treated as the hook.
-
-**The guard's hook is starved on the sponsored rail, so the CLI sends `sync()` itself.** The guard
-records the new era from `checkAfterExecution`, inside `gasleft() - 20_000` capped at `600_000`, and
-it swallows the module's failure to keep a broken module from bricking the Safe. Under the sponsored
-rail the transaction's gas limit is the bundler's estimate from a simulation in which that swallowed
-failure is by design, so the estimate never includes the ~29k `sync()` needs and the hook has no gas
-to run with. This is not a theory: Safe `0x8507CDa436d39D433acC9c88A813dd052C828dfB` rotated at
-block 56582189 (transaction `0x6b09…0a4d`) with the guard emitting `SyncFailed(56582189)`, era 0
-still holding the old owner and `lastSyncedBlock` still the install block. Tuning the gas is not a
-fix — the estimate is the bundler's, taken from a simulation that hides the failure. The fix is that
-the CLI does not rely on the hook: `signer confirm` sends `sync()` after the swap executes (see that
-section), and `--sync` here is the repair for a rotation that landed without it — proposed by
-another tool, executed through `execTransactionFromModule` (a self-call that skips guards, so no
-`checkAfterExecution` runs and no era opens), or confirmed before this command sent one.
-
-`--sync` reads first and sends only when the read says `lags`: `sync()` is idempotent and writes
-nothing when the set already matches, so a matching history is refused with `the history already
-matches the Safe's owners; nothing to sync`. A Safe with no module is refused instead
-(`no_history_module`) — there is nothing to send to — and reading needs no key while sending does,
-so a keyless machine gets a usage error before a transaction is built. The call goes straight to the
-module, because `sync()` is permissionless: it reads the Safe's own `getOwners()`, so the Safe is
-never *needed*, no userOp is needed for it to work, and it costs ~40k gas. Who pays for it is a
-decision all the same, taken before the send by the same `eoaPayerReason` gate `confirm` uses: an
-EOA holding no ETH on Base cannot send it and a paymaster can, which is the point of the sponsored
-rail. A qualifying Safe — 1-of-1, the Safe4337Module enabled and installed as the fallback handler,
-a bundler and a paymaster configured — gets the `sync()` as a sponsored send addressed to the
-module; anything else sends it as a plain transaction from the EOA, and the output names the
-condition that failed. The two rails never cross: a sponsored send that quietly degraded into an
-EOA one, or the reverse, would be a transaction the user did not choose. `--self-paid` is the
-override — it forces the EOA send even on a Safe that qualifies, which is what a keyed machine with
-Base ETH wants when the paymaster's policy would refuse the call. An EOA send the node rejects for
-funds names the address whose balance is the problem and points at the paymaster rail, the shape
-`confirm`'s `insufficient_gas` uses, and keeps the `sync_failed` code. The
-receipt is waited for, then the eras are re-read and printed, so the block in the output is the
-evidence rather than the state the sync was sent to repair. The transaction hash is a `sync    0x…`
-line directly after `safe`, and `syncTx` in JSON.
-
-**A repair after the fact is lossy by exactly one gap.** `sync()` stamps the new era at the *sync*
-block, not at the block the Safe actually rotated, so the old owner's tenure reads one or two blocks
-longer than it was — the documented cost of a rotation with no callback. Everything between the real
-rotation and the repair is attributed to the old set. A sync sent by `confirm` immediately after the
-swap lands keeps that gap to zero blocks in the normal case, and to one when the sync lands in a
-later block.
-
-Human output:
-
-```
-safe    0x8507CDa436d39D433acC9c88A813dd052C828dfB
-guard   0x…  owner-history guard (bound to this Safe)
-module  0x…  S2S Owner History Module V1
-eras    2
-  #0  blocks 0x… → 0x…  owners 0x018D…190e
-  #1  blocks 0x… → head  owners 0xEF5c…3dF3B
-synced  block 0x…
-```
-
-With `--sync`, a `sync    0x…` line follows `safe` and the block below it is the re-read taken
-after the receipt.
-
-An owner list prints whole when it names one owner and as `first 6 + last 4` per address
-otherwise. No guard prints `guard   (none)  no owner-history hook is installed`; no module prints
-`module  (none)` and closes with `no owner-history module is enabled on this Safe: nothing recorded
-the rotation`, because a rotation nobody recorded is the fact worth saying. A history that agrees
-with the owners has no closing line: the eras already answer it.
-
-JSON:
-
-```json
-{ "action": "signer.history", "safe": "0x…", "guard": "0x…", "module": "0x…",
-  "moduleSource": "enabled|guard|null", "eraCount": 2,
-  "eras": [{ "index": 0, "startBlock": 100, "endBlock": 640, "owners": ["0x…"] }],
-  "ownersEver": ["0x…"], "lastSyncedBlock": 640, "lags": false, "syncTx": "0x…" }
-```
-
-`endBlock` is `null` for the current era, not `0`, and `syncTx` is present only when `--sync` sent
-the call. Without `--sync` nothing is signed, nothing is sent and no key is needed: the read is the
-whole command.
-
 ## `signer queue [flags]`
 
 Unexecuted proposals, **oldest nonce first** — a Safe executes one nonce at a time, so the queue is
@@ -471,8 +366,8 @@ because a short list that looks whole is how an owner misses the transaction the
 
 ## `signer confirm <safeTxHash> [--no-execute] [--self-paid]`
 
-The Safe is the one this machine files, the same `resolveSignerSafe` answer `queue` and `history`
-use; `<safeTxHash>` is the only argument, and a hash for another Safe is not fetched. Before
+The Safe is the one this machine files, the same `resolveSignerSafe` answer `queue` uses;
+`<safeTxHash>` is the only argument, and a hash for another Safe is not fetched. Before
 anything is read from the service, the store is reconciled against the owners on chain:
 `settleReplacement` is called here too, so a run that died after executing its swap still settles
 on the next confirmation attempt instead of leaving the old key filed.
@@ -556,31 +451,6 @@ on the next confirmation attempt instead of leaving the old key filed.
    `send_outcome_unknown` too: `executed` and `paidBy` are claims about the chain and are never
    printed without a hash. Nothing is ever retried on the EOA: paying instead is the user's
    decision, not a fallback the command takes for them.
-6. **Record the era.** The swap is not the whole rotation: the OwnerHistory module's newest era is
-   what keeps a signature made before the rotation verifiable, and the guard's hook cannot be
-   relied on to stamp it. The guard calls `sync()` from `checkAfterExecution` inside
-   `gasleft() - 20_000` capped at `600_000` and swallows the module's failure, and under the
-   sponsored rail the transaction's gas limit is the bundler's estimate from a simulation in which
-   that swallowed failure is by design — so the estimate never includes the ~29k `sync()` needs, and
-   the hook is starved deterministically, not occasionally. Safe `0x8507…8dfB` rotated that way.
-   So `confirm` sends `sync()` itself, after the swap's send resolves and before the store is
-   reconciled, on the payer the swap used: a sponsored execution earns a sponsored `sync()`
-   addressed to the module on the same userOp rail, and a `--self-paid` or EOA execution earns one
-   from the EOA straight to the module. It never crosses rails — falling back to the other payer
-   would be a transaction the user did not choose. The module is `readOwnerHistory({safe,
-   rpcUrl}).module` (the Safe's enabled list first, the guard second), and no module means one line
-   — `history: this rotation does not record an era`
-   — with no send, which is not an error. For a Safe with none this is the normal outcome, and
-   `confirm` prints it rather than treating it as a failure. The send's receipt is waited for before the eras are read back,
-   because a read taken at broadcast time answers the era the sync was sent to repair. The
-   outcome is one line and a `history` object. A sync that cannot be sent is **never** an exit code
-   — the swap landed and the proposal is executed — and never silence, which is how the production
-   rotation above went unrecorded:
-
-   ```
-   history: era 1 open with 0xEF5c…3dF3B, recorded in 0x…
-   history: not recorded (<reason>) — `s2s signer history --sync` repairs it
-   ```
 
 Refusals, all before anything is signed:
 
@@ -618,14 +488,8 @@ JSON:
 { "action": "signer.confirm", "safe": "0x…", "safeTxHash": "0x…", "eoa": "0x…",
   "nonce": 7, "confirmations": 2, "required": 2, "confirmed": true, "posted": false,
   "executed": true, "txHash": "0x…", "paidBy": "paymaster",
-  "history": { "module": "0x…", "recorded": true, "txHash": "0x…", "era": 1, "owners": ["0x…"] },
   "settled": "zomi", "note": "…" }
 ```
-
-`history` is present only when something was sent, because an era is only owed once a swap executed.
-`recorded: false` carries `reason` instead of `era` and `owners`, and a Safe with no module carries
-`module: null` and `absent: true` — the one shape that says a rotation can never be recorded here,
-rather than that it was not.
 
 `posted` is `false` when the confirmation was already on the record and no POST was made; `txHash` is
 present only when `execTransaction` was sent, and `paidBy` only then too — `paymaster` for a
@@ -757,9 +621,8 @@ Recorded as guesses, not contracts — each one is a place a live service may di
 ## Tests
 
 `test/signer-add.test.ts`, `test/signer-rotate.test.ts`, `test/signer-queue.test.ts`,
-`test/signer-history.test.ts`, `test/signer-confirm.test.ts`,
-`test/signer-sponsored-send.test.ts`. Every chain
-read and every service call is injected through `SignerDeps`; no test opens a socket. The signature
+`test/signer-confirm.test.ts`, `test/signer-sponsored-send.test.ts`. Every chain read and every
+service call is injected through `SignerDeps`; no test opens a socket. The signature
 is checked by `verifyMessage` recovery against the raw hash, and the packed list is decoded back out
 of the `execTransaction` calldata. The rotation's calldata is decoded back to the three addresses
 `swapOwner` takes, in order, and the store is checked on disk: the new row inactive, the old row
@@ -781,27 +644,7 @@ warning first); a refusal raises `sponsored_send_failed` naming its `AA` code, a
 `send_outcome_unknown` without printing a result — the confirmation already posted and the EOA
 untouched in each. The handler read goes through the real `read4337From` over a fake storage word,
 so the slot and the low-20-bytes decode are exercised, and one fixture asserts the slot the reader
-asked for. `signer-history` fakes the module read on `SignerDeps.readHistory`: two eras naming the
-old owner and the new one, a Safe with no module, and a lagging history each assert the whole human
-block, and `--json` asserts the document field for field.
-
-**The era is asserted as a second send, not inferred from the first.** A confirming fixture fakes
-`readHistory` (the era the guard missed, then the era the sync opened) and `waitForReceipt`, records
-both rails, and checks that the second call is addressed to the module and decodes to `sync`, that a
-sponsored swap earns a sponsored sync with the EOA untouched, that `--self-paid` earns an EOA sync
-with the paymaster untouched, and that a sync whose send throws or whose receipt reverts is reported
-as `not recorded` while the swap stays `executed: true` and the pending row still settles to the new
-name; a Safe with no module is asserted to send nothing after the swap. `signer history --sync` is
-asserted to send one `sync()` to the module, wait for its receipt, and print the re-read block with
-the `sync    0x…` line, on the rail `eoaPayerReason` chose: a qualifying Safe earns a sponsored send
-addressed to the module with the EOA untouched, `--self-paid` earns an EOA send with the paymaster
-untouched, and a 2-of-2 Safe, an unreadable 4337 state and a non-module fallback handler each earn
-an EOA send whose warning names the condition; a matching history, a Safe with no module and a
-keyless machine are asserted to refuse before any send; a failed send raises `sync_failed`, with the
-unfunded address and the paymaster rail named for a funds rejection and the bundler's `AA` code or
-the revert reason carried through for a sponsored one.
-
-`test/signer-sponsored-send.test.ts` is the layer the command fixtures cannot see: a real
+asked for. `test/signer-sponsored-send.test.ts` is the layer the command fixtures cannot see: a real
 `SafeSmartAccount` bound to an address and a real permissionless client over viem's `custom`
 transport, so every JSON-RPC request is answered in-process. It asserts the `callData` of
 `eth_sendUserOperation` (prefix `0x541d63c8`, inner `execTransaction` prefix `0x6a761202`, the
