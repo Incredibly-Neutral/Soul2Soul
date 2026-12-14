@@ -310,7 +310,6 @@ async function installContracts(
           }`,
         );
       }
-      if (result.note) out.warn(result.note);
     } else if (result.state === 'skipped') {
       out.warn(
         `author contracts not installed${result.note ? ` — ${result.note}` : ''}; run \`s2s author init\` to install them`,
