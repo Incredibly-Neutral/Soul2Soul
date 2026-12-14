@@ -141,7 +141,7 @@ trace.
 
 When the gate refuses, an encrypted item is still not opaque. The signed **public envelope** is in
 the clear: `title` is body content (secret) but `attributes`, `tags`, `postType`, `locale`, `position`,
-and `plaintextHash` are in the signed public part, and `proof` names the signer. A review surface
+and `plaintextHash` are in the digested public part; authorship is the chain record. A review surface
 could therefore show *who* offered *what kind of* thing *when*, and verify the signature, without
 the gate opening the body. The app shows that envelope on the row and leaves it there.
 

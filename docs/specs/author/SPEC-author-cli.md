@@ -1703,7 +1703,7 @@ Shared field meanings:
 | `note` | Path to the note (frontmatter + body). |
 | `publication` | Resolved publication ENS (flag, else first `--s2s` frontmatter tag, else first usable `publications` frontmatter entry). |
 | `subdomain` | Publication subdomain (bytes32 → string via shared `subdomainOf`). |
-| `objectId` | Stable on-chain content identity (frontmatter `genesis`, else signed item id). |
+| `objectId` | Stable on-chain content identity (frontmatter `genesis`, else item id). |
 | `cid` | Content-addressed CID from Kubo (2-space `JSON.stringify` parity). |
 | `ipfsUrl` | (upload only) `ipfs://<cid>` — gateway-agnostic URI, from `ipfsUri` in `lib/ipfs-link.ts`. |
 | `gatewayUrl` | (upload only) `https://ipfs.io/ipfs/<cid>` — browser-openable, from `ipfsGatewayUrl`; also the human-mode `link` line under `cid`. |
@@ -1903,10 +1903,10 @@ so a template's `summary` survives, and a `slug` the document names is kept so t
 is the same. The body is `# <title>` followed by the document's `content`.
 
 What is not reproduced is what an upload derives: `proof`, `objectId` and `plaintextHash` are
-computed at signing time, `modifiedDate` becomes the new upload's own timestamp, and `attributes` are
+computed when the item is built, `modifiedDate` becomes the new upload's own timestamp, and `attributes` are
 never signed by this CLI at all. Everything else round-trips — the test that holds this down rebuilds
 a note, parses it with the CLI's own parser, runs the uploader's own metadata mapping over it, and
-compares the signed public block and body document against the item it was fetched from.
+compares the public block and body document against the item it was fetched from.
 
 The title is the item's `label`, else the body document's own `title`, else the genesis. Because the
 heading is where the parser reads a title, a re-parse finds it, and because the genesis is in the

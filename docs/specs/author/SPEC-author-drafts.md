@@ -414,7 +414,7 @@ These hold for V1 and V2 alike; the label is the one addition, and it is metadat
 - **No cross-log verification.** Nothing checks that a CID offered to a publication matches a CID in the
   draft log.
 - **No metadata beyond `cid`, `timestamp`, `blockNumber` and the one label.** No title, slug, tags,
-  locale, or per-version name — those stay in the note and in the signed content item. The label is
+  locale, or per-version name — those stay in the note and in the content item. The label is
   per genesis and is the only display string the module stores.
 - **No writes beyond the publish path, the backfill and the label.** `s2s author upload`, `offer` and
   `publish` append; `preview` does not, because a preview is not a version, and nothing but

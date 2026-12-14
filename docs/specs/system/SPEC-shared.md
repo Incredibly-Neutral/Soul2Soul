@@ -74,18 +74,18 @@ These types are the **single source of truth** for stored content items. They li
 
 Key design decisions (from HANDOFF-content-item):
 - **No discriminated union.** Both readings of a body are `string` (ciphertext when `encryption=true`, stringified JSON when `false`).
-- **Authorship is the chain record, not a stored signature.** The manuscript carries `public.author` (the author Safe) and `objectId`; the publication module's `authorOf(genesis)` and the append's `Entry.author` are the authorisation. The EIP-712 type list still defines the digest, so the public part is hashed field by field through it, but no signature over it is stored. One field is deliberately outside that list — `label`, on a v2 public part, absent from `S2S_TYPES_V2`. It changes neither the objectId nor the digest, both of which are the same bytes with it and without it. It is a display name for a listing, resolved by whoever displays the manuscript as `label ?? genesis` and never stored resolved. Nothing may depend on it — no gate, index, cache key or identity — and a relayer may rewrite it, which is why it is not signed. The exception and its cost: [ADR-003](../../adr/ADR-003-label-is-unsigned.md). A second unsigned field needs its own ADR.
+- **Authorship is the chain record, not a stored signature.** The manuscript carries `public.author` (the author Safe) and `objectId`; the publication module's `authorOf(genesis)` and the append's `Entry.author` are the authorisation. The EIP-712 type list still defines the digest, so the public part is hashed field by field through it, but no signature over it is stored. One field is deliberately outside that list — `label`, on a v2 public part, absent from `S2S_TYPES_V2`. It changes neither the objectId nor the digest, both of which are the same bytes with it and without it. It is a display name for a listing, resolved by whoever displays the manuscript as `label ?? genesis` and never stored resolved. Nothing may depend on it — no gate, index, cache key or identity — and a relayer may rewrite it, which is why it stays outside the digest. The exception and its cost: [ADR-003](../../adr/ADR-003-label-is-unsigned.md). A second unsigned field needs its own ADR.
 - **`specVersion` selects the struct.** A `'2'` envelope verifies under `S2S_TYPES_V2` with `creationDate`/`modifiedDate`; anything else stays under `S2S_TYPES` with `createdAt`, so a v1 digest still reproduces.
-- **The body is not signed.** `plaintextHash` commits the plaintext instead.
+- **The body is outside the digest.** `plaintextHash` commits the plaintext instead.
 - **`objectId` = EIP-712 digest** of `public`, available pre-upload, pre-CID. It is the item's identity and the value the chain record ties to its author; it is not a signature.
 - **`author` is the author Safe's bare `0x` address**, not a `did` string. The address is the identity; any prefix around it is decoration, so there is none.
 - **One body per key holder.** `bodies` is keyed by whose key it is: `s2s` is the protocol PKP's, and every item carries that entry. The layout leaves room for a publication with its own key to add its own ciphertext beside it, which needs no new signature; only the press's entry is written today. The envelope is unchanged, so `objectId`, `plaintextHash` and the EIP-712 type hash are the same bytes as a single-`body` item's. Read it with `bodyForKey(item)` / `itemBodies(item)` (default key `s2s`), never `item.body`: a body-less item is `malformed-item`.
-- **`tags`/`attributes`** live in the signed public part. **`title`/`slug`/`content`/`custom`** live in the body.
+- **`tags`/`attributes`** live in the digested public part. **`title`/`slug`/`content`/`custom`** live in the body.
 
 ### Collection bundle types
 
 A folder collection is one manuscript whose body carries a `collection` document. Nothing in
-the signed envelope changes: `collection` is a body field, the EIP-712 structs do not name it, and
+the digested envelope changes: `collection` is a body field, the EIP-712 structs do not name it, and
 `plaintextHash` still commits the canonical body that holds it. The types live in
 `manuscript/types.ts`; `manuscript/collection.ts` holds the constants and the pure expander.
 
@@ -93,7 +93,7 @@ the signed envelope changes: `collection` is a body field, the EIP-712 structs d
   marks a bundle.
 - `COLLECTION_MANIFEST_FILENAME` — `'_collection.md'`; the file that turns a folder into a bundle.
 - `S2SCollectionItem` — `key, title, slug, content, postType?, position?, parent?, locale?, tags?,
-  custom?`. A member is unsigned: the bundle signs once.
+  custom?`. A member is outside the digest: the bundle's public part is digested once.
 - `S2SCollectionDocument` — `slug, items[]`.
 - `collection?` — on `S2SContentBody` and on the legacy `S2SBodyPlain`.
 - `isCollectionContainer(body)` — true only when `body.mediaType === COLLECTION_MEDIA_TYPE`; never on
@@ -102,13 +102,13 @@ the signed envelope changes: `collection` is a body field, the EIP-712 structs d
 - `collectionMemberId(bundleId, key)` — `` `${bundleId}:${key}` ``, the render-time id of a member.
 - `expandCollection(bundle)` — a non-container passes through as a one-element array; a container
   with no items gives `[]`; a null or undefined bundle gives `[]`. An expanded member carries no
-  `objectId`, `proof` or `plaintextHash`.
+  `objectId` or `plaintextHash`.
 
 ### Identity modules (NEW)
 
 | module | file | exports | role |
 |---|---|---|---|
-| `identity/` | `sign-content.ts` | `buildContentItem`, `computeObjectId`, `TypedDataSigner`, `SafeSignatureSigner`, `noOpEncrypt` | Produce an S2SContentItem from raw inputs: body hash, objectId, encryption; no author signature |
+| `identity/` | `sign-content.ts` | `buildContentItem`, `computeObjectId`, `SafeSignatureSigner`, `noOpEncrypt` | Produce an S2SContentItem from raw inputs: body hash, objectId, encryption; no author signature |
 | `identity/` | `verify-content.ts` | `verifyBodyHash`, `verifyPlaintextHash`, `resolveLatest`, `getHistory`, `authorAddress`, `VersionRecord` | Verify a body hash + resolve append log |
 | `identity/` | `jcs.ts` | `jcs`, `keccakOfJson` | RFC 8785 canonical JSON + keccak256 |
 | `identity/` | `author-address.ts` | `authorAddress`, `accountAddress` | `authorAddress`: the bare lowercase address an author value names — the one reader-side tolerance for the retired prefix. `accountAddress`: the address a page identity names — a CAIP-10 account id strips to its address (case kept), a bare address passes through, a pre-change prefixed value goes through `authorAddress()` |
@@ -155,7 +155,7 @@ On the page, the author identifier is a JSON-LD `PropertyValue` node naming a CA
 | `ens/` | ENS abi + helpers (namehash, node) | shared `node` convention (INV-6) |
 | `ipfs/`, `pin/` | IPFS add/cat/dag + pinning | client-side counterpart to in-action `ipfs.factory` |
 | `metadata/` | `S2SContentInfo` type (+ client-side provenance helpers) | signing itself is in the action (`render/metadata.ts`, INV-5) |
-| `identity/` | **NEW** — sign-content, verify-content, JCS canonical JSON | EIP-712 digest construction and body-hash verification. `buildContentItem` computes the body hash and objectId and encrypts; it takes the author address and does not sign. The `TypedDataSigner` interface is implemented by `PermissionlessSimpleService` in 0xobsidian (which already has `signTypedData`), and `SafeSignatureSigner` still carries the Lit action-auth signature. |
+| `identity/` | **NEW** — sign-content, verify-content, JCS canonical JSON | EIP-712 digest construction and body-hash verification. `buildContentItem` computes the body hash and objectId and encrypts; it takes the author address and does not sign. `SafeSignatureSigner` still carries the Lit action-auth signature; no typed-data signer is wired into the content builder. |
 | `helpers/` | `withRetry`, `callWithTimeout` | |
 | `eth-rpc/` | RPC helpers |
 | `cid-view/` | **NEW** — the unified "all CIDs a publication uses" inventory + per-CID retrievability monitoring (dedicated section below) | exported wholesale via the `./safe-app` entry; collectors + coordinator + parser + ipfs-check client |

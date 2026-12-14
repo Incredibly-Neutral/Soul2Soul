@@ -128,12 +128,12 @@ Handlebars, compiled once per render, with the engine's own limitations:
 ## What a template receives
 
 Per item, a flattened object: `id` (genesis), `cid`, `objectId`, `plaintextHash`, `specVersion`,
-`mediaType`, `proof`, `author` (the author Safe's bare `0x…` address), `locale`, `parent`,
+`mediaType`, `author` (the author Safe's bare `0x…` address), `locale`, `parent`,
 `position`, `postType`,
 `publication`, `base`, `creationDate`/`modifiedDate`, `tags[]`, `attributes{}`, `title`, `slug`,
 `content`, `custom`, `encrypted`.
 
-The distinction that matters: **`attributes` is signed public envelope** (visible even for encrypted
+The distinction that matters: **`attributes` is digested public envelope** (visible even for encrypted
 items), **`custom` is body** (secret when encrypted). A byline from `attributes.author_name` leaks
 nothing; `custom.author_name` renders nothing for an encrypted item.
 

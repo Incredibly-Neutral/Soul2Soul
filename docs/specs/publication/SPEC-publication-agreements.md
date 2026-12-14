@@ -34,7 +34,7 @@ is in the ENS layer; config and name are records on the sibling module.
 
 | | what it is | who computes it |
 |---|---|---|
-| `genesis` (`bytes32`) | the document's permanent identity — EIP-712 digest of the signed public envelope | the authoring host, before any upload |
+| `genesis` (`bytes32`) | the document's permanent identity — EIP-712 digest of the digested public envelope | the authoring host, before any upload |
 | `cid` (`string`) | *this version's* bytes | the upload |
 | `objectId` | the same digest, carried in the item for verification | the host |
 

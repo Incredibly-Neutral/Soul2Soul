@@ -314,7 +314,7 @@ offer, and a listed reviewer opens the offer. A publish asks `hasAgreement` per 
 run after the run-level admission. A throw on any read fails the page job, as the publish path
 already did; a collection item that fails it
 drops individually through `decryptCollectionItem`. A preview also skips the per-page add gate: the run writes the caller's page into a temp copy of the publication tree and never to its root, so `canPublish` has nothing to protect. `update` is told `preview` for both `dev` and `preview` runs (`shared/src/rendering/sequence.ts` sets it to `mode !== 'publish'`), so this holds for a plaintext page too. For an encrypted body the item gate judges the bytes at the decrypt stage. A plaintext body has no item gate, but the caller admission still runs, and the only output is a temp root CID, never the publication root. `publish` keeps the add gate unchanged. `genesis = toBytes32Id(contentId)` — `toBytes32Id` lives in `@s2s/soul2soul-shared` and is imported at the top of
-`gates.ts`. **Gotchas:** GAP-1 (provenance is now built from real signed data in `render/main.ts`, not literals — only the `S2SContentInfo` type-rename tail remains; see the A3 trust TODO for the planned genesis-as-explicit-signed-field addition); the `assets_gateway` shape mismatch (see Gotchas); **GAP-13** (informational) — the Bun shim has no `Lit.Actions.Decrypt`, so a `dev` render cannot open an encrypted body and the app does not offer it for one. A `preview` render runs on Lit for exactly that reason and passes `unsigned: true`, so it decrypts without signing, and that preview is also how a publication reviews an offer. The separate `decrypt` action serves a draft's author and is not a publication read (A1 library table, `libs/author-draft.ts`).
+`gates.ts`. **Gotchas:** GAP-1 (provenance is now built from the item's public metadata in `render/main.ts`, not literals — only the `S2SContentInfo` type-rename tail remains; see the A3 trust TODO for the planned genesis-as-explicit-signed-field addition); the `assets_gateway` shape mismatch (see Gotchas); **GAP-13** (informational) — the Bun shim has no `Lit.Actions.Decrypt`, so a `dev` render cannot open an encrypted body and the app does not offer it for one. A `preview` render runs on Lit for exactly that reason and passes `unsigned: true`, so it decrypts without signing, and that preview is also how a publication reviews an offer. The separate `decrypt` action serves a draft's author and is not a publication read (A1 library table, `libs/author-draft.ts`).
 
 ---
 
@@ -928,8 +928,8 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
   (handoff §6) + rotate the previously-exposed keys. See SPEC-00 GAP-9.
 - **Lens gone from the action path (GAP-10 ✅):** `api.testnet.lens.xyz` is no longer called by
   actions (`lens.factory.ts` → `module.factory.ts`). Lens remains only on the authoring side.
-- **Provenance (GAP-1):** `render/main.ts` builds the metadata from real signed data (`author.address`
-  from the signed `S2SPublicContent`, `contentCid = body.id`, `isBasedOn.genesis = toBytes32Id(body.parent)`);
+- **Provenance (GAP-1):** `render/main.ts` builds the metadata from the item's public metadata
+  (`author.address` from the digested `S2SPublicContent`, `contentCid = body.id`, `isBasedOn.genesis = toBytes32Id(body.parent)`);
   PKP-signed in `render/metadata.ts`. The author identifier is a JSON-LD `PropertyValue` node
   naming a CAIP-10 account id: `propertyID: 'CAIP-10'`, `name: 'Safe smart account'`,
   `value: 'eip155:8453:<authorSafeAddress>'` — the address exactly as the item carries it, chain
@@ -944,7 +944,7 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
   shared's `accountAddress()` and selects by value shape, not by term, so a page pinned before
   either change still reads as the same address. GAP-1's only remaining tail is the
   `S2SContentInfo` type-rename.
-  The A3 trust TODO plans adding the genesis as an explicit signed field (currently implicit via
+  The A3 trust TODO plans adding the genesis as an explicit field in the page's PKP-signed metadata (currently implicit via
   `contentUrl`'s `body.cid || body.id` fallback).
 - **Canonicalization (GAP-2):** `render/metadata.ts` sorts only top-level keys.
 - **Dead code:** `__renderer/`, most dag/cbor helpers in `ipfs.factory.ts`,

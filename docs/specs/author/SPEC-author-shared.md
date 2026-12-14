@@ -72,7 +72,6 @@ Authoring is parameterized by narrow interfaces, never by concrete clients:
 | seam | shape | hosts supply |
 |---|---|---|
 | `TxRunner` | read/write tx dispatch, `createL1Runner`/`createL2Runner` bridge | oxo EOA runner, Pimlico Safe runner, SafeAppsSDK proposer |
-| `TypedDataSigner` | EIP-712 signing for `buildContentItem` | viem account, oxo signer, (safe-app: none — it proposes) |
 | `S2SIPFSMethods` | add/cat/dag + `backupToProviders` + `runFilecoinLeg(onFailure)` | kubo clients per runtime |
 | `FilecoinCarBuilder` | browser/node subpath split | safe-app browser builder, node builder in the CLI |
 | `LitService` | Chipotle REST client + usage keys | shared, constructed by the host with its own env |
