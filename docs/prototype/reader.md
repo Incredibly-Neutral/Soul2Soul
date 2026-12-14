@@ -18,13 +18,13 @@ In the white paper, a reader can check a page without trusting whoever serves it
 
 Why names live on ENS is argued in the [introduction](/introduction#names-ens).
 
-## Name: the record on the L2
+## Name: the record on the L1
 
-The name lives on ENS, on Ethereum mainnet; its record doesn't. Every build writes a new root, and only the L2 makes that write affordable. Three contracts carry this: a registry hands out subdomains of soul2soul.eth, each name points to a resolver on mainnet, and the resolver looks the record up in a records contract on the L2. Only callers the protocol's Safe has authorised can write there, the press's key among them. Every write emits an event, so each change to the record is a public, dated entry.
+The name lives on ENS, on Ethereum mainnet, and so does its record. Every build writes a new root to the same chain. Three contracts carry this: a registry hands out subdomains of soul2soul.eth, each name points to a resolver on mainnet, and the resolver reads the records contract on the same chain. Only callers the protocol's Safe has authorised can write there, the press's key among them. Every write emits an event, so each change to the record is a public, dated entry.
 
-## Lookup: a gateway we host
+## Lookup: the resolver reads the record
 
-The resolver on mainnet can't read the L2. It answers with an offchain lookup (CCIP-Read), and the reader's software asks a gateway to fetch the record from the L2. We host that gateway ourselves, at `ccip.transport-union.dev`, and nothing on mainnet checks its answer. Whoever controls it, by compromise or by coercion, can point any name at any root. It is arguably the weakest link in the implementation.
+The resolver on mainnet reads the record on mainnet and answers in the same block. No gateway sits between the name and what it points to, so a reader that can read mainnet checks the answer itself. The CCIP-Read form and the gateway we host at `ccip.transport-union.dev` remain for the cross-chain path; on that path nothing on mainnet checks the gateway's answer, so whoever controls it can point a name at any root.
 
 ## Site: through eth.limo and eth.link
 
