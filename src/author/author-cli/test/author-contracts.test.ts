@@ -797,6 +797,7 @@ describe('installAuthorContracts', () => {
     expect(result.ownerHistory).toBe(HISTORY);
     expect(result.note).toContain('ECONNRESET');
     expect(result.note).toContain('guard');
+    expect(result.guardUnread).toBe(true);
     // The drafts module was still created and enabled.
     expect(calls.map((call) => call.functionName)).toEqual(['createDraftsModule', 'enableModule']);
     expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);

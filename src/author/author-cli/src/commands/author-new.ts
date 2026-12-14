@@ -301,6 +301,7 @@ async function installContracts(
           drafts: result.drafts,
           ownerHistory: result.ownerHistory,
           guard: result.guard,
+          ...(result.guardUnread ? { guardUnread: true } : {}),
         });
       } catch (err) {
         out.warn(
@@ -309,6 +310,7 @@ async function installContracts(
           }`,
         );
       }
+      if (result.note) out.warn(result.note);
     } else if (result.state === 'skipped') {
       out.warn(
         `author contracts not installed${result.note ? ` — ${result.note}` : ''}; run \`s2s author init\` to install them`,
@@ -447,6 +449,9 @@ function contractsLines(report: ContractsReport): string[] {
   lines.push(`guard       : ${report.guard ?? '(none)'}`);
   lines.push(`records     : ${report.records ?? '(none)'}`);
   if (report.recordsNote) lines.push(`records note: ${report.recordsNote}`);
+  // `installed` / `already` can carry a note too: a guard slot that could not
+  // be read is reported as absent, and the note says why.
+  if (report.note && report.state !== 'pending-safe') lines.push(`note        : ${report.note}`);
   lines.push(`handle      : ${report.handle ?? '(none)'}`);
   if (report.handleNote) lines.push(`handle note : ${report.handleNote}`);
   for (const [index, call] of (report.handleSafeTxs ?? []).entries()) {

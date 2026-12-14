@@ -244,6 +244,12 @@ export interface InstallResult extends AuthorContracts {
   /** one human line explaining 'pending-safe' / 'skipped', or a read that failed without stopping the run. */
   note?: string;
   /**
+   * The guard slot could not be read, so `guard: null` means unknown rather
+   * than absent. Callers keep a cached guard in that case; the chain stays the
+   * source for `s2s signer history`.
+   */
+  guardUnread?: boolean;
+  /**
    * when 'pending-safe': the last Safe self-call the owners must propose — the
    * records enable when the drafts module is already enabled, else the drafts
    * enable. Absent when a submitted userOp is not yet visible or may have
@@ -1409,7 +1415,7 @@ export async function installAuthorContracts(
         ...(recordsNote ? { recordsNote } : {}),
         state: 'already',
         txs,
-        ...(guardNote ? { note: guardNote } : {}),
+        ...(guardNote ? { note: guardNote, guardUnread: true } : {}),
       };
     }
 
@@ -1498,7 +1504,7 @@ export async function installAuthorContracts(
       ...(recordsNote ? { recordsNote } : {}),
       state: 'installed',
       txs,
-      ...(guardNote ? { note: guardNote } : {}),
+      ...(guardNote ? { note: guardNote, guardUnread: true } : {}),
     };
   } catch (err) {
     // A bundler that refused, an encode error, a dead RPC mid-run: report the

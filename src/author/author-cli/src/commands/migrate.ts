@@ -150,11 +150,7 @@ function contractsLines(report: ContractsReport): string[] {
   const inSlot = report.guard ?? report.slotGuard;
   lines.push(
     `guard       : ${
-      inSlot === null
-        ? '(none)'
-        : report.guard !== null
-          ? inSlot
-          : `${inSlot} (left in place)`
+      inSlot === null ? '(none)' : report.guard !== null ? inSlot : `${inSlot} (left in place)`
     }`,
   );
   if (report.oldDrafts) lines.push(`old drafts  : ${report.oldDrafts} (abandoned)`);
@@ -163,6 +159,7 @@ function contractsLines(report: ContractsReport): string[] {
   }
   if (report.pages > 0) lines.push(`absorbed    : ${String(report.pages)} page(s)`);
   if (report.txs.length > 0) lines.push(`txs         : ${report.txs.join(', ')}`);
+  if (report.note && report.state !== 'pending-safe') lines.push(`note        : ${report.note}`);
 
   const calls = safeCalls(report);
   if (report.state === 'pending-safe' && calls.length > 0) {
