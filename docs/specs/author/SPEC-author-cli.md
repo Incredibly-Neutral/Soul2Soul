@@ -572,11 +572,12 @@ value falls back to `~/.config`) is written mode `0600`, atomically (tmp + renam
   (`s2s support request`, or `s2s author new --supported`). Absent means never asked, and the
   background refresh does nothing without it. `s2s support logout` clears it, so the refresh
   cannot immediately re-mint a token the user asked to drop.
-- **`contracts`** — optional, per author: the addresses the install produced (drafts proxy, and the
-  owner-history proxy and guard when the Safe carries them). Absent on an author filed before the
-  contracts existed; `s2s author init` fills it. `ownerHistory` and `guard` are null on an author
-  installed without them, which is the normal case for a new author. It records what was installed,
-  it does not prove adoption — adoption is the Safe's enabled-module list, see
+- **`contracts`** — optional, per author: the addresses the Safe carries after an install (the drafts
+  proxy, and the owner-history proxy and guard when an earlier install gave them and the Safe still
+  carries them). Absent on an author filed before the contracts existed; `s2s author init` fills it.
+  `ownerHistory` and `guard` are null on a Safe that carries neither, which is the normal case for a
+  new author. It records what was read on the Safe, it does not prove adoption — adoption is the
+  Safe's enabled-module list, see
   [Installing the author contracts](#installing-the-author-contracts).
 - **No context needed.** The four store actions are dispatched by `cli.ts` *before* `buildContext`
   (the `config` group's contract): no private key, no RPC, no bundler, no Lit keys. Every other
@@ -1466,31 +1467,37 @@ refuses before reading state when the registry is not deployed.
 
 `author migrate` moves a Safe that already carries an install onto the modules the current
 factory predicts, and keeps the Safe. It is how a module generation is replaced: modules are
-never upgraded in place, and the old ones stay on chain. The records module is not part of a
-migration: its address is recorded by the author factory on the first create and does not move with
-the drafts or owner-history implementations.
+never upgraded in place, and the old ones stay on chain. A history generation is migrated only
+when the Safe already has an enabled history module; a Safe with none migrates its drafts alone.
+The records module is not part of a migration: its address is recorded by the author factory on
+the first create and does not move with the drafts or owner-history implementations.
 
-The order is fixed, and the first write only happens once the slot guard is proved:
+The order is fixed. A history generation is read and proved before anything is sent; a drafts-only
+run has no guard step.
 
-1. **Read and prove the slot guard.** A guard in the slot that is not this package's own for this
-   Safe stops the run before anything is sent. This is also where the old owner-history module's
-   address comes from.
-2. **Create whichever predicted module has no code.** A create is permissionless and CREATE2, so
-   the address is known before the transaction and unchanged by it; the read-back is the code
-   itself. `guardFor(newHistory)` is read after this step, because `createOwnerHistoryModule` is
-   what writes it.
+1. **Read and prove the slot guard, when the Safe carries a history module.** A guard in the slot
+   that is not this package's own for this Safe stops the run before anything is sent. This is also
+   where the old owner-history module's address comes from. A Safe with no enabled history module
+   skips this step.
+2. **Create whichever predicted module has no code.** The drafts module always, the owner-history
+   module only when one is enabled. A create is permissionless and CREATE2, so the address is known
+   before the transaction and unchanged by it; the read-back is the code itself.
+   `guardFor(newHistory)` is read after this step, because `createOwnerHistoryModule` is what writes
+   it.
 3. **Absorb the old drafts log, one page per Safe call.** `absorb` is `onlySafe` and
    `ABSORB_PAGE_SIZE` versions per page, so a long log is several Safe transactions. The source is
-   the previous-generation drafts module on the Safe's enabled list, and only on the run that
-   moves the guard, so a repeat cannot copy the log twice. A module the Safe never enabled is not
-   a source: the enabled list is what names it. Versions carried in this way hold block `0`, which
-   is no block to judge ownership at; the draft gate verifies the Safe's proof and reports the
+   the previous-generation drafts module on the Safe's enabled list, and only on the first run, so
+   a repeat cannot copy the log twice: with a history generation the guard move marks that run,
+   without one the new drafts module not being enabled yet does. A module the Safe never enabled is
+   not a source: the enabled list is what names it. Versions carried in this way hold block `0`,
+   which is no block to judge ownership at; the draft gate verifies the Safe's proof and reports the
    append block as provenance. An absorbed version is not a different kind of version — see
    [SPEC-author-drafts](SPEC-author-drafts.md).
-4. **Move the guard, enable both modules, disable the old ones, in that order.** A Safe that is
+4. **Move the guard, enable the new modules, disable the old ones, in that order.** A drafts-only
+   run enables the new drafts module and disables the old one, with no guard call. A Safe that is
    not solely owned by this key stops at `pending-safe` with the whole sequence in `safeTxs`: the
-   absorb pages, `setGuard`, the enables, the disables. Absorb runs before `setGuard`, so the old
-   drafts module is still a source while it is being read.
+   absorb pages, `setGuard` when a history generation moves, the enables, the disables. Absorb runs
+   before `setGuard`, so the old drafts module is still a source while it is being read.
 
 The old modules are left on chain and abandoned. An old module that was on the enabled list is
 disabled, because two enabled modules of one role make the role ambiguous for every gate; one the

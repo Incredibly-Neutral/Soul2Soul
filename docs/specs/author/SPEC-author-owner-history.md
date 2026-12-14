@@ -72,27 +72,24 @@ a claim to re-verify against Safe 1.5.x, and see *Test seams* for what that cost
 
 ## The install
 
-The CLI install no longer touches this module (2026-12-14). `s2s author new` and `s2s author init`
-create and enable the drafts module and install the records module; neither calls
-`createOwnerHistoryModule` nor `setGuard`. The author Safe proves authorship itself over ERC-1271,
-so admission needs no history. A Safe that already carries the module and guard keeps both and keeps
-its eras, and `s2s author upgrade` still upgrades the module like any other.
+The contracts stay deployed for a Safe that wants a history record. No CLI command installs them
+any more (2026-12-14): `s2s author new` and `s2s author init` create and enable the drafts module and
+install the records module, and neither calls `createOwnerHistoryModule` nor `setGuard`. The author
+Safe proves authorship itself over ERC-1271, so admission needs no history. A Safe that already
+carries the module and guard keeps both and keeps its eras, and `s2s author upgrade` still upgrades
+the module like any other.
 
-The contracts stay deployed, and the install below remains available to a Safe that wants a history
-record. Adoption is read from the two records only the Safe can write. The module is found by role:
-every address on the Safe's enabled-module list is asked `supportsInterface(0xee855023)`, and the
-one that answers true is the module this Safe adopted.
-The guard is found in its slot, because a guard is not an enabled module: `getStorageAt(safe,
-0x4a204f…34c8)` → `G`, then `G.module()` → `M`, `G.safe() == safe`, `M.safe() == safe` — three
-immutables, no factory in the proof. A run that finds both reports `already`, and only calls
-`createOwnerHistoryModule(safe)` when one is missing. It then sends the Safe transaction below,
-re-reads the list and the slot, and calls itself `installed` only when the Safe carries the module
-and guard it sent. On a multisig Safe, where one key cannot execute that transaction, it stops at
-`pending-safe` and prints the `to`/`data` for the owners to propose. A guard someone else already
-installed is never overwritten, and no `safeTx` is offered to replace it: replacing a guard is
-allowed only for this package's own guard, proven the same way — `guard.module()` and `guard.safe()`
-name the module and the Safe. Any other guard is the Safe's policy, and the owners remove it
-themselves. The same steps by hand are the manual path.
+The install below is the manual path: `createOwnerHistoryModule(safe)` on the factory, then one Safe
+transaction carrying `enableModule(moduleProxy)` and `setGuard(guard)`. What a Safe carries is read
+from the two records only the Safe can write. The module is found by role: every address on the
+Safe's enabled-module list is asked `supportsInterface(0xee855023)`, and the one that answers true
+is the module this Safe adopted. The guard is found in its slot, because a
+guard is not an enabled module: `getStorageAt(safe, 0x4a204f…34c8)` → `G`, then `G.module()` → `M`,
+`G.safe() == safe`, `M.safe() == safe` — three immutables, no factory in the proof. A guard someone
+else already installed is never overwritten: replacing a guard is allowed only for this package's
+own guard, proven the same way — `guard.module()` and `guard.safe()` name the module and the Safe.
+Any other guard is the Safe's policy, and the owners remove it themselves. On a multisig Safe the
+owners propose the batch, because one key cannot execute it alone.
 
 Three steps, and only the last one is a Safe transaction:
 

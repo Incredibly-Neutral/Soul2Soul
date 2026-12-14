@@ -364,11 +364,12 @@ absorbed log cannot be checked against the old proxy except by reading it. Only 
 owner-history eras recorded before the migration stay in the old proxy and are not part of the new
 one.
 
-Adoption is one Safe transaction: `enableModule(new)`, `setGuard(newGuard)`, `disableModule(old)`.
-The guard is bound to the module it was minted with, so it moves too, and `disableModule` needs the
-old module's linked-list predecessor. A module the Safe cannot disable is a call surface it has given
-away for good; the module never asks to be enabled, and nothing in this package writes the Safe's
-storage.
+Adoption is one Safe transaction: `enableModule(new)` and `disableModule(old)`, plus
+`setGuard(newGuard)` when the same migration also moves the owner-history generation. The guard is
+bound to the module it was minted with, so a migration that replaces the history module moves it
+too, and `disableModule` needs the old module's linked-list predecessor. A drafts-only migration
+has no guard call. A module the Safe cannot disable is a call surface it has given away for good;
+the module never asks to be enabled, and nothing in this package writes the Safe's storage.
 
 ## Invariants
 
