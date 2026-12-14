@@ -11,8 +11,11 @@
 > carries the guard's gas-headroom rule. The ABI under `generated/abis/` is the frozen
 > surface: a signature change there is a breaking change for every reader. Deployed on
 > Base: `OwnerHistoryModuleV1` implementation `0x72AEa9722fe3d615F36c2b28dd77117459078Bd0` behind
-> `AuthorFactory` `0xeE0edDB23909f38eA39bb441aA95ed06e63e147c`; the per-Safe proxy and
-> guard are installed by `s2s author new` / `s2s author init` (see *The install*).
+> `AuthorFactory` `0xeE0edDB23909f38eA39bb441aA95ed06e63e147c`. New author Safes do not install
+> them: `s2s author new` and `s2s author init` create and enable the drafts module and install the
+> records module only, and the Safe proves authorship itself over ERC-1271. A Safe that already
+> carries the module and guard keeps them and keeps its eras; the contracts and the manual install
+> remain (see *The install*).
 
 ## Responsibility
 
@@ -69,14 +72,19 @@ a claim to re-verify against Safe 1.5.x, and see *Test seams* for what that cost
 
 ## The install
 
-The normal path is the CLI: `s2s author new` installs on the author it just created, and
-`s2s author init` does the same for an author that already exists (a key filed before these
-contracts were deployed). Adoption is read from the two records only the Safe can write. The
-module is found by role: every address on the Safe's enabled-module list is asked
-`supportsInterface(0xee855023)`, and the one that answers true is the module this Safe adopted.
+The CLI install no longer touches this module (2026-12-14). `s2s author new` and `s2s author init`
+create and enable the drafts module and install the records module; neither calls
+`createOwnerHistoryModule` nor `setGuard`. The author Safe proves authorship itself over ERC-1271,
+so admission needs no history. A Safe that already carries the module and guard keeps both and keeps
+its eras, and `s2s author upgrade` still upgrades the module like any other.
+
+The contracts stay deployed, and the install below remains available to a Safe that wants a history
+record. Adoption is read from the two records only the Safe can write. The module is found by role:
+every address on the Safe's enabled-module list is asked `supportsInterface(0xee855023)`, and the
+one that answers true is the module this Safe adopted.
 The guard is found in its slot, because a guard is not an enabled module: `getStorageAt(safe,
 0x4a204f…34c8)` → `G`, then `G.module()` → `M`, `G.safe() == safe`, `M.safe() == safe` — three
-immutables, no factory in the proof. A re-run that finds both reports `already`, and only calls
+immutables, no factory in the proof. A run that finds both reports `already`, and only calls
 `createOwnerHistoryModule(safe)` when one is missing. It then sends the Safe transaction below,
 re-reads the list and the slot, and calls itself `installed` only when the Safe carries the module
 and guard it sent. On a multisig Safe, where one key cannot execute that transaction, it stops at

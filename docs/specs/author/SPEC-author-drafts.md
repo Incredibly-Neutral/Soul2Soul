@@ -16,8 +16,8 @@
 > and is in this tree, not yet deployed. The previous factory
 > `0xC70eEA1E873DDa4D260f080e3b1698fBC8BD9f2E` carried no records role and is not shipped. The **per-Safe proxy is
 > installed by the CLI** (`s2s author new`, or `s2s author init` for an author that already exists),
-> which calls `createDraftsModule(safe)`, and the Safe enables the proxy in the same transaction that
-> installs the owner-history guard — see [SPEC-author-cli](SPEC-author-cli.md#installing-the-author-contracts). The interface below is
+> which calls `createDraftsModule(safe)` and has the Safe enable the proxy — see
+> [SPEC-author-cli](SPEC-author-cli.md#installing-the-author-contracts). The interface below is
 > frozen; anything under [open questions](#open-questions) is not
 > decided and must not be treated as a guarantee.
 
