@@ -570,9 +570,11 @@ value falls back to `~/.config`) is written mode `0600`, atomically (tmp + renam
 - **`contracts`** — optional, per author: `drafts`, read from the Safe; it records what the Safe
   carries, not proof of adoption, which is the enabled-module list — see
   [Installing the author contracts](#installing-the-author-contracts).
-- **No context needed.** The six store actions (new, switch, list, rm, bio, rename) are dispatched
-  by `cli.ts` *before* `buildContext` (the `config` group's contract): no private key, no RPC, no
-  bundler, no Lit keys. Every other `author` action still builds a context.
+- **Dispatched before the context.** The six store actions (new, switch, list, rm, bio, rename) run
+  before `buildContext` (the `config` group's contract): no Lit keys and no publication. `switch`,
+  `list` and `rm` are the three that need no key, RPC or bundler; `new` predicts the Safe with an
+  L2 read; `bio` and `rename` take the stored key and an L2 RPC, and a write goes out as a Safe
+  userOp through the bundler. Every other `author` action builds a context.
 
 ### The publications store
 
@@ -1705,7 +1707,7 @@ Shared field meanings:
 | `objectId` | Stable on-chain content identity (frontmatter `genesis`, else item id). |
 | `cid` | Content-addressed CID from Kubo (2-space `JSON.stringify` parity). |
 | `ipfsUrl` | (upload and offer) `ipfs://<cid>` — gateway-agnostic URI, from `ipfsUri` in `lib/ipfs-link.ts`. |
-| `gatewayUrl` | (upload and offer) `https://ipfs.io/ipfs/<cid>` — browser-openable, from `ipfsGatewayUrl`; also the human-mode `link` line under `cid`. |
+| `gatewayUrl` | (upload and offer) `https://ipfs.io/ipfs/<cid>` — browser-openable, from `ipfsGatewayUrl`; also the human-mode `link` line under `cid` on `upload`. |
 | `txHash` | L2 transaction hash of the on-chain action. |
 | `render` | Render descriptor: `cid` (render CID), `path`, `previewUrl`, `prodUrl`. |
 | `frontmatterWritten` | True when upload changed the note's frontmatter (`genesis`/`author`/`creation_date` on first publish, `cid`, `modified_date` and `encrypted` always). |
@@ -2080,9 +2082,10 @@ for an installed CLI — a user has no repo `.env` — and `$XDG_CONFIG_HOME` is
 settings flow through `loadConfig()` into a single `CliConfig` (`src/core/config.ts`), which
 merges the env layer over the file layers (see **Config file** above). The table
 lists the env names. Where a row names a config leaf, that leaf also accepts the value
-(`s2s config set <path>`) and `s2s config list` shows it. `S2S_ENTRY_POINT`, `S2S_PRIVATE_KEY`,
+(`s2s config set <path>`) and `s2s config list` shows it. `S2S_ENTRY_POINT`,
 `S2S_FILECOIN_PRIVATE_KEY`, `S2S_RUNNER_URL`, `MAINNET_RPC_URL` and `BASE_RPC_URL` have no leaf
-and can only be set as environment variables.
+and can only be set as environment variables. `S2S_PRIVATE_KEY` has no settable leaf either: it
+outranks the author store, and a deprecated file `privateKey` still resolves.
 
 | Env var | Required | Default | Purpose |
 |---|---|---|---|
@@ -2120,7 +2123,7 @@ The provider credentials the gateway injects are not env names of this CLI: `S2S
 src/
   cli.ts            top-level dispatch (s2s <group> <action>), json/help/version, error envelope
   lib/              args parser, command spec, errors, output contract, env files, frontmatter write-back, IPFS links, prompts
-  core/             configschema (the nested shape + field registry), config (the merger), configfile (config-file IO), defaults (the shipped layer — S2S_DEFAULTS_FILE seam), authors (the multi-identity store), publications (the publication store), publication-create (the kind-factory creation flow), publication-offers / publication-agreements / publication-runner, drafts (the log + module resolution), works, author-safe / author-contracts (install, migrate, upgrade), author-records (bio and works records), gateway (session + routing), support, context (clients), service, author write/revoke, encrypt seam, preview-mode (the render mode decision, pure)
+  core/             configschema (the nested shape + field registry), config (the merger), configfile (config-file IO), defaults (the shipped layer — S2S_DEFAULTS_FILE seam), authors (the multi-identity store), publications (the publication store), publication-create (the kind-factory creation flow), publication-offers / publication-agreements / publication-runner, drafts (the log + module resolution), works, author-safe / author-contracts (install, migrate), author-upgrade, author-records (bio and works records), gateway (session + routing), support, context (clients), service, author write/revoke, encrypt seam, preview-mode (the render mode decision, pure)
   adapters/         tx-runner (EOA + permissionless Safe), safe-author-signer, safe-nested, safe-tx (Safe Transaction Service + the signed struct), ipfs, lit, rpc, filecoin
   commands/         upload / offer / preview / publish / revoke, new / switch / list / rm / bio / rename (author store), init / migrate / upgrade / info / address, works list/append/remove, signer add/propose/rotate/queue/confirm, publication new/manifest/update/owners/agreed/pending/accept/publish/list, drafts list/append/label/fetch/pull, config set/get/unset/list/path, support request/status/logout, setup
 ```
@@ -2172,9 +2175,9 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
 
 - **Content item**: `buildContentItem`; `objectId` = frontmatter `genesis` when present, else
   the item's objectId. `genesis` is written back to the note's frontmatter (`upsertFrontmatter`)
-  when it was missing. This write path is the missing half of the port: `author.ts:2` calls it the CLI
-  port of neutralpress' `publishToPublication`, a step that package never wired — it publishes
-  plaintext.
+  when it was missing, as neutralpress does. The encryption step is the missing half of the port:
+  neutralpress calls `buildContentItem` with `noOpEncrypt` and publishes plaintext; the CLI port
+  (`author.ts:2`) binds the Lit encryptor instead.
 - **Encrypted notes** (`encrypted: true` in the frontmatter, or no `encrypted`/`encryption` key at all —
   encryption is the default write, AUTHOR-2; plaintext is the stated opt-out `encrypted: false`. The
   legacy `encryption` spelling is still read): `core/encrypt.ts buildEncryptFn`
