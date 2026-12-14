@@ -72,10 +72,11 @@ and the agreement. A publish decrypts through `hasAgreement` (GATES-3), not `can
 append block. The block is provenance only. It is reported wherever the drafts log's
 `blocksOf(genesis)` answered a usable list, including on a refusal that got that far; it is absent
 when the list was unreadable. The proof is verified against the Safe's current threshold, never
-against an owner set at that block, so a key rotated out still reads what it wrote because the Safe
-is still the same Safe, and a version the log records with no block — older than the block field, or
-carried in by `absorb()` — opens on the same proof as any other. A Safe whose modules cannot be
-resolved is a refusal: without the drafts log there is no `authorOf`.
+against an owner set at that block. The Safe's current owners therefore read what an earlier key
+wrote, because the Safe is still the same Safe; a key rotated out no longer signs for it. A version
+the log records with no block — older than the block field, or carried in by `absorb()` — opens on
+the same proof as any other. A Safe whose modules cannot be resolved is a refusal: without the
+drafts log there is no `authorOf`.
 
 The drafts decrypt path calls `canAuthorVerdict` rather than composing the reads, so nothing is
 resolved twice in one execution. It reads the entry at the block the verdict reports when that block
@@ -164,9 +165,10 @@ genesis to a destination path that does not already carry it, requires `canPubli
 the author Safe and requires the proof's signer to be that Safe and the proof to verify. A preview
 writes only a temporary tree and asks no publish gate; a reset is gated by `canReset` and its
 rebuilt pages are not asked about again. Refreshing a page, meaning the destination path already
-carries that genesis, is ungated. Removing a revoke path is ungated and allowed only while the
-page's genesis is out of force, read through the shared `isOutOfForce`; a `replacedBy` removal is
-checked against the incoming job set instead.
+carries that genesis, is ungated. Removing a revoke path on a run that is not a preview is ungated
+and allowed only while the page's genesis is out of force, read through the shared `isOutOfForce`.
+A preview removes a revoke path without that check. A `replacedBy` removal is checked against the
+incoming job set in either case.
 
 The tree is the render of the agreements in force; anything on it that is not that render is drift.
 Drift is repaired by the press, not authorised by a caller, so the repair carries no gate.
