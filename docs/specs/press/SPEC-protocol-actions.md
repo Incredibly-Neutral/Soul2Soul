@@ -633,7 +633,7 @@ the ripple says "re-render home"; home's collection says "list the latest posts.
 **Behavioral gotcha:** ripples expand **only** for `contentIds.length === 1`. A bulk render
 (multiple ids) skips cascade expansion, so publishing N>1 items in one batch does _not_ trigger a
 `home` re-render. An id can still yield more than one job: a folder collection id produces the
-bundle's page job, when a template claims it, plus one job per member, with member ids derived
+bundle's page job, when a template claims it, plus one job per renderable member, with member ids derived
 from the bundle id. Naming a `query.genesis` destination in `contentIds` is not a safe way to
 force it: every id in `contentIds` is passed to each render as a triggered id, so an unagreed
 destination is marked revoked and its path is removed.
