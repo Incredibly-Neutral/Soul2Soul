@@ -47,7 +47,8 @@ Safe's back.
 
 ## Consequences
 
-- An install is now a Safe self-call: `enableModule(drafts)`.
+- An install is now two Safe self-calls: `enableModule(drafts)` and, once the records proxy
+  exists, `enableModule(records)`.
 - **The cutover is not free.** The modules deployed today, at the addresses `SPEC-author-cli`
   records, predate `supportsInterface`. A gate cannot resolve an unmigrated author Safe by role, and
   that Safe's drafts stay unreadable outside the gate until it adopts new modules. Accepted: the

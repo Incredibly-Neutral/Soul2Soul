@@ -38,8 +38,8 @@
 //     enabled-module list, classified by ERC-165 — the same list a gate reads.
 //     A griefer's extra index entry cannot turn a healthy author into
 //     `pending-safe`.
-//   - **The install never writes outside the modules.** The Safe's guard slot is
-//     not read and not set here; this install leaves it alone.
+//   - **The install touches only the modules it enables.** It writes no guard,
+//     no history and no other slot on the Safe.
 //
 // A userOp hash is not proof of an install: `genericTx` resolves with the hash of
 // a transaction that may have reverted. Every send is therefore followed by a
@@ -99,7 +99,7 @@ import {
 import { bundlerEndpoints, type CliConfig } from './config';
 import { DEFAULT_AUTHOR_CONTRACTS_FACTORY, defaultForPath, textValue } from './configschema';
 
-/** The zero address, spelled once: "no guard installed" is this, not `null`. */
+/** The zero address: an empty address word or an absent prediction reads as this. */
 const ZERO_ADDRESS: Address = '0x0000000000000000000000000000000000000000';
 
 /** Safe 1.4.1's module linked list starts (and ends) here. */
@@ -225,7 +225,6 @@ export interface InstallResult extends AuthorContracts {
   /**
    * when 'pending-safe': every self-call the owners must propose, in send order
    * (`enableModule(drafts)`, then the records calls). `safeTx` is the last one.
-   * No guard call is ever proposed: this install does not set one.
    */
   safeTxs?: SafeCall[];
   /**

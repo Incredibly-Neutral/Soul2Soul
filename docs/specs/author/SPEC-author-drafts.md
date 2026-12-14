@@ -223,7 +223,7 @@ adopts the new modules.
 
 ## The factory
 
-One factory for the whole package — `AuthorFactory(draftsImplementation, protocolSafe)`. It also
+One factory for the whole package, `AuthorFactory`. It also
 carries the records role: `recordsImplementation`, `RECORDS_KIND`, `createRecordsModule(safe)`,
 `recordsModuleAddress(safe)`, `setRecordsImplementation`, `latestImplementation(kind)` and
 `isApproved(kind, implementation)`, described in
