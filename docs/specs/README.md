@@ -109,8 +109,10 @@ own area.
   UPDATE)
 - `monetization/` — four payment invariants and the cost split; none of the three rails is built,
   so the domain is recorded as absent rather than partial
-- `reader/` — four invariants, three additions, four gaps; the domain holds a CCIP-read relay and
-  no verifier, so every check the paper promises is unbuilt
+- `reader/` — four invariants, three additions, four gaps; the records contract lives on mainnet
+  where the name does and the direct resolver reads it in the same block; the domain's package is a
+  CCIP-read relay that answers from a Base store that receives no writes; no verifier, so every
+  check the paper promises is unbuilt
 
 ## Historical
 
