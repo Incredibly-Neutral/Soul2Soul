@@ -553,11 +553,12 @@ value falls back to `~/.config`) is written mode `0600`, atomically (tmp + renam
   predicts the author Safe for the key it was given (same `s2s_${eoa}` salt as `author info`) and
   writes that back. The order is deliberate: prediction is a network read, and an interrupted or
   slow one must not cost the key the user just pasted. The endpoint comes from
-  `buildRpcEndpoints(config).L2[0]` — the same public → Alchemy → Infura fallback chain every other
-  author path uses, *not* the explicit `rpc.custom.l2` list, which is usually empty. A failed read (or the
-  genuinely empty list) leaves `safe: null` and warns instead of failing: the key is the
-  irreplaceable part, the Safe is re-derivable. `author info` and `author init` write the Safe back
-  when the signing key came from the store and the stored value is missing, so `author list` and
+  `buildRpcEndpoints(config).L2[0]` — the same chain every other author path uses: the public →
+  Alchemy → Infura fallback, with `rpc.custom.l2` entries ahead of it (and replacing it only when
+  `rpc.custom.l1` is set too). A failed read (or an empty chain) leaves `safe: null` and warns
+  instead of failing: the key is the irreplaceable part, the Safe is re-derivable. `author info` and
+  `author init` write the Safe back when the signing key came from the store and the stored value is
+  missing, so `author list` and
   `author switch` can report the identity offline (no RPC, no bundler). A stored address is never
   replaced: the prediction depends on the Safe version, singleton and proxy factory this build
   pins, so re-deriving a row created under an older pair would move the author to an address that
@@ -569,9 +570,13 @@ value falls back to `~/.config`) is written mode `0600`, atomically (tmp + renam
 - **`contracts`** — optional, per author: `drafts`, read from the Safe; it records what the Safe
   carries, not proof of adoption, which is the enabled-module list — see
   [Installing the author contracts](#installing-the-author-contracts).
-- **No context needed.** The four store actions are dispatched by `cli.ts` *before* `buildContext`
-  (the `config` group's contract): no private key, no RPC, no bundler, no Lit keys. Every other
-  `author` action still builds a context.
+- **Dispatched before the context.** The six store actions (new, switch, list, rm, bio, rename) run
+  before `buildContext` (the `config` group's contract): no Lit keys and no publication. `switch`,
+  `list` and `rm` are the three that need no key, RPC or bundler. `new` predicts the Safe with an
+  L2 read, then installs the author contracts and registers the handle; with no L2 RPC the install
+  is skipped with a warning that names `s2s author init`. `bio` and `rename` take the stored key and
+  an L2 RPC, and a write goes out as a Safe userOp through the bundler. Every other `author` action
+  builds a context.
 
 ### The publications store
 
@@ -621,9 +626,10 @@ last write, because the EOA can no longer sign for the Safe once it is off the o
 L2 owner list is exactly `[authorSafe]`, and `owners.l1` stays `[eoa]`.
 
 No `--owner` means the author Safe is the default owner, so the default shape is EOA → author Safe →
-publication Safe. `--owner` names that one author Safe; more than one is a usage error, because the
-handover leaves one contract owner and any other would have to be an EOA that could still sign. The
-created row is written to the publications store; a row already filed under that name in any case is
+publication Safe. `--owner` names that one author Safe; more than one is refused with
+`publication_owners` at the handover, because the handover leaves one contract owner and
+any other would have to be an EOA that could still sign. The created row is written to the
+publications store; a row already filed under that name in any case is
 replaced, with a warning on stderr.
 
 `--supported` changes where the userOps are paid for, not what the flow writes. The session a
@@ -1275,7 +1281,7 @@ else throws a `CliError` naming the module; the transaction hash is not proof.
 
 On a Safe this key does not solely own, every call is a Safe self-call and cannot be sent by one
 signer. The modules that differ are reported `pending-safe`, the calls are returned in `safeTxs` in
-the same order, and nothing is sent. A run with no difference, or a Safe carrying none of the three
+the same order, and nothing is sent. A run with no difference, or a Safe carrying none of the two
 modules, prints one line and exits 0.
 
 The `--json` result is `author.upgrade` with `safe` and `modules: [{ kind, address, from, to, state }]`,
@@ -1669,6 +1675,7 @@ Draft = { module: string;          // the drafts module the Safe sent append to
 // s2s author offer <note> [--cid <cid>] [--publication <ens>] [--json] — drafts append, then on-chain offer
 { action: 'offer'; note: string; publication: string; subdomain: string;
   objectId: string; cid: string; txHash: string;
+  ipfsUrl: string; gatewayUrl: string;
   draft: Draft }
 
 // s2s author preview <note> [--publication <ens>] [--json]    — ipfs + render of the publication's current version (no offer, no append)
@@ -1701,16 +1708,16 @@ Shared field meanings:
 | `subdomain` | Publication subdomain (bytes32 → string via shared `subdomainOf`). |
 | `objectId` | Stable on-chain content identity (frontmatter `genesis`, else item id). |
 | `cid` | Content-addressed CID from Kubo (2-space `JSON.stringify` parity). |
-| `ipfsUrl` | (upload only) `ipfs://<cid>` — gateway-agnostic URI, from `ipfsUri` in `lib/ipfs-link.ts`. |
-| `gatewayUrl` | (upload only) `https://ipfs.io/ipfs/<cid>` — browser-openable, from `ipfsGatewayUrl`; also the human-mode `link` line under `cid`. |
+| `ipfsUrl` | (upload and offer) `ipfs://<cid>` — gateway-agnostic URI, from `ipfsUri` in `lib/ipfs-link.ts`. |
+| `gatewayUrl` | (upload and offer) `https://ipfs.io/ipfs/<cid>` — browser-openable, from `ipfsGatewayUrl`; also the human-mode `link` line under `cid` on `upload`. |
 | `txHash` | L2 transaction hash of the on-chain action. |
 | `render` | Render descriptor: `cid` (render CID), `path`, `previewUrl`, `prodUrl`. |
 | `frontmatterWritten` | True when upload changed the note's frontmatter (`genesis`/`author`/`creation_date` on first publish, `cid`, `modified_date` and `encrypted` always). |
 | `draft` | The drafts append: `module`, `genesis`, `cid`, `versionCount`, `txHash`. On `upload`, `offer` and `publish`; absent on `preview`, which records no version. |
 
-`ipfsUrl`/`gatewayUrl` are **additive scalars** on `upload` alone — existing keys are unchanged, so
+`ipfsUrl`/`gatewayUrl` are **additive scalars** on `upload` and `offer` — existing keys are unchanged, so
 hosts that read the result as an open shape need no change: the Neovim plugin formats known fields,
-passes unknown scalars through and never rejects extras (SPEC-nvim-s2s decision 6, with a
+passes unknown scalars through and never rejects extras (SPEC-author-nvim decision 6, with a
 future-shaped fixture in its test seams). Both links come from `lib/ipfs-link.ts`, where the gateway
 is one constant (`IPFS_GATEWAY_BASE`) — serving them from the configured `ipfs.kubo.url` instead of
 `ipfs.io` is a one-line change there, not a change at any call site.
@@ -1821,10 +1828,12 @@ returns the encoded self-call as a `pending-safe` proposal instead. All are disp
 **The module is resolved by role, in one order.** Every address on the Safe's enabled-module list
 is asked `supportsInterface(0xefb74036)`, and the **last** one that answers wins — two enabled
 modules of one role make the role ambiguous, so the command takes the final answer instead of
-refusing (`source: 'enabled'`). With nothing on the list answering, the factory index
-`getDraftsModulesForSafe(safe)` is read and its last entry taken (`source: 'factory'`). That index
-is permissionless and forgeable — anyone can create a proxy for any Safe — so an entry implies no
-install, and the result says which of the two it used. With neither, the command fails and names
+refusing (`source: 'enabled'`). That module must also answer `safe()` with this Safe: a drafts module
+created for another Safe answers the role id too, and the resolution falls through to the factory
+index rather than reading that Safe's log. With nothing on the list answering for this Safe, the
+factory index `getDraftsModulesForSafe(safe)` is read and its last entry taken (`source: 'factory'`).
+That index is permissionless and forgeable — anyone can create a proxy for any Safe — so an entry
+implies no install, and the result says which of the two it used. With neither, the command fails and names
 `s2s author init`, which is the command that installs the module. `s2s drafts append` resolves its
 target the same way, then sends `append` to the module that resolution names.
 
@@ -2048,8 +2057,8 @@ pinned a version the manifest module does not carry.
   suppliedBy?: 'env' | 'project' }   // set instead of `tombstone` when a higher layer wins
 
 // s2s config list [--json]             — all effective values; secrets masked
-{ config: Record<string, unknown> }      // plus the derived `eoa`/`author`/`safe` when they resolve
-                                        // (unresolved derived keys are omitted, not null)
+{ action: 'config.list'; config: Record<string, unknown>;
+  derived: { eoa: string | null; author: string | null; safe: string | null } }
 
 // s2s config path [--local] [--json]
 { path: string; local: boolean;
@@ -2074,8 +2083,11 @@ still unset. Real environment variables always win. The user-level file is the p
 for an installed CLI — a user has no repo `.env` — and `$XDG_CONFIG_HOME` is honored. All
 settings flow through `loadConfig()` into a single `CliConfig` (`src/core/config.ts`), which
 merges the env layer over the file layers (see **Config file** above). The table
-lists the env names; every one is also settable in a config file as a dotted path
-(`s2s config set <path>`), listed by `s2s config list`.
+lists the env names. Where a row names a config leaf, that leaf also accepts the value
+(`s2s config set <path>`) and `s2s config list` shows it. `S2S_ENTRY_POINT`,
+`S2S_FILECOIN_PRIVATE_KEY`, `S2S_RUNNER_URL`, `MAINNET_RPC_URL` and `BASE_RPC_URL` have no leaf
+and can only be set as environment variables. `S2S_PRIVATE_KEY` has no settable leaf either: it
+outranks the author store, and a deprecated file `privateKey` still resolves.
 
 | Env var | Required | Default | Purpose |
 |---|---|---|---|
@@ -2112,10 +2124,10 @@ The provider credentials the gateway injects are not env names of this CLI: `S2S
 ```
 src/
   cli.ts            top-level dispatch (s2s <group> <action>), json/help/version, error envelope
-  lib/              args parser, command spec, errors, output contract, frontmatter write-back
-  core/             configschema (the nested shape + field registry), config (the merger), configfile (config-file IO), defaults (the shipped layer — S2S_DEFAULTS_FILE seam), authors (the multi-identity store), publications (the publication store), publication-create (the kind-factory creation flow), context (clients), service, author write/revoke, encrypt seam, preview-mode (the render mode decision, pure)
-  adapters/         tx-runner (EOA + permissionless Safe), safe-tx (Safe Transaction Service + the signed struct), ipfs, lit, rpc, filecoin
-  commands/         upload / offer / preview / publish / revoke (author), new / switch / list / rm (author store), list / new (publication), config set/get/unset/list/path, setup
+  lib/              args parser, command spec, errors, output contract, env files, frontmatter write-back, IPFS links, prompts
+  core/             configschema (the nested shape + field registry), config (the merger), configfile (config-file IO), defaults (the shipped layer — S2S_DEFAULTS_FILE seam), authors (the multi-identity store), publications (the publication store), publication-create (the kind-factory creation flow), publication-offers / publication-agreements / publication-runner, drafts (the log + module resolution), works, author-safe / author-contracts (install, migrate), author-upgrade, author-records (bio and works records), gateway (session + routing), support, context (clients), service, author write/revoke, encrypt seam, preview-mode (the render mode decision, pure)
+  adapters/         tx-runner (EOA + permissionless Safe), safe-author-signer, safe-nested, safe-tx (Safe Transaction Service + the signed struct), ipfs, lit, rpc, filecoin
+  commands/         upload / offer / preview / publish / revoke, new / switch / list / rm / bio / rename (author store), init / migrate / upgrade / info / address, works list/append/remove, signer add/propose/rotate/queue/confirm, publication new/manifest/update/owners/agreed/pending/accept/publish/list, drafts list/append/label/fetch/pull, config set/get/unset/list/path, support request/status/logout, setup
 ```
 
 Reused from shared (only): `parseMarkdownNote`, `extractFrontmatter`, `buildContentItem`,
@@ -2131,8 +2143,8 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   author write), `createAuthorWriteRunner` (permissionless `toSafeSmartAccount` + Pimlico, pinned
   SafeL2 v1.5.0) for `makeOffer`/`retract` so the author Safe is `msg.sender`, and
   `createSafeRunner` for `new`. `saltNonceFor`
-  derives a deterministic, top-bit-cleared Safe salt-nonce from a human salt — identical on L1 and
-  L2 so the twin Safes land on the same address.
+  derives a deterministic Safe salt-nonce as the full unmasked keccak of a human salt — identical
+  on L1 and L2 so the twin Safes land on the same address.
 - **Kubo client** (`adapters/ipfs.ts`) — `addToKubo` with **2-space JSON.stringify** (load-bearing
   for CID parity with the Filecoin CAR rootCid).
 - **LitService** (`adapters/lit.ts`) + **rpc** (`adapters/rpc.ts`) — render-gate wiring.
@@ -2146,8 +2158,7 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
 - **offer / publish / revoke** — the **author Safe** (`0x7907…`, derived from `s2s_${eoa}`,
   owned by the EOA) is the actor. `makeOffer`/`retract` are ERC-4337 userOps through the bundler,
   so `msg.sender` — and therefore `genesisAuthor` — is the Safe. The key is the **signer only**: it
-  signs the Safe's `SafeMessage` for `lit actions auth`, and the item carries no author proof of
-  its own. The gate verifier asks the Safe and the Safe's threshold answers. A Safe over threshold is refused before signing (`assertCanSign`). Sending an author
+  signs the Safe's `SafeMessage` for `lit actions auth`. The gate verifier asks the Safe and the Safe's threshold answers. A Safe over threshold is refused before signing (`assertCanSign`). Sending an author
   write from the EOA reverts `OnlySafe()` on a genesis's first version and would permanently
   write `genesisAuthor = EOA`, locking the Safe and 0xobsidian out of that document.
   (`preview` writes nothing on chain and asks no gate: it reads the publication module's `getLatest`
@@ -2166,17 +2177,17 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
 
 - **Content item**: `buildContentItem`; `objectId` = frontmatter `genesis` when present, else
   the item's objectId. `genesis` is written back to the note's frontmatter (`upsertFrontmatter`)
-  when it was missing. This write path is the missing half of the port: `author.ts:2` calls it the CLI
-  port of neutralpress' `publishToPublication`, the step `SPEC-neutralpress.md:73-75` records as never
-  wired there — that package publishes plaintext.
+  when it was missing, as neutralpress does. The encryption step is the missing half of the port:
+  neutralpress calls `buildContentItem` with `noOpEncrypt` and publishes plaintext; the CLI port
+  (`author.ts:2`) binds the Lit encryptor instead.
 - **Encrypted notes** (`encrypted: true` in the frontmatter, or no `encrypted`/`encryption` key at all —
   encryption is the default write, AUTHOR-2; plaintext is the stated opt-out `encrypted: false`. The
   legacy `encryption` spelling is still read): `core/encrypt.ts buildEncryptFn`
   returns a Lit encryptor bound to `ctx.protocolInfo.pkp` with `LIT_USAGE_KEY`; shared's
   `buildContentItem` calls it **after the digest, before upload**. That order is safe because the
   digest covers `plaintextHash`, not the body: `plaintextHash` is the keccak of the JCS-canonical
-  body — `jcs` over `{title, slug, content, custom}` (`shared/src/manuscript/identity/sign-content.ts:54`) —
-  fixed in `publicPart` before the objectId digest (`:51-99`), so a ciphertext body still
+  body — `jcs` over `{title, slug, content, custom}` (`sign-content.ts`, the `plaintextHash` step) —
+  fixed in `publicPart` before the objectId digest, so a ciphertext body still
   satisfies the commitment. The item carries `encryption: true`; a note that opts out with
   `encrypted: false` keeps `noOpEncrypt`, so the body is that canonical JSON in the clear. A note
   with neither key is **not** an opt-out: `resolveEncryption` returns `true`, so a missing
@@ -2185,20 +2196,22 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   key holder's name in the item's `bodies` map — `buildContentItem` writes the `s2s` entry for
   the press — and a reader resolves it with `bodyForKey(item)` rather than by field. Four checks at
   three call sites, in this order, all before any IPFS or chain side effect: `buildEncryptFn`
-  resolves the credentials (`author.ts:109` → `encrypt.ts:240`) and a missing or empty
+  resolves the credentials (`authorWrite` → `encrypt.ts buildEncryptFn`) and a missing or empty
   `LIT_USAGE_KEY`/`protocolInfo.pkp` is a `UsageError`; the downgrade guard runs next
-  (`author.ts:112`), so on a plaintext note it has already decided before anything is uploaded; then
-  the write builds and encrypts (`author.ts:154` → `encrypt.ts:254`). `assertCiphertext` carries two of
-  the checks in its single call: Lit's swallowed error strings are rejected instead of published, and
-  an encryptor that echoes the plaintext back (directly, as a JSON string, or re-serialised) is
+  (`guardEncryptionDowngrade`), so on a plaintext note it has already decided before anything is
+  uploaded; then the write builds and encrypts (`buildContentItem` with that encryptor).
+  `assertCiphertext` carries two of the checks in its single call: Lit's swallowed error strings are
+  rejected instead of published, and an encryptor that echoes the plaintext back (directly, as a
+  JSON string, or re-serialised) is
   refused rather than publishing the body in the clear under a lying `encryption: true`. It also
-  meets the read path's shape: `decrypt.ts:36` does `JSON.parse(body.content)` before handing the
-  value to `Lit.Actions.Decrypt`, and the first live run showed `Lit.Actions.Encrypt` returns bare
-  base64 with no `dataToEncryptHash`, so a result that is not already JSON text is stored wrapped
-  (`JSON.stringify`) — the parse then yields exactly the bytes Lit returned, and the read path needs
+  meets the read path's shape: `press/actions` `decrypt.ts` does `JSON.parse(body.content)` before
+  handing the value to `Lit.Actions.Decrypt`, and the first live run showed `Lit.Actions.Encrypt`
+  returns bare base64 with no `dataToEncryptHash`, so a result that is not already JSON text is
+  stored wrapped (`JSON.stringify`) — the parse then yields exactly the bytes Lit returned, and the
+  read path needs
   no change. A stored body that is not JSON text was therefore written by something else, and
   `storedBodyIsDecryptable` refuses to offer it. The downgrade guard keys on the identity, `genesis` else `content_id`
-  (`author.ts:386`; legacy `content_id`-only notes are covered), and refuses three states, each with
+  (`guardEncryptionDowngrade`; legacy `content_id`-only notes are covered), and refuses three states, each with
   its own message: the previous item is encrypted (restore `encrypted: true`, or
   `--allow-plaintext`); the previous revision cannot be read, cause-classified — a recorded CID that
   does not resolve gets "fix or remove the stale `cid`", while a timeout or a gateway fault gets
@@ -2454,7 +2467,7 @@ directory needs no arguments and no network.
 
 `pnpm test` (vitest, node env) covers the pure parts: arg parsing (`booleanFlags` never consuming
 the next token, value flags, `--`, `-h`), env config defaults/overrides/aliases, `requireSetting`,
-`saltNonceFor` (determinism, top-bit-cleared range), `upsertFrontmatter` (upsert, body
+`saltNonceFor` (determinism, the full unmasked keccak as the nonce), `upsertFrontmatter` (upsert, body
 preservation, hex quoting), the config-file layer (field-registry coverage, the full
 `env > project > custom > defaults > builtin` precedence matrix against temp dirs, the
 `S2S_DEFAULTS_FILE` seam, per-provider field-by-field label merging vs whole-entry replacement on a

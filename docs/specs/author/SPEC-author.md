@@ -2,20 +2,20 @@
 
 Read against: `~/code/polyphony/whitepaper/author.md` (2026-10-29).
 
-Branches: [overview](SPEC-author-overview.md) (the model, host matrix, reading order) · [identity](SPEC-author-identity.md) · [publishing](SPEC-author-publishing.md) · [shared](SPEC-author-shared.md) · [hosts](SPEC-author-hosts.md) · [cli](SPEC-author-cli.md) · [signers](SPEC-author-signers.md) (a key that joins a Safe it did not create) · [nvim](SPEC-author-nvim.md) · [vscode](SPEC-author-vscode.md) · [nvim-s2s](SPEC-nvim-s2s.md) · [drafts](SPEC-author-drafts.md) (the draft log on the author Safe — appended before any offer, listed by `s2s drafts list`) · [support](SPEC-author-cli.md#s2s-support-the-assisted-access-session) (the assisted-access session: signup, stored token, background refresh, status).
+Branches: [overview](SPEC-author-overview.md) (the model, host matrix, reading order) · [identity](SPEC-author-identity.md) · [publishing](SPEC-author-publishing.md) · [shared](SPEC-author-shared.md) · [hosts](SPEC-author-hosts.md) · [cli](SPEC-author-cli.md) · [signers](SPEC-author-signers.md) (a key that joins a Safe it did not create) · [nvim](SPEC-author-nvim.md) · [vscode](SPEC-author-vscode.md) · [drafts](SPEC-author-drafts.md) (the draft log on the author Safe — appended before any offer, listed by `s2s drafts list`) · [support](SPEC-author-cli.md#s2s-support-the-assisted-access-session) (the assisted-access session: signup, stored token, background refresh, status).
 
-An author is an account that signs manuscripts. Everything below is owed to that
-account, not to a person: the protocol never learns a legal name.
+An author is an account that manuscripts are attributed to. Everything below is
+owed to that account, not to a person: the protocol never learns a legal name.
 
 **Account** — a public, permanent handle that manuscripts are attributed to. The keys
 that control it are replaceable, and control is recoverable if they are lost. It
 MAY be pseudonymous, MAY carry a display name recorded on the ledger, and MAY
 name a wallet that receives what it is owed.
 
-**Manuscript** — a document, addressed by content, signed by an account and
+**Manuscript** — a document, addressed by content, attributed to an account and
 encrypted to the press's key.
 
-**Revision** — a new signed version of the same manuscript.
+**Revision** — a new version of the same manuscript, appended by its author.
 
 **Offer** — a manuscript made available to a publication. Not a transfer.
 
@@ -36,9 +36,9 @@ implementations, not an aspiration about tooling.
 ## AUTHOR-2 — establish authorship and encrypt to the press
 
 Every manuscript MUST be attributable to the author's account and encrypted to
-the press's key. Authorship is recorded on the publication's contract, not in a
-per-manuscript signature: the first append sets `genesisAuthor`, later appends
-name the same author. After that the manuscript MUST be decryptable by exactly
+the press's key. Authorship is recorded on the publication's contract: the first
+append sets `genesisAuthor`, later appends name the same author. After that the
+manuscript MUST be decryptable by exactly
 three parties: the author, at any time; the reviewers of a publication it has
 been offered to, while that publication considers it; and the renderer, while an
 agreement covers it. Nothing else.
@@ -72,8 +72,8 @@ presenting the work as part of what it publishes now.
 
 ## AUTHOR-4 — revisions are recorded, not overwritten
 
-A revision MUST be a new signed version of the same manuscript, and every version
-MUST be recorded. An agreement MUST name the version the publication approved; a
+A revision MUST be a new version of the same manuscript, appended by its author,
+and every version MUST be recorded. An agreement MUST name the version the publication approved; a
 later revision MUST NOT silently extend that approval.
 
 ## AUTHOR-5 — the account outlives its keys
@@ -134,8 +134,8 @@ The prototype is a layer between these invariants and the code: it may do less
   Satisfies AUTHOR-3 in one command, both halves, author alone.
 - **ADR-003** — a manuscript's label is public and unsigned
   → [adr/ADR-003-label-is-unsigned.md](../../adr/ADR-003-label-is-unsigned.md)
-  A name a listing can show without a key, kept out of the signing types so identity stays
-  the same bytes. The one exception to the public part's "every field is signed" rule.
+  A name a listing can show without a key, kept out of the digest types so identity stays
+  the same bytes. The one exception to the public part's "every field is digested" rule.
 - **ADR-004** — a Safe enables a module and finds it by interface id
   → [adr/ADR-004-modules-are-enabled-and-found-by-interface.md](../../adr/ADR-004-modules-are-enabled-and-found-by-interface.md)
   Enabling grants no power because no module calls `execTransactionFromModule`; the enabled
@@ -162,8 +162,8 @@ module asks for the id first and falls back to `NAME()` when no candidate answer
 recorded debt, deleted when a publication module implementing the role id is deployed and every live
 publication has migrated to it.
 
-The modules deployed today do not answer the id yet. A gate cannot resolve an unmigrated author Safe
-by role, so that Safe's drafts stay unreadable until it runs the migration. The cost is accepted, not
+The modules already enabled on existing author Safes do not answer the id yet. A gate cannot resolve
+an unmigrated author Safe by role, so that Safe's drafts stay unreadable until it runs the migration. The cost is accepted, not
 hidden: the alternative is a name or a factory index, and neither is evidence of adoption.
 
 ## Proposals

@@ -22,8 +22,9 @@
 > **Restructured:** 2026-10-30 — `SPEC-contracts-publication`, `SPEC-safe-app`, `SPEC-website-starter`
 > and `SPEC-contracts.md` were folded into this tree. See [Old → new paths](#old--new-paths).
 >
-> **Audited against live code:** 2026-10-30 (source reading at `85e9671`; `website-starter` at
-> `dde6b0f`). No chain state was read — see [Not verified](#not-verified).
+> **Audited against live code:** 2026-12-14 (`S2SPublicationModuleV0_1`,
+> `S2SPublicationModulesFactoryV0_1`, the safe-app init and the shared gate reads). The 2026-10-30
+> reading covered the fold at `85e9671`; no chain state was read — see [Not verified](#not-verified).
 
 ---
 
@@ -32,7 +33,7 @@
 A publication is **an account that can say yes**. It is a Safe, deterministically derived from its name
 and living at one address on two chains, carrying two modules on Base: one that holds agreements, and one
 that holds a handful of string records. A work arrives as a **signed object** (an author's `genesis` plus
-a CID); the publication either already agreed to it (**deal**) or has not decided (**offer**), and only
+a CID); the publication either already agreed to it (**agreement**) or has not decided (**offer**), and only
 the Safe can move a work from one to the other. What the publication _is_, visually, is a repo of templates
 compiled to a CID and referenced by a record; what it _publishes_ is a tree of rendered HTML under a root
 CID, whose only authoritative pointer is an ENS `contenthash_wrapped` record that the publication cannot
@@ -42,50 +43,41 @@ write itself. Everything a holder does is a Safe transaction; everything a reade
 
 | piece      | what it is                                                               | child                                        |
 | ---------- | ------------------------------------------------------------------------ | -------------------------------------------- |
-| account    | Safe + `S2SPublicationModuleV0_1` (proxy) + `S2SRecordsModuleV0_1` (immutable) | [account](SPEC-publication-account.md)       |
-| agreements | offer/deal sets, version log, whitelists                                 | [agreements](SPEC-publication-agreements.md) |
+| account    | Safe + `S2SPublicationModuleV0_1` (proxy) + `S2SRecordsModuleV0_1` (proxy) | [account](SPEC-publication-account.md)       |
+| agreements | offer/agreement sets, version log, whitelists                                 | [agreements](SPEC-publication-agreements.md) |
 | read gate  | who may decrypt a pending offer                                          | [review](SPEC-publication-review.md)         |
 | surface    | `safe-app` — the five tabs, proposals, config build                      | [admin-app](SPEC-publication-admin-app.md)   |
 | look       | `mapping.json`, templates, assets, config CID                            | [look](SPEC-publication-look.md)             |
 | site       | MFS tree, copies, root, availability, mirror                             | [storage](SPEC-publication-storage.md)       |
 
-V5 is what a publication still running V2 or V3 upgrades to: V4's surface and storage prefix, `NAME()`
-`"S2S Publication Module V5"`, and no factory slot — the factory that approves upgrades is an immutable
-constructor argument, so a proxy that upgrades in place answers it without ever having written it. V4
-recorded the factory in `initialize` and refused every later upgrade with `NoFactory()` when that slot
-was empty, which is the state of any proxy upgraded in place; V5 reads no slot and never reverts
-`NoFactory()`. Slot 119, the one V4 spent on the factory, holds a bool that guards the one-shot V2
-backfill instead. A proxy still running V2
-reaches V5 in one hop, with `reinitializeV3()` as the payload, and keeps its agreements, offers and
-whitelists. A publication already running V4 is the exception and cannot take this hop: the right to
-upgrade is checked by the code being replaced, and V4's check reverts `NoFactory()` on the slot state an
-in-place upgrade leaves, so no target reaches it. V4, V3 and V2 stay as frozen implementations. V5 is
-deployed nowhere today; when it is, the deploy key sends it and the protocol safe is what calls
-`setImplementation`. Those are two acts, and the second is the gate: the implementation exists as soon
-as the deploy transaction lands and no proxy can reach it until the protocol safe approves it, which is
-what makes the deploy key unprivileged. A reader needs no change: `isPublicationModuleName`
-already matches any `S2S Publication Module V<n>` (`shared/src/protocol/module-name.ts`), and a module
-the app binds is addressed by kind — `moduleAddress(safe, kind)` on the factory, the same answer before
-and after a create — so no version read stands between the record and the module.
-
-The generations above are history. A contract's suffix is the manifest version's major and minor
-joined by an underscore, `V0_1` while the manifest is `0.1.0`; a contract refactor moves that number,
-and a build superseded inside it does not stay.
+The current build is `S2SPublicationModuleV0_1`: one initializer, one approval set, no reinitializer
+and no predecessor storage. Its factory, `S2SPublicationModulesFactoryV0_1`, deploys both kinds behind
+one proxy at an address derived from `(factory, safe, kind)`; the implementation is approved per kind,
+and the module reads its factory from an immutable constructor argument rather than a slot. The V2–V5
+generations are audited on their own branches and are not part of this tree: this build starts from
+V0_1, with no predecessor to be compatible with. A contract's suffix is the manifest version's major
+and minor joined by an underscore, `V0_1` while the manifest is `0.1.0`; a contract refactor moves that
+number, and a build superseded inside it does not stay.
 
 ## Lifecycle
 
-1. **Created** — by CLI (`newPublicationSafe`, salt `'publication_safe_' + name`, L1 subname, two modules,
-   owners added, deployer removed → **N-of-N**) or by the app for an existing Safe (two batches: one
-   `createModule(safe, kind, params)` per kind to the factory, then the enable+name batch; each address
-   read back from `moduleAddress(safe, kind)` and accepted only once it has code, then a 10-minute wait
-   for a human to enable). See [account](SPEC-publication-account.md).
-2. **Configured** — `name`, `repo`, `branch`, optional `feed`, and `config` written as records; `config` is
-   a CID built from a GitHub repo. See [look](SPEC-publication-look.md).
-3. **Fed** — authors append versions (`makeOffer`); entitled callers become deals, everyone else becomes an
-   offer. See [agreements](SPEC-publication-agreements.md).
-4. **Decided** — `admit` (V3; `acceptOffer` is its deprecated alias), or `reject`, which the Safe uses to
-   demote a deal or decline an offer, reversibly. The author's `retract` is a different matter: it is
-   terminal and ends the genesis.
+1. **Created** — by CLI (`createPublication`, salt `'publication_safe_' + name`, L1 subname, two
+   modules; by default one owner is added and the deployer removed, → **1-of-1**) or by the app for an
+   existing Safe
+   (two batches: one `createModule(safe, kind, params)` per kind to the factory, then the
+   enable+name+manifest-pin batch; each address read back from `moduleAddress(safe, kind)` and
+   accepted only once it has code, then a 10-minute wait for a human to enable). See
+   [account](SPEC-publication-account.md).
+2. **Configured** — `name`, `repo`, `branch`, optional `feed` and `config` written as records;
+   `config` is a CID built from a GitHub repo. The app route also pins `manifest_version`; a
+   CLI-created publication has no pin until its Safe writes one, so it reads the current document.
+   See [look](SPEC-publication-look.md).
+3. **Fed** — authors append versions (`makeOffer`); entitled callers become agreements, everyone else
+   becomes an offer, and an untrusted revision moves an agreement back to an offer. See
+   [agreements](SPEC-publication-agreements.md).
+4. **Decided** — `admit` (`onlySafe`), or `reject`, which the Safe uses to demote an agreement or decline an
+   offer, reversibly. The author's `retract` is a different matter: on an agreement it is terminal and
+   ends the genesis; on a bare offer it withdraws the offer.
 5. **Rendered** — the press decrypts, renders, signs a colophon, assembles the tree, writes the root as the
    PKP. See [storage](SPEC-publication-storage.md).
 6. **Observed** — the tree tab and the storage tab read the root and probe retrievability.
@@ -98,27 +90,31 @@ The whole surface, in one table. `onlySafe` is `msg.sender == safe`.
 | target                                             | `onlySafe`                                                | also allowed                                                                                                                                                        |
 | -------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | records: `setRecord`, `setRecords`, `deleteRecord` | ✓                                                         | —                                                                                                                                                                   |
-| `admit`                                            | ✓                                                         | — (`acceptOffer` is the deprecated alias of the same write)                                                                                                         |
-| `reject`                                           | ✓ (demote deal → offer, or decline an offer — reversible) | —                                                                                                                                                                   |
-| `retract`                                          | ✗ (`NotAuthorized()` for the Safe)                        | the **genesis author** only, and terminal: ends the genesis                                                                                                         |
-| `makeOffer`                                        | ✓ (lands as a deal)                                       | `canPublish` addresses for a genesis's first version; `genesisAuthor` for later versions — a **developer's** work lands as an offer                                 |
+| `admit`                                            | ✓                                                         | —                                                                                                                                                                   |
+| `reject`                                           | ✓ (demote agreement → offer, or decline an offer — reversible) | —                                                                                                                                                                   |
+| `retract`                                          | ✗ (`NotAuthorized()` for the Safe)                        | the **genesis author** only; terminal on an agreement (ends the genesis), withdraws a bare offer                                                                    |
+| `makeOffer`                                        | ✓ (lands as an agreement)                                 | any address for a genesis's first version; `genesisAuthor` for later versions. A whitelisted author's work is an agreement, a **developer's** is an offer         |
 | whitelist add/remove                               | ✓                                                         | —                                                                                                                                                                   |
-| `upgradeToAndCall`                                 | ✓ (`msg.sender` is the safe)                              | an implementation the protocol safe has set on the factory in the module's immutable, and no other — the holders carry out the upgrade, they do not choose the code |
-| factory `createModule` / `createModuleEmpty`       | ✓ (the safe it names)                                     | the protocol safe, on that safe's behalf — see [the upgrade edge](SPEC-publication-account.md#upgradeability)                                                       |
-| factory `setImplementation`                        | **not the publication**                                   | the protocol safe only, fixed at construction                                                                                                                       |
+| `setReviewer`                                      | ✓                                                         | — (cap 20)                                                                                                                                                          |
+| `upgradeToAndCall`                                 | ✓ (`msg.sender` is the safe)                              | an implementation the protocol safe has approved for this kind on the factory in the module's immutable `FACTORY`, and no other — the holders carry out the upgrade, they do not choose the code |
+| factory `createModule(safe, kind, params)`         | ✓ (the safe it names)                                     | the protocol safe, on that safe's behalf; idempotent per `(safe, kind)` — see [the upgrade edge](SPEC-publication-account.md#upgradeability)                        |
+| factory `setImplementation` / `revokeImplementation` | **not the publication**                                 | the protocol safe only, fixed at construction                                                                                                                       |
 | ENS `contenthash_wrapped`                          | **not the publication**                                   | the PKP (INV-12), granted by the protocol                                                                                                                           |
 
 ## Invariants across the tree
 
 - **INV-3** — module storage is append-only; the `Entry` struct is a return type, never storage.
-- **INV-4** — modules are discovered by `NAME()`; the strings are interface.
+- **INV-4** — the Safe's enabled-module list is the authority. The app asks `moduleAddress(safe,
+  kind)` and binds a module only when the Safe lists it. The shared resolver still asks the
+  single-argument `moduleAddress(safe)` first, so against the kind factory that call reverts and it
+  falls back to a `NAME()` scan over the Safe's list; the app does not scan.
 - **INV-10** — every mutation is `onlySafe` or enumerated above; the app proposes, never sends.
 - **INV-11** — templates and pages use root-absolute paths; serving is origin-per-CID.
 - **INV-12** — the site root is written by the PKP, not by the publication.
 - **INV-6** — `contenthash_wrapped`, EIP-1577, is the only authoritative pointer to a site.
 - **One decision, one genesis.** `genesisAuthor` is written once and never changes; a work's identity and
   its owner are the same fact.
-- **A deal is a bool.** Membership is the state; the version log is the history; nothing is deleted.
+- **An agreement is a bool.** Membership is the state; the version log is the history; nothing is deleted.
 
 ## Where the code wins over the folded specs
 
@@ -126,10 +122,10 @@ Recorded because the folded text was read by people who may still quote it.
 
 | folded claim                                                                              | code                                                                                                                                                                                                                                       |
 | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `safe-app` workflow uses `grantLicense` / `acceptLicense` / `revokeLicense`               | `makeOffer` / `admit` / `reject` — V2 renamed the trio, V3 split the ending in two (see [agreements](SPEC-publication-agreements.md#corrections-to-the-folded-spec))                                                                       |
+| `safe-app` workflow uses `grantLicense` / `acceptLicense` / `revokeLicense`               | `makeOffer` / `admit` / `reject`, with `retract` as the author's terminal verb (see [agreements](SPEC-publication-agreements.md#corrections-to-the-folded-spec))                                                                            |
 | "the offer path is only reachable through the publication Safe"                           | false: a whitelisted **developer** passes `canPublish` and their genesis becomes an offer                                                                                                                                                  |
-| `retract` "author withdraws fully, safe demotes" listed under one row of `onlySafe`       | V2: the function has no modifier, the branch is on `msg.sender`. V3: two functions — `reject` is `onlySafe` and reversible, `retract` is the genesis author's and terminal                                                                 |
-| `NAME() == "S2S Publication Module V2"`, V1 "accepted for backwards-compatible discovery" | still true of the reader, which matches any `S2S Publication Module V<n>`; the admin app no longer probes. It asks `moduleAddress(safe, kind)`, binds `S2SPublicationModuleV0_1` for the publication kind and calls `admit`/`reject` by name |
+| `retract` "author withdraws fully, safe demotes" listed under one row of `onlySafe`       | the two are separate functions: `reject` is `onlySafe` and reversible, `retract` is the genesis author's and terminal on an agreement                                                                                                      |
+| `NAME() == "S2S Publication Module V2"`, V1 "accepted for backwards-compatible discovery" | the reader matches the plain name and any `S2S Publication Module V<n>`; the admin app asks `moduleAddress(safe, kind)`, binds `S2SPublicationModuleV0_1` for the publication kind and calls `admit`/`reject` by name                        |
 | `ConfigBuilder` "fetch `mapping.json` verbatim" as _the_ description                      | still verbatim, but the build also pins the commit, `dagPut`s a template DAG with real IPLD links, and mirrors to two providers                                                                                                            |
 | `website-starter` "legacy local render loop"                                              | replaced: the dev loop drives the real render action through `S2S_RUNNER_URL`, with `contract-pull` as a mode                                                                                                                              |
 | `templateConfig` "filters" implied to work                                                | `templateConfig[].filters` is read by nothing                                                                                                                                                                                              |
@@ -145,15 +141,16 @@ a reviewer role and pre-decision read gate (nothing written yet — the gap is d
 
 | was                                                | now                                                                                                       |
 | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `brain/specs/SPEC-contracts-publication.md`        | `brain/specs/publication/SPEC-publication-account.md` + `…-agreements.md`                                 |
-| `brain/specs/SPEC-safe-app.md`                     | `brain/specs/publication/SPEC-publication-admin-app.md` (+ `…-storage.md` for the tree/availability half) |
-| `brain/specs/SPEC-website-starter.md`              | `brain/specs/publication/SPEC-publication-look.md`                                                        |
+| `brain/specs/SPEC-contracts-publication.md`        | `docs/specs/publication/SPEC-publication-account.md` + `…-agreements.md`                                  |
+| `brain/specs/SPEC-safe-app.md`                     | `docs/specs/publication/SPEC-publication-admin-app.md` (+ `…-storage.md` for the tree/availability half)  |
+| `brain/specs/SPEC-website-starter.md`              | `docs/specs/publication/SPEC-publication-look.md`                                                         |
 | `brain/specs/SPEC-contracts.md` (the split router) | this file, §Anatomy                                                                                       |
 
 Live references (`SPEC-00`, `SPEC-shared`, `SPEC-author`, `SPEC-protocol-actions`, `SPEC-contracts-ens`,
-`SPEC-summary`, `AGENTS.md`, `docs/code-map/MAP.md`, RFC headers) were updated with the move.
-Time-stamped records under `brain/prototype/`, `brain/handoffs/` and `docs/research/` are **not**
-rewritten — they keep the old filenames on purpose, since they describe the repo as it was at that date.
+`SPEC-summary`, `AGENTS.md`, `docs/code-map/MAP.md`, RFC headers) were updated with the move. The move
+retired `brain/`; only the `docs/specs/` paths exist now. Time-stamped records under `docs/research/`
+are **not** rewritten — they keep the old filenames on purpose, since they describe the repo as it was
+at that date.
 
 ## Not verified
 

@@ -8,9 +8,10 @@
 > **Type:** component spec. It owns the operator surface: what a holder can see and propose from inside
 > Safe{Wallet}.
 >
-> **Audited against live code:** 2026-08-03; re-audited 2026-10-11 for the CID inventory and
-> retrievability monitor; **folded and corrected 2026-10-30** (the folded text still used the V1
-> `grantLicense`/`acceptLicense` vocabulary — see [corrections](#corrections)).
+> **Audited against live code:** 2026-12-14 for module discovery, init and the agreement verbs;
+> 2026-10-11 for the CID inventory and retrievability monitor; **folded and corrected 2026-10-30**
+> (the folded text still used the V1 `grantLicense`/`acceptLicense` vocabulary — see
+> [corrections](#corrections)).
 >
 > **Folded from:** `SPEC-safe-app` (all sections).
 
@@ -116,13 +117,13 @@ factory already recorded.
 ## Key flows
 
 **Initialisation (existing Safe):** two proposals — one create batch naming both kinds, then one
-merged enable-and-name batch — each address read back from the factory and accepted only once it has
-code, then a 10-minute human wait. Detailed in
+merged enable, name and `manifest_version` batch — each address read back from the factory and
+accepted only once it has code, then a 10-minute human wait. Detailed in
 [the account child](SPEC-publication-account.md#route-b--admin-app).
 
 **Accept / refuse / revoke:** `admit(genesis)` accepts an offer, `reject(genesis)` declines an offer or
-demotes a deal back to one; the contract distinguishes the two by whether the genesis is in the deal set,
-and `reject` is reversible. Both are `onlySafe`. The author's `retract` is not the app's verb at all: it is
+demotes an agreement back to one; the contract distinguishes the two by whether the genesis is in the
+agreement set, and `reject` is reversible. Both are `onlySafe`. The author's `retract` is not the app's verb at all: it is
 the genesis author's and terminal, so an app that sent it would revert `NotAuthorized()`. **Revoke proposes
 no render**, so a revoked page stays live until something renders it as a removal — that is a known gap,
 not behaviour to rely on.
@@ -140,13 +141,13 @@ added or removed by proposing `setReviewer(addr, true/false)`, a list separate f
 the module's `canRead` and `canReview` read it, `canPublish` never does. There is no client-side cap;
 the chain caps reviewers at 20.
 
-**Preview:** each deal row and each offer row carries one render action, Preview, beside its decision
+**Preview:** each agreement row and each offer row carries one render action, Preview, beside its decision
 controls, and it
 opens a new tab inside the click, before any await, so the popup is not blocked. The tab opens on a
 static stand-in line saying the preview is rendering, and navigates to `previewLink(cid, path)` when
 the page is ready. Preview (`mode: 'preview'`) runs the render stage on Lit so a gated body decrypts through
 `canPreview`, unsigned, with no on-chain write, and returns the real tree and CIDs. It is offered for an encrypted or unencrypted
-row, and for an offer as well as a deal: the manuscript's author, the publication's owner or a
+row, and for an offer as well as an agreement: the manuscript's author, the publication's owner or a
 listed reviewer reads the manuscript before accepting. The row is not gated on a manifest capability;
 a pin the shared layer refuses fails the preview with its message in the tab. A successful envelope
 with an empty path is a failure: the tab
@@ -159,9 +160,9 @@ preview” link under the button. One preview runs per row at a time.
 agreements in `store.deals` plus every item in `store.offers` (the app's cache, not the module); a ticked
 agreement is rendered, an unticked one is left as the site holds it, and every offer is still visited because
 its page is what a removal has to reach. Every agreement starts unticked; the selection lives in the tab as a
-plain in-memory set, so a reload clears it and a deal that appears after a sync arrives unticked. The deals
-table's leading header cell carries an `all` checkbox that ticks or unticks the whole deal set and shows the
-partial state, and each deal row's first cell carries that row's checkbox. The result is `console.log`ged — no
+plain in-memory set, so a reload clears it and an agreement that appears after a sync arrives unticked. The deals
+table's leading header cell carries an `all` checkbox that ticks or unticks the whole agreement set and shows the
+partial state, and each agreement row's first cell carries that row's checkbox. The result is `console.log`ged — no
 root is set, no header refresh. On a publish the tab then calls shared `backupRenderCids` with the site
 root and the archive CID from the envelope, giving both the same Filebase, Pinata and Filecoin treatment;
 it uses the app's booted `FilecoinStorage` and warns, while still pinning, when storage has not loaded.
@@ -186,11 +187,11 @@ The folded text named V1 functions throughout its workflow table (`grantLicense`
 
 | folded claim                                                                          | code                                                                                                                                                                                                                                                                                                                                                             |
 | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "grant license → immediate license (safe == msg.sender)"                              | `makeOffer` from the Safe → immediate **deal**; from a whitelisted author → also immediate deal; from anyone else → offer                                                                                                                                                                                                                                        |
+| "grant license → immediate license (safe == msg.sender)"                              | `makeOffer` from the Safe → immediate agreement; from a whitelisted author → also immediate agreement; from anyone else → offer                                                                                                                                                                                                                                   |
 | "a _non-whitelisted author_ calling `grantLicense` elsewhere creates a pending offer" | true, and also true for a **whitelisted developer** — the list that decides is the author list                                                                                                                                                                                                                                                                   |
 | "approve pending license (`acceptLicense`)"                                           | `admit(genesis)` on the bound V0_1 module, called by name; the app holds no V2 alias and no version branch                                                                                                                                                                                                                                                         |
-| "revoke license → license=false → next render removes the page → implies a rebuild"   | `reject` from the Safe **demotes** a deal to an offer, and the author's later `admit` can re-strike it; the app proposes no render, so no rebuild is implied by the action itself. (`retract` is the author's own terminal verb, not the Safe's: on a V2 publication the Safe's demotion is still spelled `retract`, which is why the two must not be conflated) |
-| "remove whitelisted author/dev — does NOT revoke existing licenses"                   | true, and stronger: it does not touch deals, offers, or the log                                                                                                                                                                                                                                                                                                  |
+| "revoke license → license=false → next render removes the page → implies a rebuild"   | `reject` from the Safe **demotes** an agreement to an offer, and the Safe's later `admit` can re-strike it; the app proposes no render, so no rebuild is implied by the action itself. (`retract` is the author's own terminal verb, not the Safe's: it reverts for anyone but the genesis author) |
+| "remove whitelisted author/dev — does NOT revoke existing licenses"                   | true, and stronger: it does not touch agreements, offers, or the log                                                                                                                                                                                                                                                                                             |
 
 ## Local gotchas / gaps
 
@@ -233,7 +234,7 @@ change.
 
 ## Invariants this component preserves
 
-INV-4 (module discovery by `NAME()`), INV-2 (record keys), INV-6 (reads `contenthash_wrapped`, emits the
+INV-4 (module discovery: the factory's answer for the kind, accepted only when the Safe lists it), INV-2 (record keys), INV-6 (reads `contenthash_wrapped`, emits the
 preview link), INV-10 (mutations are proposals), INV-11 (`assetsCid` producer).
 
 ## Safe-to-change vs do-not-touch
@@ -242,7 +243,7 @@ preview link), INV-10 (mutations are proposals), INV-11 (`assetsCid` producer).
   retrievability pass.
 - 🟢 prune the dead `ConfigBuilder` helpers; add a render trigger after Revoke (additive, but see the
   ownership question in the storage child).
-- 🔴 discovery by `NAME()`; record key names; proposing instead of sending; the `contenthash_wrapped`
+- 🔴 module discovery by the factory's kind answer and the Safe's enabled list; record key names; proposing instead of sending; the `contenthash_wrapped`
   read key; silently injecting values into `mapping.json` (the mapping is author-owned — decide
   explicitly, do not sneak it); routing Filecoin mutations through `safeSdk.txs`.
 

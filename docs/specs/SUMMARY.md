@@ -189,7 +189,7 @@ render mode chooses each stage's transport (Bun fetch vs Lit `executeAction`), n
   outside the digest — ADR-003); a v1 item carries a single `createdAt` instead
 - `secret` = stringified JSON `{ title, slug, content, custom? }` when `encryption:false`, ciphertext
   when `true`. **`secret` is outside the digest** — `plaintextHash` commits the plaintext instead.
-- `objectId` = EIP-712 digest of `public`, available pre-upload/pre-CID. No author signature is stored;
+- `objectId` = EIP-712 digest of `public`, available pre-upload/pre-CID. The digest names the version;
   authorship is the publication contract's `genesisAuthor` and each append's `Entry.author`.
 - Every field in `S2SPublicContent` enters the digest, with one named exception: the v2 `label`, a short
   display name that is absent from `S2S_TYPES_V2`, so it enters neither the digest view nor the

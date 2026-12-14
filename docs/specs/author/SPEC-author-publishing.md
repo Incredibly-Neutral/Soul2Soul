@@ -3,9 +3,8 @@
 > **Parent:** [SPEC-author](SPEC-author.md) — the authoring front door. Basis sibling:
 > [SPEC-author-identity](SPEC-author-identity.md) (`oxo-core`), which this package runtime-depends on.
 >
-> **Audited against live code:** 2026-08-03; **partial re-audit 2026-08-06** for the frontmatter
-> `slug` override and the (still-unwired) `remove[]` population for the update action (see
-> handoff `handoff-actions-fixes-and-remove.md`).
+> **Audited against live code:** 2026-12-14 for the preview/publish link and the `remove[]` built on
+> revoke; 2026-08-03 otherwise (partial 2026-08-06 for the frontmatter `slug` override).
 >
 > Component spec for `neutralpress/` — the Obsidian plugin for **publication lifecycle, content
 > authoring (encryption is parsed but not performed here — see Publish), and render triggering**.
@@ -59,11 +58,11 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
 | path | role |
 |---|---|
 | `main.ctrlr.ts` | `MainController` — `newPublication`, `proposeContent`, `publishContent`, `revokeContent`, `renderCalls`, `initializeOxo` |
-| `publication/publication.service.ts` | `PublicationService` — init, L1/L2 Safe instances, `getModuleAdresses` (NAME discovery, INV-4), `makeOffer`/`retract`, `getMultiSig` |
+| `publication/publication.service.ts` | `PublicationService` — init, L1/L2 Safe instances, `getModuleAdresses` (the factory's predicted module when the Safe lists it, then `NAME()` discovery, INV-4), `makeOffer`/`retract`, `getMultiSig` |
 | `publication/new.ts` | `newPublicationSafe` — thin obsidian/oxo glue: reads plugin/oxo settings + private key + lens, injects protocol ABIs, calls shared `buildNewPublicationDeps` + shared orchestration |
 | `publication/new.modal.ts`, `ui/revoke.modal.ts` | UI: new publication, revoke |
 | `publication/ens.ts` | `isAvailableEnsName`, `getPublicationMultiSig` |
-| `content/content.ctrlr.ts` | `parseNote`, `publishContent` (builds the item; no author signature) — `encryptContent`/`storeNoteOnLens` do not exist; both names survive only in comments |
+| `content/content.ctrlr.ts` | `parseNote`, `publishContent` (builds the item and its digest) — `encryptContent`/`storeNoteOnLens` do not exist; both names survive only in comments |
 | `content/images.ts` | image distribution |
 | `preview.ctrlr.ts` | preview rendering |
 
@@ -77,13 +76,13 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
 - **Publish** (`proposeContent` = upload intent, `publishContent` = publish intent → `runIntent` →
   `publication/publish.ts publishToPublication`): `parseNote` → `{contentId, encryption, title, slug,
   label, content, summary, custom}` → **no encryption step**: `buildContentItem` is passed
-  `noOpEncrypt` (`content.ctrlr.ts:174`), so the body is stored as a plain JSON string and
-  `S2SContentItem.encryption` comes out `false` — `shared/src/identity/sign-content.ts:104` derives
+  `noOpEncrypt` (`content.ctrlr.ts:291`), so the body is stored as a plain JSON string and
+  `S2SContentItem.encryption` comes out `false` — `shared/src/manuscript/identity/sign-content.ts` derives
   the flag from the encrypt function's identity, not from the frontmatter (which `parseNote`
-  parses into `encryption` and nothing here acts on) → `uploadToKubo(signedItem, kuboUrl)` →
+  parses into `encryption` and nothing here acts on) → `uploadToKubo(item, kuboUrl)` →
   `makeOffer(objectId, cid)` (the single append+deal tx in V2 — no separate grant tx) → if
   rendering, `renderCalls(... litUsageKey ...)` → **fire-and-forget** `backupToProviders`
-  (filebase/pinata pins + `runFilecoinLeg` → `uploadJson(signedItem, [pubSafe, authorEoa], 'article')`,
+  (filebase/pinata pins + `runFilecoinLeg` → `uploadJson(item, [pubSafe, authorEoa], 'article')`,
   whose CID mismatch surfaces as an `onFilecoinMismatch` Notice). Durability never blocks the flow.
 - **Licensing:** `grantLicense`/`acceptLicense`/`revokeLicense` exist on the module contract, but
   neutralpress has no call site for any of them — the deal is recorded by `makeOffer` and the read
@@ -98,9 +97,11 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
 - **INV-1:** passes the author Safe's action-auth signature into `renderwithLitActions`: `signature`
   from `PermissionlessSafeService.signMessage('lit actions auth')` — a packed Safe signature over
   the `SafeMessage` of `hashMessage('lit actions auth')` — with the author Safe as `signer` and
-  `signatureScheme: 'erc1271'`. The gates verify it with the Safe's `isValidSignature`. The
-  manuscript itself carries no author signature; the append records authorship on chain.
-- **INV-2/INV-4:** `getManifest`; `getModuleAdresses` discovers modules by `NAME()`.
+  `signatureScheme: 'erc1271'`. The gates verify it with the Safe's `isValidSignature`. The append
+  records authorship on chain: the first append sets the genesis author, later appends name the same
+  Safe.
+- **INV-2/INV-4:** `getManifest`; `getModuleAdresses` takes the factory's predicted module when the
+  Safe lists it, then falls back to the `NAME()` scan.
 - **INV-8:** holds the `litUsageKey` (oxo settings) and passes it to render. Not to encrypt —
   nothing here encrypts (see Publish).
 - **Q5 feed-per-publication:** `lens.createFeed` per publication; content posted to that feed.
@@ -121,13 +122,13 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
   config, feed, records, owners, remove-temp-signer). Partial failure leaves a half-built publication;
   the **remove-temp-signer** step is especially delicate (lose it wrong → lockout). Needs idempotent
   re-run / recovery story.
-- **`contentId` ⇄ frontmatter contract:** the note's genesis/objectId (bytes32) is written back
-  to frontmatter as `content_id` (the Lens post-id era is over — `main.ctrlr.ts:313`
-  `genesis = signedItem.objectId`); the render pipeline fetches by it as a genesis (`prep`
+- **`genesis` ⇄ frontmatter contract:** the note's genesis/objectId (bytes32) is written back
+  to frontmatter as `genesis` (the Lens post-id era is over — `content.ctrlr.ts:326`
+  writes `genesis = objectId`); the render pipeline fetches by it as a genesis (`prep`
   `fetchById`→`getLatest(bytes32)`). Don't break this round-trip — a non-bytes32 value breaks ABI
   encoding at `getLatest`.
 - **Encryption ⇄ frontmatter contract:** `publishContent` writes `encrypted` on every publish with the
-  state the publish produced — `signedItem.encryption`, the flag that drove the body, not a second
+  state the publish produced — `item.encryption`, the flag that drove the body, not a second
   read of the note. Written as a real YAML boolean, never the string `'false'` (truthy, so it would
   encrypt the next publish). The value records the last publish; the author edits it to change the
   next one. `parseNote` reads `encrypted` first, then the pre-rename `encryption`, so an old note
@@ -145,22 +146,18 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
 - **Slug override:** `content/content.ctrlr.ts:parseNote` reads `frontmatter?.slug` and uses it
   in preference to `slug(title)`. The chosen slug propagates as `body.slug` through the pipeline
   into the Lit render action's `createPath` (which interpolates `{slug}`). A changed `slug`
-  frontmatter therefore moves the page to a new path — and leaves the old path in the IPFS tree
-  unless the update action's `remove[]` is populated (see next).
-- **`remove[]` not yet populated (2026-08-06):** the update action now accepts
-  `remove?: { path; replacedBy? }[]` to delete stale MFS paths (slug renames via `replacedBy`
-  genesis, or revocations). **neutralpress does not yet build this list** — on a slug change or a
-  revoked render it must emit the old path (with `replacedBy` = the superseding job genesis for a
-  rename). Until wired, slug changes leave orphan paths in the published tree. Cross-ref
+  frontmatter therefore moves the page to a new path — and leaves the old path in the IPFS tree;
+  `remove[]` is built for a revocation, not for a slug change (see next).
+- **`remove[]` on revoke, not on a slug change:** the update action accepts
+  `remove?: { path; replacedBy? }[]` to delete stale MFS paths. `revoke.ts` builds the entry from
+  `revokedPathFor(slug, locale, localePaths)` and passes it to `renderCalls`, so a revocation
+  removes the page from the rendered tree. A slug change still emits nothing, so a renamed page
+  leaves its old path in the published tree until something removes it. Cross-ref
   SPEC-protocol-actions A3.
-- **Preview link uses the path gateway, not the preview subdomain gateway (OPEN-TASK-1, GAP-14).**
-  `main.ctrlr.ts:389` emits `https://ipfs.transport-union.dev/ipfs/${res.cid}/${res.path}` with
-  `res.cid` as CIDv0 (`Qm…` MFS root). Root-absolute `/assets/...` (INV-11) then drops the
-  `/ipfs/<cid>` base → asset 404s in preview (the "MIME text/plain" refusal is the gateway's 404
-  body). safe-app already wires the deployed `preview.transport-union.dev` subdomain gateway with
-  CIDv0→v1 conversion (`s2s-app.ts:119/220`); neutralpress does neither. Fix: build
-  `https://${toPreviewLabel(res.cid)}.preview.transport-union.dev/${res.path}` using the shared
-  helper (GAP-14). The publish-time `.link` notice (`main.ctrlr.ts:393`) is unaffected.
+- **Preview and publish links use their gateways.** `render/render.helper.ts` builds the preview
+  link as `https://${toPreviewLabel(res.cid)}.preview.transport-union.dev${pagePathFor(res.path, res.cid)}`
+  (CIDv0→v1 conversion and a root-absolute path joined to the result), and the publish-time links
+  as `https://${publication}.link${pagePathFor(res.path, res.cid)}`.
 - `tasks/migration.md` present → active migration; treat some paths as in-flux.
 
 ## Safe-to-change vs do-not-touch
@@ -176,7 +173,7 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
 - `parseNote`: note (`.md`/`.base`) → `{contentId, encryption, title, slug, label, content,
   summary, custom}` is the cleanest unit test (pure-ish) — fixture notes, assert the split.
 - **No encrypt↔decrypt round-trip to test here:** nothing in this package encrypts (`noOpEncrypt`
-  at `content.ctrlr.ts:174`), so a PKP-encrypted blob has no producer — the action's gated `decrypt`
+  at `content.ctrlr.ts:291`), so a PKP-encrypted blob has no producer — the action's gated `decrypt`
   is covered from SPEC-protocol-actions. Revisit if encryption is wired (see
   SPEC-publication-agreements for the gate).
 - **Publication creation:** integration (chain fork + Lens testnet) — assert L1==L2 Safe address,

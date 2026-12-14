@@ -10,7 +10,8 @@
 > [`author/SPEC-author-shared.md`](SPEC-author-shared.md),
 > [`author/SPEC-author-hosts.md`](SPEC-author-hosts.md),
 > [`author/SPEC-author-cli.md`](SPEC-author-cli.md),
-> [`author/SPEC-author-nvim.md`](SPEC-author-nvim.md).
+> [`author/SPEC-author-nvim.md`](SPEC-author-nvim.md),
+> [`author/SPEC-author-vscode.md`](SPEC-author-vscode.md).
 >
 > **Dependencies (siblings, not children):** [SPEC-00](../system/SPEC-system-contract.md) (read first),
 > [SPEC-shared](../system/SPEC-shared.md) (canonical types + orchestration),
@@ -38,7 +39,8 @@ driving the same pure orchestration out of `shared`, with its own thin adapters.
 
 - `S2SContentItem` has canonical (JCS) public metadata; `objectId` is the EIP-712 digest of that
   public part and **exists before publication** — it is derived from local bytes, and no CID is
-  needed to compute it (`shared/src/manuscript/identity/sign-content.ts`). Nothing signs the digest.
+  needed to compute it (`shared/src/manuscript/identity/sign-content.ts`). The digest is the
+  version's identity; the append publishes it.
 - `plaintextHash` (keccak over the canonical body) lives **inside** the digested public metadata,
   while the body itself does not — that is what lets an offer commit to a document whose body stays
   encrypted until a gate admits a reader.
@@ -82,7 +84,7 @@ private key + Pimlico userOp, SafeAppsSDK proposal). Full statement:
 | obsidian identity | `0xobsidian` (`oxo-core`) | plugin, esbuild | author Safe (4337 via permissionless) | execute with private key | keypair, per-chain Safe, key custody |
 | obsidian publishing | `neutralpress` | plugin, esbuild | author Safe (via oxo) | execute with private key | publication lifecycle, note → content item, render trigger |
 | browser | `safe-app` | iframe, Vite | **the Safe itself** | SafeAppsSDK propose-to-queue | "make this existing Safe a publication" + author flows from the Safe |
-| binary | `author-cli` (`s2s`) | node | author Safe (Pimlico userOp) | execute with private key | headless authoring + full fresh creation (twin Safes + L1 ENS) |
+| binary | `author-cli` (`s2s`) | node | author Safe (Pimlico userOp) | 4337 userOp; the owner key signs it | headless authoring + full fresh creation (twin Safes + L1 ENS) |
 | editor | `nvim-s2s` | Neovim Lua | none — delegates | spawns the binary | UI only |
 | editor | `vscode-s2s` | VS Code extension, esbuild | none — delegates | spawns the binary (remote extension host) | UI only |
 
@@ -106,42 +108,35 @@ not an independent transaction host: it has no adapters and holds no domain stat
 | child | describes | last audited against code |
 |---|---|---|
 | `SPEC-author-identity.md` | `0xobsidian` | 2026-08-03 |
-| `SPEC-author-publishing.md` | `neutralpress` | 2026-08-03 (partial 08-06) |
-| `SPEC-author-shared.md` | the authoring seam in `shared` | 2026-10-29 (new) |
-| `SPEC-author-hosts.md` | the host split (AD-1…AD-5) | 2026-10-17 |
+| `SPEC-author-publishing.md` | `neutralpress` | 2026-12-14 (preview link, remove[]); 2026-08-03 otherwise |
+| `SPEC-author-shared.md` | the authoring seam in `shared` | 2026-12-14 |
+| `SPEC-author-hosts.md` | the host split (AD-1…AD-5) | 2026-12-14 |
 | `SPEC-author-cli.md` | `author-cli` | 2026-10-26 (actor section uncommitted) |
-| `SPEC-author-nvim.md` | `nvim-s2s` | 2026-10-22 — still marked DESIGN |
-| `SPEC-author-vscode.md` | `src/author/vscode-s2s` | 2026-11-01 — DESIGN, nothing built |
+| `SPEC-author-nvim.md` | `nvim-s2s` | 2026-12-14 — implemented |
+| `SPEC-author-vscode.md` | `src/author/vscode-s2s` | 2026-11-01 — SCAFFOLDED, built; not run in an extension host |
 
-## Known drift (2026-10-29)
+## Known drift (2026-12-14)
 
 Recorded here so the tree is not read as uniformly current. Each item belongs in a
 [RFC](../../rfc/RFC-003-0xobsidian-identity-key-custody.md) or a handoff once it is being worked, not here.
 
-- **`SPEC-author-nvim` is a design doc for shipped code.** The plugin exists on `agent/nvim-core`
-  and `agent/nvim-format` (12+ commits, 2026-10-26), unmerged, so `nvim-s2s/` is absent from `main`.
-  The implementation also diverged: one `:S2S <action>` command instead of `:S2sUpload`-style
-  per-action commands, and it *locates* the result object in stdout instead of requiring a clean
-  document.
 - **The stdout contract is contradicted in practice.** `SPEC-author-cli` promises "stdout carries
-  exactly one document"; the plugin scans for JSON because the binary's fire-and-forget durability
-  legs can leak human progress onto stdout. One of the two sides should change — see
-  `SPEC-author-nvim` §Invocation.
+  exactly one document"; both editor wrappers locate the result object because the binary's
+  fire-and-forget durability legs can leak human progress onto stdout. One of the two sides should
+  change — see `SPEC-author-nvim` §Invocation.
 - **`SPEC-author-cli`'s status header is behind the code**: still "scaffold + pure-part tests" while
   the Safe-identity, bundler and gas-price work has landed, and two output-shaping gotchas live only
   as code comments (basename-not-path for `parseMarkdownNote`; join-not-concat for render URLs).
-- **`SPEC-author-identity` / `SPEC-author-publishing` predate the content-item model.** They still
-  name `S2SBody`, the Lens account/feed and `lens.createFeed`, all of which `SPEC-shared` marks
-  deprecated or dead. Their flows are still accurate for the plugin; their types are not.
-- **The front matter of the basis specs is stale in place.** `SPEC-author-hosts` still describes
-  the binary as a future ticket and lists three hosts; there are four runtime surfaces now.
+- **`SPEC-author-identity` / `SPEC-author-publishing` carry the older type vocabulary.** Identity
+  still names `S2SBody` and the Lens account/feed; publishing still describes the per-publication
+  Lens feed, which `createFeed` still creates. `SPEC-shared` marks the `S2SBody` vocabulary
+  deprecated. Their flows are still accurate for the plugin; their types are not.
 
 ## Background (not specs)
 
 Point-in-time material that explains *why* the tree looks like this, and that is **not** authoritative:
 
 - `docs/prototype/author.md` — the authoring chapter of the prototype reading.
-- `docs/prototype/author.md` — the implementation decisions behind it (D1…D12).
 - `docs/audits/polyphony-authoring-compliance-2026-10-25.md` — the prototype read against Polyphony
   §2, with the scorecard and the trade of each choice.
 - `~/code/polyphony/whitepaper/author.md` — the protocol-level intent.
@@ -150,14 +145,13 @@ Point-in-time material that explains *why* the tree looks like this, and that is
 
 | was | now |
 |---|---|
-| `brain/specs/SPEC-0xobsidian.md` | `brain/specs/author/SPEC-author-identity.md` |
-| `brain/specs/SPEC-neutralpress.md` | `brain/specs/author/SPEC-author-publishing.md` |
-| `brain/specs/SPEC-hosts.md` | `brain/specs/author/SPEC-author-hosts.md` |
-| `brain/specs/SPEC-author-cli.md` | `brain/specs/author/SPEC-author-cli.md` |
-| `brain/specs/SPEC-nvim-s2s.md` | `brain/specs/author/SPEC-author-nvim.md` |
-| — (new) | `brain/specs/author/SPEC-author-shared.md` |
+| `brain/specs/SPEC-0xobsidian.md` | `docs/specs/author/SPEC-author-identity.md` |
+| `brain/specs/SPEC-neutralpress.md` | `docs/specs/author/SPEC-author-publishing.md` |
+| `brain/specs/SPEC-hosts.md` | `docs/specs/author/SPEC-author-hosts.md` |
+| `brain/specs/SPEC-author-cli.md` | `docs/specs/author/SPEC-author-cli.md` |
+| `brain/specs/SPEC-nvim-s2s.md` | `docs/specs/author/SPEC-author-nvim.md` |
+| — (new) | `docs/specs/author/SPEC-author-shared.md` |
 
-Live references (`SPEC-00`, `SPEC-shared`, `AGENTS.md`, `docs/code-map/MAP.md`, the RFC
-headers) were updated with the move. Time-stamped records under `brain/prototype/` and
-`brain/handoffs/` are **not** rewritten — they keep the old filenames on purpose, since they
-describe the repo as it was at that date.
+The tree lives under `docs/specs/author/`. The retired `brain/` tree is not recreated; the
+records that predate the move keep their old filenames on purpose, since they describe the repo as
+it was at that date.

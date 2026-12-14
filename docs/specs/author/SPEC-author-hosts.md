@@ -19,7 +19,7 @@
 ## The model in one sentence
 
 `s2s` authoring is owned by **three hosts** — the obsidian plugin (`neutralpress`/`0xobsidian`),
-`safe-app` (browser iframe), and a future **headless binary** — that **all draw from
+`safe-app` (browser iframe), and the **headless binary** (`author-cli`) — that **all draw from
 `@s2s/soul2soul-shared`**, where shared holds the *pure orchestration + narrow injected deps* and
 **each host writes its own thin adapter for its own runtime reality**. Nothing is shared that is
 runtime-specific; no host imports another host's internals.
@@ -32,7 +32,7 @@ runtime-specific; no host imports another host's internals.
 |---|---|---|---|---|
 | `neutralpress` / `0xobsidian` | obsidian plugin | the author Safe (4337 userOp via oxo `PermissionlessSafeService`) | one userOp from the Safe (`smartAccountClient.sendTransaction`); the owner key signs it | in-plugin authoring + fresh creation |
 | `safe-app` | browser iframe (Vite/Lit) | **the Safe itself** | SafeAppsSDK propose-to-queue, batched | "make this existing Safe a publication" (module install) + all author flows from the Safe |
-| **binary** (future) | node CLI — **blank slate** | funded key via `permissionless` (`toSafeSmartAccount` + Pimlico, all HTTP) | execute (private key) | fresh full creation (twin L1+L2 Safes + L1 ENS registration) + headless authoring |
+| **binary** (`author-cli`) | node CLI — **blank slate** | the author Safe (4337 userOp via Pimlico) | one userOp from the Safe; the owner key signs it | headless authoring + fresh full creation (twin L1+L2 Safes + L1 ENS registration) |
 
 **The actor column is `msg.sender`; proof is separate.** The gates admit a caller by a signature,
 so each host also says who signed, and every host that exists today signs as the Safe. The CLI:
@@ -40,7 +40,7 @@ so each host also says who signed, and every host that exists today signs as the
 signatures, and every Lit input carries `signatureScheme: 'erc1271'`. The obsidian plugins:
 `PermissionlessSafeService.signMessage` hashes the message and signs that digest through
 `signSafeMessage`, so the render call passes the Safe's packed signature, the Safe address and
-`'erc1271'`, and manuscripts sign through `asSafeSigner()`. One key is held, so a Safe above
+`'erc1271'`. One key is held, so a Safe above
 threshold 1 refuses before signing and names the Safe app. `safe-app`: `signAsSafe` turns on
 off-chain signing, has the SDK sign the message, and reads the collected signature back with
 `getOffChainSignature`; the render call passes `'erc1271'`, and there is no EOA fallback. The
@@ -54,7 +54,7 @@ looked up at a block.
   uses `Notice`/`saveSettings`, Electron `net` transport (`0xobsidian/src/main.ctrlr.ts`,
   `permissionless.safe.service.ts`). It is **not** moved into shared; it stays an opaque host that
   supplies deps. Shared already treats it as an opaque `any` at the seam
-  (`shared/src/publication/tx-runner.ts:47` `createTxRunner(oxo, chain)`).
+  (`shared/src/publication/tx-runner.ts:56` `createTxRunner(oxo, chain)`).
 - **The binary is a blank slate.** It does not clone or import `neutralpress`/`0xobsidian`
   internals, and we do **not** force a grand unified host abstraction into shared to "reuse
   everything". Reuse-everything made the design more complicated, not less. The binary reuses only
@@ -71,7 +71,7 @@ instances of the pattern (extend, don't replace):
 - `S2SIPFSMethods` (+ `backupToProviders`, `runFilecoinLeg` with `onFailure` callback) — `shared/src/ipfs/index.ts`
 - `backupRenderCids` (+ injected Filecoin leg and warning sink) — `shared/src/rendering/durability.ts`
 - `NewPublicationDeps` + `buildNewPublicationDeps` — `shared/src/publication/new.ts`
-- `decryptFn` — `shared/src/identity/*`
+- `encryptFn` — the content builder's injected encryption step (`shared/src/manuscript/identity/sign-content.ts`); a host that stores plaintext passes `noOpEncrypt`
 - `FilecoinCarBuilder` browser/node subpath split — `shared/src/filecoin/car-builder/*`
 
 **Do NOT** relocate the oxo controller object graph into shared — that drags obsidian in and
@@ -86,17 +86,14 @@ the iframe and there is no private key in the browser.
 
 Contract ground-truth that makes this valid:
 
-- `S2SPublicationModuleV3Factory.createModule(safe, owners, delegates)` accepts only the safe it
-  names, or the protocol safe on that safe's behalf (`NotSafeOrProtocolSafe`), so the creation tx
-  **must come from the Safe**. Under the superseded V2 factory the function was plain `external`,
-  and the proxy's `initialize` being `onlySafe` (`S2SPublicationModuleV2.sol:101,111`) is what made
-  it Safe-bound.
-- `S2SRecordsModuleFactory.createModule(safe)` and `S2SRecordsModuleV0_1.setRecord` are likewise
-  Safe-bound (`S2SRecordsModuleV0_1.sol:97,165`).
+- `S2SPublicationModulesFactoryV0_1.createModule(safe, kind, params)` accepts only the Safe it
+  names, or the protocol Safe on that Safe's behalf (`NotSafeOrProtocolSafe`), so the creation tx
+  **must come from the Safe**. One module per `(safe, kind)`: a retried call returns the module
+  already recorded instead of minting a second, and the initializer runs inside the create.
+- `S2SRecordsModuleV0_1.setRecord` is likewise Safe-bound (`onlySafe`).
 - `enableModule` / `getModulesPaginated` / `isModuleEnabled` are standard Safe functions
   (`shared/src/contracts/safe_implementation.ts`).
-- safe-app already sends arrays via `safeSdk.txs.send({ txs: [...] })` = a batch proposal
-  (`safe-app/src/lib/safe-integration.ts:136`).
+- safe-app sends arrays via `safeSdk.txs.send({ txs: [...] })` = a batch proposal.
 
 **Canonical "new publication init" flow inside safe-app** (correcting the earlier
 "needs external deployer" framing — that framing assumed an EOA deployer; it was wrong for the
@@ -104,19 +101,23 @@ install case):
 
 1. Create a Safe (one or more owners) in Safe web.
 2. Load safe-app; modules are missing → component offers to initialize.
-3. safe-app proposes **one batch** from the Safe:
-   `recordsFactory.createModule(safe)` → `enableModule(records)` →
-   `pubFactory.createModule(safe, owners, [])` → `enableModule(pub)`.
-4. Owner approves **once**; the Safe executes (needs a small native gas balance; a relay/paymaster
-   is a later option).
-5. Verify afterwards via `NAME()`-sniff / `getModulesForSafe`.
+3. Preceded on L1 by `registerSubdomain(label, safe)`, proposed from the L1 twin Safe (the ENS
+   registry has code on chain 1 only, and a Safe transaction is single-chain).
+4. safe-app proposes **batch 1** from the Safe:
+   `createModule(safe, records, params)` + `createModule(safe, publication, params)`.
+5. The create batch waits for the owner to execute it; safe-app polls `moduleAddress(safe, kind)`
+   until each answer has code.
+6. safe-app proposes **batch 2**: `enableModule(records)` + `enableModule(publication)` +
+   `setRecord("name", name)` + `setRecord("manifest_version", "0.1.0")`.
+7. The owner executes once more; the modules are enabled and the publication is named.
+8. safe-app proposes the config record from the records tab; the owner executes it.
 
 ## AD-4. Division of labor
 
 - **safe-app** = "make THIS existing Safe a publication" (module install + records) and then run
   author flows (publish/revoke/offers) as Safe-queued txs. The Safe is the actor.
 - **binary** = fresh full creation (deploy twin L1+L2 Safes with the same salt, register the L1
-  ENS subdomain, install modules) using a funded key, plus headless authoring.
+  ENS subdomain, install modules) through the bundler and paymaster, plus headless authoring.
 - **neutralpress** = in-plugin authoring + creation via the oxo EOA runner (unchanged).
 - **editor wrappers** (`nvim-s2s`, `vscode-s2s`) are clients, not hosts: no adapters, no domain
   state, no ETH actor of their own — they spawn the binary and format its `--json` result
@@ -128,7 +129,7 @@ install case):
 ## AD-5. The ENS namespace is owned by the L1 Safe
 
 The L1 Safe is the **owner of the publication's ENS namespace**: the canonical subdomain
-(`registerSubdomain(subdomain, publicationAddress1)`, `shared/src/publication/new.ts:66-71`) and
+(`registerSubdomain(subdomain, publicationAddress1)`, `shared/src/publication/new.ts:128-135`) and
 **any full-domain aliases** are owned by the L1 Safe. This is the mechanism for ENS management.
 
 Mechanics (verified):
@@ -138,16 +139,13 @@ Mechanics (verified):
   (`ENSOpenSubdomainRegistry.sol:105-135`, `ens.setSubnodeOwner(parentNode, label, subdomainOwner)`).
   Whoever executes the call does not matter for ownership — the passed address owns the node. So
   the L1 Safe executing `registerSubdomain(alias, l1Safe)` makes the L1 Safe the owner.
-- **safe-app CAN propose a tx to the L1 Safe, but not via the SafeAppsSDK.** The SDK is bound to
-  the embedded (current) Safe only (`safe.getInfo()` / `txs.send`). The browser-viable
-  cross-chain path is the **Safe Transaction Service REST API for the L1 chain**
-  (`POST {tx-service}/api/v1/safes/{l1Safe}/multisig-transactions/` with to/data/value/operation/
-  safeTxGas) — safe-app builds the ENS tx data and posts it to the L1 Safe's queue; the L1 Safe's
-  owners sign/execute in Safe UI. No private key needed in safe-app.
-- **Constraints:** the L1 Safe address must be discoverable (deterministic from
-  `salt = 'publication_safe_<name>'` + CREATE2, or from a records mapping); the L1 Safe needs gas
-  to execute; multi-owner L1 Safes need threshold signatures like any Safe tx; safe-app needs the
-  L1 (chainId 1) tx-service URL.
+- **safe-app proposes to the L1 Safe from the SafeAppsSDK when the app is open on chain 1.**
+  `registerSubdomain(label, safe)` is a Safe transaction on Ethereum, and a Safe transaction is
+  single-chain. Opened on the L1 Safe, safe-app sends it with `txs.send` like any other proposal;
+  opened on the Base Safe, it surfaces the same `{to, data}` and a link that opens the Safe app on
+  Ethereum, and does not propose from the wrong chain. No private key is needed in safe-app.
+- **Constraints:** the L1 Safe is the Base Safe's twin, at the same address; the L1 Safe needs gas
+  to execute; multi-owner L1 Safes need threshold signatures like any Safe tx.
 - **Aliases:** full-domain aliases (real ENS domains pointed at the publication) must also be
   owned by the L1 Safe so the publication can set resolver/addr/text/transfers on them.
   Mechanism for *writing contenthash to* aliases is covered separately by
@@ -175,11 +173,6 @@ avoid when extending:
 
 ## Pending / pointers
 
-- **safe-app init-batch component** — AD-3 flow, not yet built. Needs the publication-name/identity
-  discovery for a module-less Safe (ENS reverse lookup vs. a name field in the component).
-- **SafeAppsSDK / transaction-service L1 proposer** — AD-5 mechanism, not yet built.
-- **Binary** — AD-1/AD-4, future ticket ("alternative to neutralpress, as a binary"). Its node
-  `TxRunner` (permissionless) is written fresh, not lifted from `0xobsidian`.
 - **ENS alias contenthash writes** — `RFC-ens-alias-multiwrite.md`.
 - **`TxRunner` finer split** (connection / signer-lifecycle / read / write with executed-vs-queued
   semantics) — identified as prerequisite if safe-app drives shared orchestration directly; under
