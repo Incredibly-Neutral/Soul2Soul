@@ -74,7 +74,7 @@ export const authorUpgrade: CommandSpec = {
     },
     module: {
       type: 'string',
-      value: '<drafts|owner-history|records>',
+      value: '<drafts|records>',
       summary: 'upgrade one module and leave the rest as they are',
     },
   },

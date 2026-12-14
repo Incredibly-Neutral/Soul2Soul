@@ -2,7 +2,7 @@
 
 Read against: `~/code/polyphony/whitepaper/author.md` (2026-10-29).
 
-Branches: [overview](SPEC-author-overview.md) (the model, host matrix, reading order) · [identity](SPEC-author-identity.md) · [publishing](SPEC-author-publishing.md) · [shared](SPEC-author-shared.md) · [hosts](SPEC-author-hosts.md) · [cli](SPEC-author-cli.md) · [signers](SPEC-author-signers.md) (a key that joins a Safe it did not create) · [nvim](SPEC-author-nvim.md) · [vscode](SPEC-author-vscode.md) · [nvim-s2s](SPEC-nvim-s2s.md) · [drafts](SPEC-author-drafts.md) (the draft log on the author Safe — appended before any offer, listed by `s2s drafts list`) · [owner-history](SPEC-author-owner-history.md) (who was an owner of the author Safe, and when — the guard plus the module behind it) · [support](SPEC-author-cli.md#s2s-support-the-assisted-access-session) (the assisted-access session: signup, stored token, background refresh, status).
+Branches: [overview](SPEC-author-overview.md) (the model, host matrix, reading order) · [identity](SPEC-author-identity.md) · [publishing](SPEC-author-publishing.md) · [shared](SPEC-author-shared.md) · [hosts](SPEC-author-hosts.md) · [cli](SPEC-author-cli.md) · [signers](SPEC-author-signers.md) (a key that joins a Safe it did not create) · [nvim](SPEC-author-nvim.md) · [vscode](SPEC-author-vscode.md) · [nvim-s2s](SPEC-nvim-s2s.md) · [drafts](SPEC-author-drafts.md) (the draft log on the author Safe — appended before any offer, listed by `s2s drafts list`) · [support](SPEC-author-cli.md#s2s-support-the-assisted-access-session) (the assisted-access session: signup, stored token, background refresh, status).
 
 An author is an account that signs manuscripts. Everything below is owed to that
 account, not to a person: the protocol never learns a legal name.
@@ -154,8 +154,8 @@ The prototype is a layer between these invariants and the code: it may do less
 
 ## Discovery
 
-`supportsInterface(roleId)` is how a module that implements it is found. That is the drafts module,
-the owner-history module, and the records module. It is not the publication module: `S2SPublicationModule`
+`supportsInterface(roleId)` is how a module that implements it is found. That is the drafts module and
+the records module. It is not the publication module: `S2SPublicationModule`
 V1, V2 and V3 inherit `Initializable` and `UUPSUpgradeable` and declare no `supportsInterface`, so a
 role-id probe reverts on every deployed publication module. A reader that probes a publication
 module asks for the id first and falls back to `NAME()` when no candidate answers; the fallback is

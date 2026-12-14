@@ -74,13 +74,12 @@ function fakeSeam(versionCount: bigint): DraftsSeam {
     readEnabled: () =>
       Promise.resolve({
         modules: [MODULE],
-        byRole: { drafts: [MODULE], ownerHistory: [] },
+        byRole: { drafts: [MODULE] },
         drafts: MODULE,
-        ownerHistory: null,
       }),
     readModuleSafe: () => Promise.resolve(SAFE),
     readFactory: () =>
-      Promise.resolve({ factory: FACTORY, drafts: null, ownerHistory: null, guard: null }),
+      Promise.resolve({ factory: FACTORY, drafts: null, }),
     readCount: () => Promise.resolve(1n),
     readPage: () => Promise.resolve([]),
     readVersionCount: () => Promise.resolve(versionCount),
@@ -316,9 +315,8 @@ describe('authorWrite appends to the drafts log', () => {
       readEnabled: () =>
         Promise.resolve({
           modules: [],
-          byRole: { drafts: [], ownerHistory: [] },
+          byRole: { drafts: [] },
           drafts: null,
-          ownerHistory: null,
         }),
       readModuleSafe: () => Promise.resolve(null),
     };

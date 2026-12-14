@@ -58,8 +58,6 @@ vi.mock('../src/core/author-contracts', () => ({
     return Promise.resolve({
       factory: FACTORY,
       drafts: null,
-      ownerHistory: null,
-      guard: null,
       records: null,
       state: 'installed',
       txs: ['0xtx1'],

@@ -65,17 +65,16 @@ function fakeSeam(order: string[], found: boolean): DraftsSeam {
       order.push('resolve');
       return Promise.resolve({
         modules: found ? [MODULE] : [],
-        byRole: { drafts: found ? [MODULE] : [], ownerHistory: [] },
+        byRole: { drafts: found ? [MODULE] : [] },
         drafts: found ? MODULE : null,
-        ownerHistory: null,
       });
     },
     readModuleSafe: () => Promise.resolve(SAFE),
     readFactory: () => {
-      if (found) return Promise.resolve({ factory: FACTORY, drafts: null, ownerHistory: null, guard: null });
+      if (found) return Promise.resolve({ factory: FACTORY, drafts: null, });
       // The index is the permissionless fallback: it names a module for another
       // Safe, which is a lead, not this Safe's log.
-      return Promise.resolve({ factory: FACTORY, drafts: null, ownerHistory: null, guard: null });
+      return Promise.resolve({ factory: FACTORY, drafts: null, });
     },
     readCount: () => Promise.resolve(1n),
     readPage: () => Promise.resolve([]),

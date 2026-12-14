@@ -19,8 +19,6 @@ const SAFE = '0x00000000000000000000000000000000000000aa' as Address;
 const EOA = '0x00000000000000000000000000000000000000ee' as Address;
 const FACTORY = '0x00000000000000000000000000000000000000f1';
 const DRAFTS = '0x00000000000000000000000000000000000000d1';
-const OWNER_HISTORY = '0x00000000000000000000000000000000000000d2';
-const GUARD = '0x00000000000000000000000000000000000000d3';
 const RECORDS = '0x00000000000000000000000000000000000000d4';
 const KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
 const RPC = 'http://127.0.0.1:8545';
@@ -39,8 +37,6 @@ const state = vi.hoisted(() => ({
     | (() => {
         factory: string;
         drafts: string | null;
-        ownerHistory: string | null;
-        guard: string | null;
         records: string | null;
         recordsNote?: string;
         state: 'installed' | 'already' | 'pending-safe' | 'skipped';
@@ -151,8 +147,6 @@ function installResult(
   return {
     factory: FACTORY,
     drafts: DRAFTS,
-    ownerHistory: OWNER_HISTORY,
-    guard: GUARD,
     records: RECORDS,
     state: 'installed' as const,
     txs: ['0xtx1'],

@@ -46,7 +46,6 @@ import { authorStoreCommands } from './author-store';
 import { signerAdd } from './signer-add';
 import { signerRotate } from './signer-rotate';
 import { signerQueue } from './signer-queue';
-import { signerHistory } from './signer-history';
 import { signerConfirm } from './signer-confirm';
 import { signerPropose } from './signer-propose';
 import { worksAppend, worksRead, worksRemove } from './works';
@@ -131,7 +130,6 @@ export const signerCommands: readonly StoreCommandSpec[] = [
   signerPropose,
   signerRotate,
   signerQueue,
-  signerHistory,
   signerConfirm,
 ];
 

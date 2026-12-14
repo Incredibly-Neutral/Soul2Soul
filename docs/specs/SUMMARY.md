@@ -82,17 +82,6 @@ in-sandbox); the old threshold `signAndCombineEcdsa` is removed.
   registry holds names only. A release starts a 90-day cooldown for every spelling of the skeleton,
   and versions continue on the skeleton, so a version is never reused. `recordsLocation` is the
   module the owner names at registration and may change later.
-- **`OwnerHistoryModuleV1` + `OwnerHistoryGuard`** (author side, in `src/author/contracts`, deployed on
-Base behind the same factory) —
-one module per author Safe, mirroring the Safe's owner set and keeping every past set with the block
-and timestamp it held, plus a storage-free, non-upgradeable guard whose `checkAfterExecution` calls
-the module's permissionless `sync()`. It exists because Safe 1.4.1 has no hook on owner rotation:
-every rotation is
-`onlySelf`, so it arrives through `execTransaction`, and the guard is the only on-chain tap there is.
-The guard is best-effort, not the mechanism: history starts when the module does, a missed hook is
-repaired by anyone's `sync()` at the repair block (leaving `SyncFailed` and `lastSyncedBlock()` behind),
-and reading the history never depends on the guard having fired.
-
 ## 3. The publish pipeline — how actions work (PREP → RENDER → UPDATE)
 
 Orchestrated client-side by `shared/src/rendering/index.ts :: renderwithLitActions`. Three stages,
@@ -291,9 +280,6 @@ bare expression, no trailing `;`, pure functions) only; helper failures are sile
 - Drafts (appended before any offer): `specs/author/SPEC-author-drafts.md` — `DraftsModuleV1` and
   `DraftsModuleV2` (V1 plus a per-genesis label), their append
   log, and why an offer is a copy of a CID rather than a reference into it.
-- Owner history (who was an owner, and when — provenance, not admission): `specs/author/SPEC-author-owner-history.md` —
-  `OwnerHistoryModuleV1` and `OwnerHistoryGuard`, the era model and its boundary rule, and why the Safe
-  offers no hook on owner rotation. No gate reads it; admission is a proof over the Safe's threshold.
 - Modules and the Safe (ADR-004): `adr/ADR-004-modules-are-enabled-and-found-by-interface.md` — why an
   enabled module costs the Safe no authority here, and why a reader finds the author-side roles and the
   records module by interface id, with publication's `NAME()` fallback recorded as debt.

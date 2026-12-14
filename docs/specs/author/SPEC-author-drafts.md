@@ -223,9 +223,8 @@ adopts the new modules.
 
 ## The factory
 
-One factory for the whole package — `AuthorFactory(draftsImplementation, ownerHistoryImplementation,
-protocolSafe)`, shared with [owner history](SPEC-author-owner-history.md). It also carries the
-records role: `recordsImplementation`, `RECORDS_KIND`, `createRecordsModule(safe)`,
+One factory for the whole package, `AuthorFactory`. It also
+carries the records role: `recordsImplementation`, `RECORDS_KIND`, `createRecordsModule(safe)`,
 `recordsModuleAddress(safe)`, `setRecordsImplementation`, `latestImplementation(kind)` and
 `isApproved(kind, implementation)`, described in
 [SPEC-author-cli](SPEC-author-cli.md#installing-the-author-contracts). The drafts half:
@@ -245,8 +244,6 @@ records role: `recordsImplementation`, `RECORDS_KIND`, `createRecordsModule(safe
 `draftsImplementation()` decides what the next `createDraftsModule` deploys, and a proxy over an
 attacker's implementation executes as the Safe the moment that Safe uses it. The gate is an immutable
 constructor-set deployer rather than an owner: there is no admin slot to rotate, and none to compromise.
-The owner-history pointer is a separate slot with a separate history, so moving one never silently moves
-the other.
 
 **`createDraftsModule` stays permissionless, deliberately.** Deploying a proxy costs the caller gas and
 installs nothing on any Safe — the Safe must still call the module in its own transaction. Gating it would
@@ -255,10 +252,10 @@ run it for any author Safe (`s2s author new` / `s2s author init`, which check th
 first so a second run deploys nothing): the drafts side needs a Safe call only to be enabled, because
 the proxy's gate is `msg.sender == safe` and the Safe sends `append` to it directly.
 
-**The factory also names the upgrade path.** `draftsImplementation()`, `ownerHistoryImplementation()`
-and `recordsImplementation()` are the implementations the next create would deploy, and they are the
+**The factory also names the upgrade path.** `draftsImplementation()` and
+`recordsImplementation()` are the implementations the next create would deploy, and they are the
 targets an existing proxy moves to: `s2s author upgrade` reads each enabled proxy's EIP-1967 slot and
-has the Safe send `upgradeTo(target)` on that proxy, in the order drafts, owner history, records. The
+has the Safe send `upgradeTo(target)` on that proxy, in the order drafts, records. The
 proxies keep their addresses and their storage; only the implementation slot changes. It is
 `upgradeTo` because of the empty-calldata rule above: `upgradeToAndCall(target, 0x)` forces the
 delegatecall and reverts against an implementation with no fallback.
@@ -310,11 +307,10 @@ other. What follows:
 ## Opening a draft
 
 The press's drafts decrypt path asks this log through `canAuthorVerdict`, the shared gate, which
-does the whole decision in one call: resolve the Safe's drafts module (and report the owner-history
-module when the Safe runs one) from the Safe's enabled-module list, require `authorOf(genesis)` to
-name the Safe it was asked about, and verify the caller's proof for that Safe. The proof that this
-log names a Safe is part of that answer: a genesis kept in another Safe's log, or an unknown one the
-zeroed `Entry` answers for, is refused there. A Safe whose modules cannot be resolved is refused too:
+does the whole decision in one call: resolve the Safe's drafts module from the Safe's enabled-module
+list, require `authorOf(genesis)` to name the Safe it was asked about, and verify the caller's proof
+for that Safe. The proof that this log names a Safe is part of that answer: a genesis kept in
+another Safe's log, or an unknown one the zeroed `Entry` answers for, is refused there. A Safe whose modules cannot be resolved is refused too:
 without the drafts module there is no `authorOf`. The proof is ERC-1271 over the Safe's current
 threshold; no owner set is read. The gate's rules are stated in
 SPEC-gates and not repeated here.
@@ -489,8 +485,7 @@ advise appends a second version, and the module does not dedupe.
   one block per version, `0` only where the entry predates the field.
 - A version appended now carries the block it landed in, and `blocksOf` widens to `uint64` in the same
   order as `history`.
-- `supportsInterface` answers `0xefb74036` and `0x01ffc9a7`, and `0xffffffff` is false; the id differs
-  from the owner-history id and the guard's.
+- `supportsInterface` answers `0xefb74036` and `0x01ffc9a7`, and `0xffffffff` is false.
 - Factory: two `createDraftsModule` calls for one Safe → two proxies, `getDraftsModulesForSafe`
   length 2; `setDraftsImplementation` then `createDraftsModule` → new proxy on the new implementation,
   old one untouched; `getDraftsImplementationByVersion(0)` and `(count + 1)` revert `InvalidVersion()`.

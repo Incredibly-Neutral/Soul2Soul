@@ -13,9 +13,9 @@
 //               SafeMessage.
 //   params      the protocol PKP, the author Safe, the genesis and the L2
 //               endpoints. The action does the gating: it resolves the Safe's
-//               drafts log and owner history and refuses unless the genesis is
-//               in the log and the signer was an owner when the version landed.
-//   plaintext   the body document, as JSON text.
+//               drafts log and refuses unless the genesis is in the log and the
+//               signer was an owner when the version landed.
+//   plaintext   what the author signed — the body document, as JSON text.
 //
 // No crypto lives here. The action is the only decryptor, and its refusal is
 // the only refusal: `LitService.decrypt` already redacts the reason and keeps
