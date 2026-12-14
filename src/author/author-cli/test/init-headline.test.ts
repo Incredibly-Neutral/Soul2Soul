@@ -58,6 +58,15 @@ describe('initContractsLines', () => {
       'records note: the module factory has no approved records implementation',
     );
   });
+
+  it('prints the note a guard-slot read failure leaves on an installed report', () => {
+    const note =
+      "the Safe's guard slot could not be read (fetch failed: ECONNRESET); the guard is reported as absent";
+    const lines = initContractsLines(report({ guard: null, note }));
+
+    expect(lines).toContain('guard       : (none)');
+    expect(lines).toContain(`note        : ${note}`);
+  });
 });
 
 describe('initHeadline', () => {

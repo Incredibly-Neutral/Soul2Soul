@@ -25,10 +25,10 @@
 > owns it; a file copy still resolves, deprecated). See
 > [Config file](#config-file-bring-your-own-infra).
 >
-> **The author contracts are installed by the CLI (2026-11-06):** the drafts module, the owner
-> history module and its guard are deployed on Base, and putting them on an author Safe is this
-> binary's job — `author new` installs after the key is filed, `author init` is the recovery path.
-> The same install adds the author factory's records module, which holds the bio (`s2s author bio`,
+> **The author contracts are installed by the CLI (2026-11-06):** the drafts module is deployed on
+> Base, and putting it on an author Safe is this binary's job — `author new` installs after the key is
+> filed, `author init` is the recovery path. The same install adds the author factory's records
+> module, which holds the bio (`s2s author bio`,
 > [the profile records](#the-author-profile-records-s2s-author-bio)). The author's name is the store
 > key and the handle, never a record.
 > See [Installing the author contracts](#installing-the-author-contracts).
@@ -566,11 +566,9 @@ value falls back to `~/.config`) is written mode `0600`, atomically (tmp + renam
   (`s2s support request`, or `s2s author new --supported`). Absent means never asked, and the
   background refresh does nothing without it. `s2s support logout` clears it, so the refresh
   cannot immediately re-mint a token the user asked to drop.
-- **`contracts`** — optional, per author: the addresses the install produced (drafts proxy,
-  owner-history proxy, guard). Absent on an author filed before the contracts existed;
-  `s2s author init` fills it. It records what was installed, it does not prove adoption — adoption
-  is the Safe's enabled-module list and guard slot, see
-  [Installing the author contracts](#installing-the-author-contracts).
+- **`contracts`** — optional, per author: `drafts`, `ownerHistory` and `guard`, each read from the
+  Safe; it records what the Safe carries, not proof of adoption, which is the enabled-module list —
+  see [Installing the author contracts](#installing-the-author-contracts).
 - **No context needed.** The four store actions are dispatched by `cli.ts` *before* `buildContext`
   (the `config` group's contract): no private key, no RPC, no bundler, no Lit keys. Every other
   `author` action still builds a context.
@@ -1113,7 +1111,8 @@ new` runs it after the key is filed (always after, so no network failure can los
 `author init` is the recovery and idempotent path for an author that already exists, e.g. a key
 filed before the contracts were deployed. The same run installs the records module from the author
 factory; the module holds the bio, which is `s2s author bio`
-([below](#the-author-profile-records-s2s-author-bio)). The author's name is not written to it.
+([below](#the-author-profile-records-s2s-author-bio)). The author's name is not written to it. A new
+install creates and enables the drafts module and installs the records module.
 
 | contract | address (Base, `prod`) |
 |---|---|
@@ -1140,46 +1139,35 @@ Both commands run the same sequence, in order:
 
 1. **Predict the Safe, deploy it if it is not deployed.** `author init` on a live Safe sends
    nothing for this step.
-2. **Read what the Safe has adopted.** Modules are found by role, not by the factory: each
+2. **Read what the Safe has adopted.** The drafts module is found by role, not by the factory: each
    address on the Safe's enabled-module list is asked `supportsInterface` for `0xefb74036`
-   (drafts) and `0xee855023` (owner history). `s2s drafts list` reads the drafts role by the same
-   probe, and falls back to the factory index when no enabled module answers it. The profile records
-   module is the exception: it is found at the address the author factory records or predicts for the
-   Safe, not by a role probe (see below). `enableModule` is
-   `onlySelf`, so an entry on that list is the Safe's own statement that it adopted the module; the
-   factory index is a lead. The guard is read from its slot — `getStorageAt(safe, 0x4a204f…34c8)` →
-   `G`, then `G.module()` → `M`, `G.safe() == safe`, `M.safe() == safe` — because a guard is not an
-   enabled module and only the Safe can write the slot. All three guard facts are immutables, so that
-   proof needs no factory to agree and survives `contracts.authorFactory` pointing somewhere else. A
-   Safe that passes this read carries the install; the run reports `already` for the
-   drafts/owner-history install and sends nothing for it, whatever the permissionless index has
-   accumulated since. If one module is missing while the guard is proven, only that module's create
-   and `enableModule` are sent.
-3. **Whatever the list lacks:** `createDraftsModule(safe)` and
-   `createOwnerHistoryModule(safe)` on the factory for the missing role. Both are permissionless
-   (`createDraftsModule` / `createOwnerHistoryModule` in
-   [SPEC-author-drafts](SPEC-author-drafts.md) and
-   [SPEC-author-owner-history](SPEC-author-owner-history.md)) — anyone can add an entry for any
+   (drafts). `s2s drafts list` reads the same role by the same probe, and falls back to the factory
+   index when no enabled module answers it. The profile records module is the exception: it is found
+   at the address the author factory records or predicts for the Safe, not by a role probe (see
+   below). `enableModule` is `onlySelf`, so an entry on that list is the Safe's own statement that it
+   adopted the module; the factory index is a lead. A Safe whose list already answers the drafts
+   role carries the install; the run reports `already` and sends nothing for it, whatever the
+   permissionless index has accumulated since.
+3. **Whatever the list lacks:** `createDraftsModule(safe)` on the factory. The create is
+   permissionless ([SPEC-author-drafts](SPEC-author-drafts.md)) — anyone can add an entry for any
    Safe — so the index is read as "what still needs creating", never as evidence of an install.
-4. **One userOp per call, and only for what is missing:** the permissionless creates
-   `createDraftsModule(safe)` and `createOwnerHistoryModule(safe)` go first, when the role is
-   missing. Then the self-calls: `enableModule(drafts)`, `enableModule(history)`, `setGuard(guard)`
-   with the guard `createOwnerHistoryModule` returned, then the records calls
-   `createRecordsModule(safe)` and `enableModule(records)`.
+4. **One userOp per call, and only for what is missing:** the permissionless create
+   `createDraftsModule(safe)` goes first, when the role is missing. Then the self-calls:
+   `enableModule(drafts)`, then the records calls `createRecordsModule(safe)` and
+   `enableModule(records)`.
    There is no batch: each call is its own userOp, sent in that order and read back before the next
    is sent. `enableModule` is **not** idempotent — Safe 1.4.1 reverts `GS102`
    (`modules[module].next != 0`) when the module is already enabled — so the calls are built from
    the addresses step 2 did not find, and a re-sent `enableModule` reverts. On a Safe this key does
-   not solely own, the two creates are still sent, because anyone may make them; only the
-   self-calls — the enables, `setGuard` and `createRecordsModule` — are returned in `safeTxs`,
-   and none of those is sent.
+   not solely own, the create is still sent, because anyone may make it; only the self-calls — the
+   drafts enable and the records calls — are returned in `safeTxs`, and none of those is sent.
 
 **The profile records module comes from the author factory.** The profile is held in a records
 module of kind `keccak256("s2s.module.records")` (`0x32af023b…48bf`), the kind `AuthorFactory`
 creates modules for and approves for upgrade. The CLI resolves one address, `contracts.authorFactory`
 (`S2S_AUTHOR_CONTRACTS_FACTORY`, else the shipped `DEFAULT_AUTHOR_CONTRACTS_FACTORY`), and nothing
 else: it no longer reads the publication manifest or the protocol module factory. A factory with no
-code is reported as not deployed, and the drafts and owner-history install is unchanged.
+code is reported as not deployed, and the drafts install is unchanged.
 
 The factory carries the records role beside drafts and owner history. `recordsImplementation()`
 holds the implementation its deployer set with `setRecordsImplementation`, which is `onlyDeployer`
@@ -1202,13 +1190,13 @@ init` against that factory installs a fresh module there
 ([above](#installing-the-author-contracts)).
 
 **The install does not write the name.** The author's name is the store key and the handle; it is
-not a record. The install creates and enables the records module and stops, leaving the module to
-hold the bio alone. `s2s author bio` is the only command that writes it.
+not a record. The install creates and enables the drafts and records modules and stops, leaving the
+records module to hold the bio alone. `s2s author bio` is the only command that writes it.
 
 **The records step is additive, except on a multisig.** A records failure never turns a successful
 sole-owner install into `skipped`, and never moves a settled sole-owner run off `already`: the
-verdict is about the drafts module, the owner-history module and the guard. On a Safe this key does
-not solely own, records calls the owners still have to propose join `safeTxs`, so a settled Safe
+verdict is about the drafts module. On a Safe this key does not solely own, records calls the owners
+still have to propose join `safeTxs`, so a settled Safe
 with them outstanding reports `pending-safe`, because the owners must propose the calls. `records`
 is the factory's recorded module or, before a create, its prediction. It is not proof: it is
 non-null for a multisig whose owners have not proposed the create, and for a create that reverted.
@@ -1216,55 +1204,42 @@ Code at the address plus the Safe's enabled list are the proof, and `recordsNote
 is missing. The step is done when the address has code and the enabled list carries it.
 
 **A sent userOp is not an install.** `genericTx` resolves with a transaction hash that may have
-reverted (`setGuard` reverts `GS300` on a guard that does not answer ERC-165, and a re-sent
-`enableModule` reverts `GS102`), so every send is
-followed by a re-read of the state it was supposed to change, and only a changed read counts.
-`installed` and `already` therefore both mean *the drafts and owner-history modules are enabled
-and the guard is in the slot*, read back; `pending-safe` means the Safe has not executed the calls
-yet.
+reverted (a re-sent `enableModule` reverts `GS102`), so every send is followed by a re-read of the
+state it was supposed to change, and only a changed read counts. `installed` and `already`
+therefore both mean *the drafts log is enabled*, read back; `pending-safe` means the Safe has not
+executed the calls yet.
 
-Every call is its own userOp. The drafts and owner-history creates are permissionless; the enables,
-`setGuard` and `createRecordsModule` are self-calls, so the Safe is the sender.
+Every call is its own userOp. The drafts create is permissionless; the enable and the records calls
+are self-calls, so the Safe is the sender.
 
-**`enableModule` is part of the install, and the reason it is safe is that the modules have no
+**`enableModule` is part of the install, and the reason it is safe is that the module has no
 powers to use.** An enabled module may call `execTransactionFromModule`, i.e. execute anything as
-the Safe, so the question is whether either module ever would. Neither does: each writes its own
-storage and answers views, and neither calls `execTransactionFromModule`. Enabling grants no
+the Safe, so the question is whether this module ever would. It does not: it writes its own storage
+and answers views, and it never calls `execTransactionFromModule`. Enabling grants no
 execution power, and it makes the Safe's own enabled-module list the authoritative role index —
 the one record of adoption a gate can read without trusting a factory, a name or an event. A
 proxy's implementation pointer is fixed at creation and moves only through the Safe's own
 `upgradeTo`, so an enabled proxy cannot be repointed behind the Safe's back.
 
-**The guard stays in the slot, because a guard is what sees writes.** Safe 1.4.1 calls the guard
-inside every `execTransaction`, and an owner rotation is an ordinary `execTransaction` with a
-self-call in it. The enabled list answers "which module is adopted"; the slot answers "what watches
-the Safe". Neither replaces the other.
-
 **Idempotency, and what a second or a blocked run says.** A second run of either command reports
-`already` for the drafts/owner-history install and sends nothing for it; a records step that is
-still missing is the one thing it may still write, or propose where the key does not solely own the
-Safe. On a **multisig** author Safe one CLI
-key cannot complete the install — the enables, the guard and the records calls are Safe self-calls —
-so the permissionless `createDraftsModule` / `createOwnerHistoryModule` calls still run, the rest is
-returned in `safeTxs` and nothing is sent, and the command stops at `pending-safe`, printing the
-`to` and `data` for the owners to propose.
+`already` for the drafts install and sends nothing for it; a records step that is still missing is
+the one thing it may still write, or propose where the key does not solely own the Safe. On a
+**multisig** author Safe one CLI key cannot complete the install — the drafts enable and the records
+calls are Safe self-calls — so the permissionless `createDraftsModule` call still runs, the drafts
+enable and the records calls are returned in `safeTxs`, and the command stops at `pending-safe`,
+printing the `to` and `data` for the owners to propose.
 
-Three other cases are also `pending-safe`, and each says which one it is in `note`: a guard this
-package did not install is in the slot (never replaced, and no `safeTx` is printed for it — there
-is no call here that is safe to make; replacing a guard is allowed only for this package's own
-one, proven by `guard.module()` and `guard.safe()`); a submitted userOp has not shown up in the
-reads yet; or a send is done but its re-read is unchanged, i.e. it may have reverted. A guard read
-that fails on the network is not a foreign guard: the read is retried/propagated and the run says
-it could not look, because naming a healthy author's guard foreign would tell its owner to remove
-it. A Safe with no code yet after the deploy attempt is `skipped`, and nothing is sent to it.
+Two other cases are also `pending-safe`, and each says which one it is in `note`: a submitted userOp
+has not shown up in the reads yet; or a send is done but its re-read is unchanged, i.e. it may have
+reverted. A Safe with no code yet after the deploy attempt is `skipped`, and nothing is sent to it.
 
 **Nothing here can cost the key.** Any install failure degrades to a warning naming
 `s2s author init`: the key and the Safe stay in the store, and the commands are re-runnable. The
 addresses are recorded in the author row's `contracts` field when — and only when — the run ends
-`installed` or `already`, i.e. when the drafts and owner-history modules are enabled and the guard
-is really in the slot. The records module is not part of this field: `s2s author bio` resolves it
-from the chain on every run, because an address in the store would name a module the Safe may have
-removed. The chain stays the truth and the row is only what saves a read.
+`installed` or `already`, i.e. when the drafts log is enabled, read back. The records module is
+not part of this field:
+`s2s author bio` resolves it from the chain on every run, because an address in the store would name
+a module the Safe may have removed. The chain stays the truth and the row is only what saves a read.
 
 ### Upgrading the author modules (`s2s author upgrade`)
 
@@ -1476,38 +1451,36 @@ refuses before reading state when the registry is not deployed.
 `author migrate` moves a Safe that already carries an install onto the modules the current
 factory predicts, and keeps the Safe. It is how a module generation is replaced: modules are
 never upgraded in place, and the old ones stay on chain. The records module is not part of a
-migration: its address is recorded by the author factory on the first create and does not move with
-the drafts or owner-history implementations.
+migration: its address is recorded by the author factory on the first create and does not move
+with the drafts implementation.
 
-The order is fixed, and the first write only happens once the slot guard is proved:
+A Safe that already has an enabled owner-history module moves that generation too.
 
-1. **Read and prove the slot guard.** A guard in the slot that is not this package's own for this
-   Safe stops the run before anything is sent. This is also where the old owner-history module's
-   address comes from.
-2. **Create whichever predicted module has no code.** A create is permissionless and CREATE2, so
-   the address is known before the transaction and unchanged by it; the read-back is the code
-   itself. `guardFor(newHistory)` is read after this step, because `createOwnerHistoryModule` is
-   what writes it.
-3. **Absorb the old drafts log, one page per Safe call.** `absorb` is `onlySafe` and
+The order is fixed.
+
+1. **Create the predicted drafts module when it has no code.** A create is permissionless and
+   CREATE2, so the address is known before the transaction and unchanged by it; the read-back is
+   the code itself.
+2. **Absorb the old drafts log, one page per Safe call.** `absorb` is `onlySafe` and
    `ABSORB_PAGE_SIZE` versions per page, so a long log is several Safe transactions. The source is
-   the previous-generation drafts module on the Safe's enabled list, and only on the run that
-   moves the guard, so a repeat cannot copy the log twice. A module the Safe never enabled is not
-   a source: the enabled list is what names it. Versions carried in this way hold block `0`, which
-   is no block to judge ownership at; the draft gate verifies the Safe's proof and reports the
+   the previous-generation drafts module on the Safe's enabled list, and only on the first run, so
+   a repeat cannot copy the log twice: the new drafts module holding no drafts yet marks that run,
+   even if it was enabled out of band. A module the Safe never enabled is not a source: the enabled
+   list is what names it. Versions carried in this way hold block `0`,
+   which is no block to judge ownership at; the draft gate verifies the Safe's proof and reports the
    append block as provenance. An absorbed version is not a different kind of version — see
    [SPEC-author-drafts](SPEC-author-drafts.md).
-4. **Move the guard, enable both modules, disable the old ones, in that order.** A Safe that is
-   not solely owned by this key stops at `pending-safe` with the whole sequence in `safeTxs`: the
-   absorb pages, `setGuard`, the enables, the disables. Absorb runs before `setGuard`, so the old
-   drafts module is still a source while it is being read.
+3. **Enable the new drafts module and disable the old one.** A Safe that is not solely owned by
+   this key stops at `pending-safe` with the whole sequence in `safeTxs`: the absorb pages, the
+   enables, the disables.
 
 The old modules are left on chain and abandoned. An old module that was on the enabled list is
 disabled, because two enabled modules of one role make the role ambiguous for every gate; one the
 Safe never enabled has nothing to disable.
 
-The result carries `pages`, `oldDrafts` and `oldOwnerHistory`, so a run says what it copied and
-what it left behind. `pages` is `0` when there was no source: a Safe whose drafts module was never
-enabled has no log for `migrate` to find, and the run does not guess one.
+The result carries `pages` and `oldDrafts`, so a run says what it copied and what it left behind.
+`pages` is `0` when there was no source: a Safe whose drafts module was never enabled has no log
+for `migrate` to find, and the run does not guess one.
 
 ### Exit codes
 
@@ -1615,10 +1588,11 @@ Contracts = { factory: string | null; drafts: string | null; ownerHistory: strin
   handleNote?: string;                // why handle is null or was not registered
   handleSafeTxs?: { to: string; data: string }[] }  // a pending-safe handle proposal for the owners
 
-// `factory` is the author factory. `records` is that factory's recorded module or, before a create,
-// its prediction, and is never stored in the author row's `contracts` field; code at the address and
-// the Safe's enabled list are the proof, and `recordsNote` says when either is missing. A records
-// failure never changes `state`.
+// `factory` is the author factory. `ownerHistory` and `guard` are null on a Safe that carries
+// neither. `records` is that factory's recorded module or,
+// before a create, its prediction, and is never stored in the author row's `contracts` field; code
+// at the address and the Safe's enabled list are the proof, and `recordsNote` says when either is
+// missing. A records failure never changes `state`.
 
 // The drafts append a write action ran. Never on `preview`: a preview is not a version.
 Draft = { module: string;          // the drafts module the Safe sent append to

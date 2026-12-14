@@ -438,11 +438,11 @@ export interface RecordsPlan {
 }
 
 /**
- * Why the factory cannot create anything: it carries no code. The drafts and
- * owner-history install is untouched.
+ * Why the factory cannot create anything: it carries no code. The drafts
+ * install is untouched.
  */
 export function factoryNotDeployedNote(factory: Address): string {
-  return `the author factory ${factory} has no code — the factory is not deployed; the drafts and owner-history install is unchanged`;
+  return `the author factory ${factory} has no code — the factory is not deployed; the drafts install is unchanged`;
 }
 
 /**
@@ -451,7 +451,7 @@ export function factoryNotDeployedNote(factory: Address): string {
  * pretending it can repair this.
  */
 export function recordsUnavailableNote(factory: Address): string {
-  return `the author factory ${factory} has no records implementation set — run \`pnpm deploy:authorcontracts\` in src/author/contracts (needs PROTOCOL_SAFE_ADDRESS); the drafts and owner-history install is unchanged`;
+  return `the author factory ${factory} has no records implementation set — run \`pnpm deploy:authorcontracts\` in src/author/contracts (needs PROTOCOL_SAFE_ADDRESS); the drafts install is unchanged`;
 }
 
 function includesAddress(list: readonly Address[], address: Address): boolean {
@@ -547,8 +547,8 @@ export async function planRecords(
  * does not carry it, then prove with a re-read.
  *
  * Every failure is a `note` on the non-null `records` — never a throw, because
- * the caller has already installed the drafts and owner-history modules and must
- * not lose that state.
+ * the caller has already installed the drafts module and must not lose that
+ * state.
  */
 export async function writeRecords(
   opts: {

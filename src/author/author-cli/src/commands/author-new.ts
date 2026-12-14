@@ -27,15 +27,17 @@
 // again at any time by `author address`.
 //
 // A new author is not usable until the author contracts sit on its Safe, so the
-// last step deploys the Safe and installs them (drafts/ownerHistory/guard, then
-// the protocol's records module, which holds the bio only). It runs strictly
+// last step deploys the Safe and installs them (the drafts module, then the
+// protocol's records module, which holds the bio only). It does not install the
+// owner-history module or a guard: a Safe that already carries them keeps them
+// and they are reported, and a fresh one carries neither. It runs strictly
 // AFTER the key is filed: the store order is unchanged, and every
 // failure here is a warning naming the recovery (`s2s author init`). With
 // `--supported` the paymaster signup comes first, so the deploy itself is the
 // first sponsored userOp. A Safe this
-// run cannot install on — its owners are not solely the filed key, or it already
-// carries a guard that is not ours — leaves the install as a `pending-safe`
-// transaction its owners must propose, reported with the reason core returns.
+// run cannot install on — its owners are not solely the filed key, or a self-call
+// is still outstanding — leaves the install as a `pending-safe` transaction its
+// owners must propose, reported with the reason core returns.
 //
 // A new author becomes the active one — adding an identity is a switch.
 // Runs without `buildContext`: no Lit keys, no publication, no bundler.
@@ -299,6 +301,7 @@ async function installContracts(
           drafts: result.drafts,
           ownerHistory: result.ownerHistory,
           guard: result.guard,
+          ...(result.guardUnread ? { guardUnread: true } : {}),
         });
       } catch (err) {
         out.warn(
@@ -313,11 +316,10 @@ async function installContracts(
       );
     } else {
       // `pending-safe` is not "undeployed": core returns it for a Safe the filed
-      // key does not solely own, one already carrying a guard that is not ours,
-      // or a transaction that may have reverted. The note says which, and it
-      // must be the thing we print. Only the multisig case carries a call to
-      // propose; the others carry none, so promise none.
-      const note = result.note ?? 'the Safe owners must install the guard';
+      // key does not solely own, or a self-call that may have reverted. The note
+      // says which, and it must be the thing we print. Only the multisig case
+      // carries a call to propose; the others carry none, so promise none.
+      const note = result.note ?? 'the Safe owners must enable the drafts module';
       const calls = result.safeTxs?.length ?? (result.safeTx ? 1 : 0);
       out.log(calls > 0 ? `${note} — the calls to propose are below` : note);
     }
@@ -435,7 +437,7 @@ function contractsLines(report: ContractsReport): string[] {
       : report.state === 'already'
         ? 'already installed'
         : report.state === 'pending-safe'
-          ? `pending — ${report.note ?? 'the Safe owners must install the guard'}`
+          ? `pending — ${report.note ?? 'the Safe owners must enable the drafts module'}`
           : 'skipped (run `s2s author init`)';
   const lines = [`contracts   : ${state}`];
   if (report.state === 'skipped') return lines;
@@ -446,6 +448,9 @@ function contractsLines(report: ContractsReport): string[] {
   lines.push(`guard       : ${report.guard ?? '(none)'}`);
   lines.push(`records     : ${report.records ?? '(none)'}`);
   if (report.recordsNote) lines.push(`records note: ${report.recordsNote}`);
+  // `installed` / `already` can carry a note too: a guard slot that could not
+  // be read is reported as absent, and the note says why.
+  if (report.note && report.state !== 'pending-safe') lines.push(`note        : ${report.note}`);
   lines.push(`handle      : ${report.handle ?? '(none)'}`);
   if (report.handleNote) lines.push(`handle note : ${report.handleNote}`);
   for (const [index, call] of (report.handleSafeTxs ?? []).entries()) {

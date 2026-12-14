@@ -16,8 +16,8 @@
 > and is in this tree, not yet deployed. The previous factory
 > `0xC70eEA1E873DDa4D260f080e3b1698fBC8BD9f2E` carried no records role and is not shipped. The **per-Safe proxy is
 > installed by the CLI** (`s2s author new`, or `s2s author init` for an author that already exists),
-> which calls `createDraftsModule(safe)`, and the Safe enables the proxy in the same transaction that
-> installs the owner-history guard — see [SPEC-author-cli](SPEC-author-cli.md#installing-the-author-contracts). The interface below is
+> which calls `createDraftsModule(safe)` and has the Safe enable the proxy — see
+> [SPEC-author-cli](SPEC-author-cli.md#installing-the-author-contracts). The interface below is
 > frozen; anything under [open questions](#open-questions) is not
 > decided and must not be treated as a guarantee.
 
@@ -360,15 +360,12 @@ the same proof as any other — the Safe is the same Safe — and no owner set n
 same holds for a version appended before the module recorded `blockNumber` at all.
 
 What does not survive is the log's source. Nothing records which module a version came from, so an
-absorbed log cannot be checked against the old proxy except by reading it. Only the log is carried:
-owner-history eras recorded before the migration stay in the old proxy and are not part of the new
-one.
+absorbed log cannot be checked against the old proxy except by reading it.
 
-Adoption is one Safe transaction: `enableModule(new)`, `setGuard(newGuard)`, `disableModule(old)`.
-The guard is bound to the module it was minted with, so it moves too, and `disableModule` needs the
-old module's linked-list predecessor. A module the Safe cannot disable is a call surface it has given
-away for good; the module never asks to be enabled, and nothing in this package writes the Safe's
-storage.
+Adoption is one Safe transaction: `enableModule(new)` and `disableModule(old)`. `disableModule`
+needs the old module's linked-list predecessor. A module the Safe cannot disable is a call surface
+it has given away for good; the module never asks to be enabled, and nothing in this package writes
+the Safe's storage.
 
 ## Invariants
 

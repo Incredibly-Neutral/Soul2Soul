@@ -83,11 +83,11 @@ in-sandbox); the old threshold `signAndCombineEcdsa` is removed.
   and versions continue on the skeleton, so a version is never reused. `recordsLocation` is the
   module the owner names at registration and may change later.
 - **`OwnerHistoryModuleV1` + `OwnerHistoryGuard`** (author side, in `src/author/contracts`, deployed on
-Base behind the same factory; the per-Safe proxy and guard are installed by the CLI, and the Safe's
-batch of `enableModule`×2 and `setGuard` is the one transaction the CLI cannot sign for a multisig) — one module per
-author Safe, mirroring the Safe's owner set and keeping every past set with the block and timestamp it
-held, plus a storage-free, non-upgradeable guard whose `checkAfterExecution` calls the module's
-permissionless `sync()`. It exists because Safe 1.4.1 has no hook on owner rotation: every rotation is
+Base behind the same factory) —
+one module per author Safe, mirroring the Safe's owner set and keeping every past set with the block
+and timestamp it held, plus a storage-free, non-upgradeable guard whose `checkAfterExecution` calls
+the module's permissionless `sync()`. It exists because Safe 1.4.1 has no hook on owner rotation:
+every rotation is
 `onlySelf`, so it arrives through `execTransaction`, and the guard is the only on-chain tap there is.
 The guard is best-effort, not the mechanism: history starts when the module does, a missed hook is
 repaired by anyone's `sync()` at the repair block (leaving `SyncFailed` and `lastSyncedBlock()` behind),

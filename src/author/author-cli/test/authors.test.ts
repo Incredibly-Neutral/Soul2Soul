@@ -32,6 +32,7 @@ import {
   setPendingProposal,
   settleReplacement,
   settledAuthorName,
+  writeBackAuthorContracts,
   writeBackAuthorSafe,
   type AuthorRecord,
   type AuthorsStore,
@@ -230,6 +231,48 @@ describe('author store file', () => {
     writeAuthors(store('zomi', { zomi: { privateKey: KEY_A, safe: '0xCreated' } }), path);
     expect(writeBackAuthorSafe('zomi', '0xPredicted', path)).toBe(false);
     expect(readAuthors(path).authors.zomi?.safe).toBe('0xCreated');
+  });
+
+  it('keeps a cached guard when the slot could not be read', () => {
+    const path = localPath('guard-unread');
+    writeAuthors(
+      store('zomi', {
+        zomi: {
+          privateKey: KEY_A,
+          safe: null,
+          contracts: { drafts: '0xd1', ownerHistory: '0xd2', guard: '0xd3' },
+        },
+      }),
+      path,
+    );
+
+    expect(
+      writeBackAuthorContracts(
+        'zomi',
+        { drafts: '0xd1', ownerHistory: '0xd2', guard: null, guardUnread: true },
+        path,
+      ),
+    ).toBe(false);
+    expect(readAuthors(path).authors.zomi?.contracts?.guard).toBe('0xd3');
+  });
+
+  it('clears a cached guard when the slot was read and is empty', () => {
+    const path = localPath('guard-empty');
+    writeAuthors(
+      store('zomi', {
+        zomi: {
+          privateKey: KEY_A,
+          safe: null,
+          contracts: { drafts: '0xd1', ownerHistory: '0xd2', guard: '0xd3' },
+        },
+      }),
+      path,
+    );
+
+    expect(
+      writeBackAuthorContracts('zomi', { drafts: '0xd1', ownerHistory: '0xd2', guard: null }, path),
+    ).toBe(true);
+    expect(readAuthors(path).authors.zomi?.contracts?.guard).toBeNull();
   });
 });
 

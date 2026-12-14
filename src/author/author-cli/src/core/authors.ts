@@ -82,6 +82,15 @@ export interface AuthorContractsRecord {
 }
 
 /**
+ * What a command records after an install. `guardUnread` marks a null guard as
+ * unknown, not absent: the slot read failed, so the cached guard is kept rather
+ * than erased.
+ */
+export interface AuthorContractsWrite extends AuthorContractsRecord {
+  guardUnread?: boolean;
+}
+
+/**
  * Where a record's Safe came from. Absent means `derived`.
  *
  * `derived`: the address is predicted from the key, which is the Safe's sole
@@ -1435,21 +1444,31 @@ export function markAuthorSupported(
  */
 export function writeBackAuthorContracts(
   name: string,
-  contracts: AuthorContractsRecord,
+  contracts: AuthorContractsWrite,
   path: string = authorsFilePath(),
 ): boolean {
   const store = readAuthors(path);
   const record = store.authors[name];
   if (!record) return false;
   const current = record.contracts;
+  const next: AuthorContractsRecord = {
+    drafts: contracts.drafts,
+    ownerHistory: contracts.ownerHistory,
+    // A failed slot read leaves the guard unknown: keep what the store had.
+    // The store only saves a read; `s2s signer history` reads the chain.
+    guard: contracts.guardUnread ? (current?.guard ?? null) : contracts.guard,
+  };
   if (current !== undefined) {
     const unchanged =
-      current.drafts === contracts.drafts &&
-      current.ownerHistory === contracts.ownerHistory &&
-      current.guard === contracts.guard;
+      current.drafts === next.drafts &&
+      current.ownerHistory === next.ownerHistory &&
+      current.guard === next.guard;
     if (unchanged) return false;
   }
-  writeAuthors({ ...store, authors: { ...store.authors, [name]: { ...record, contracts } } }, path);
+  writeAuthors(
+    { ...store, authors: { ...store.authors, [name]: { ...record, contracts: next } } },
+    path,
+  );
   return true;
 }
 
@@ -1464,7 +1483,7 @@ export function writeBackAuthorContracts(
  */
 export function rememberAuthorContracts(
   name: string | undefined,
-  contracts: AuthorContractsRecord,
+  contracts: AuthorContractsWrite,
   file: string = authorsFilePath(),
   warn: (message: string) => void = () => undefined,
 ): boolean {
