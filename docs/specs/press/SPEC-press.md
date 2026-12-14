@@ -3,6 +3,7 @@
 Read against: `~/code/polyphony/whitepaper/press.md` (2026-10-29).
 
 Branch: [SPEC-protocol-actions](SPEC-protocol-actions.md) — PREP → RENDER → UPDATE, the I/O contract, the decision tree.
+Picture: [press-gates](../diagrams/press-gates.md) — the actions at the gates they call.
 
 The press is the only party that must hold a manuscript decrypted, and it holds it in order to do
 two things: open it to the people a gate names, and turn it into pages. Everything else the press
