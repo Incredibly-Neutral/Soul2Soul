@@ -22,13 +22,12 @@ The author MUST be able to decrypt their own manuscript at any time. No agreemen
 gate result MAY be required for it.
 
 Note (this implementation): a caller proves its identity by a signature, not by an owner lookup.
-Every gate that admits an identity takes a `GateProof` — `{ signer, signature, scheme?, chainId }` —
+The gates that admit a caller take a `GateProof` — `{ signer, signature, scheme?, chainId }` —
 the digest that was signed, and the host's `ProofVerifier`. The verifier answers "did this identity
 sign this digest?": for a Safe (`scheme: 'erc1271'`) it asks the Safe's own `isValidSignature`, so
 the Safe's threshold is the ownership rule; for an EOA it recovers the signer and compares. A proof
 whose `signer` is not the identity the gate wanted is refused before the verifier is called. The
-gates in `src/shared/src/gates` never read a key and never ask who owns a Safe; `isOwnerAt`, the
-owner-set read and the append-block rule are gone.
+gates in `src/shared/src/gates` never read a key and never ask who owns a Safe.
 
 The author's own read is `canAuthor`, which takes the author Safe, resolves its drafts log from the
 Safe's own enabled-module list, requires the drafts log to name that Safe for the genesis, and
@@ -36,33 +35,34 @@ requires the proof to verify over the digest.
 `canAuthor` is the author-side half of `canRead`: `canRead` asks the publication's own
 `canRead(genesis, proof.signer)`, then admits the proof when the drafts log names the signer and the
 proof verifies; a genesis the log names for that Safe but a proof that does not verify is a refusal,
-not a fall through to a generic proof. Every other admitted identity — the publication Safe and a
-reviewer — signs for itself, and the publication already admitted it. `canPublish` requires the
-proof's signer to be the author Safe and the proof to verify, because a write is being admitted now;
-`canReset` requires the publication Safe the same way. A holder may ask for a build of manuscripts they do not own
-(GATES-4).
+not a fall through to a generic proof. Every other admitted identity — an author that is not a Safe,
+the publication Safe, and a reviewer — signs for itself, and the publication already admitted it.
+`canPublish` requires the proof's signer to be the author Safe and the proof to verify, because a
+write is being admitted now; `canReset` requires the publication Safe the same way. A holder may
+ask for a build of manuscripts they do not own (GATES-4).
 
 The preview gate is `canPreview`, beside `canRead` and `canReview`. Every path requires the genesis
 to sit under an agreement or an offer: `hasAgreement` and `hasOffer` are read first, and when neither
 is true the preview is refused before any author or Safe read. It then admits three identities, in
 this order. A listed reviewer, by the contract's `canReview(genesis, who)`, which already requires an
-agreement or an offer; a reviewer's yes is the admission on its own. The manuscript's author. The
-publication module's `authorOf(genesis)` is the publication's recorded author of the genesis, written
-by the first `makeOffer`, not the writer of any append; the author Safe's drafts log must then name
-that same Safe, which is what proves the writer, and the proof must verify for that Safe. The
-publication Safe itself, taken from the module's own `safe()` getter, must be the proof's signer and
-the proof must verify, under the same agreement-or-offer condition. The author path is reached
-before the publication-Safe path, and an `authorOf` that answers nothing usable, or a drafts log that
-names another Safe, refuses the author path alone. No failed read admits: a throw or a non-`true` answer
-refuses the question it was asked, and a `safe()` that fails or is not a usable address refuses the
-publication-Safe path alone, since a listed reviewer's yes stands without it.
+agreement or an offer; a reviewer's yes settles that path, and the reviewer's proof must verify. The
+manuscript's author. The publication module's `authorOf(genesis)` is the publication's recorded
+author of the genesis, written by the first `makeOffer`, not the writer of any append; the author
+Safe's drafts log must then name that same Safe, which is what proves the writer, and the proof
+must verify for that Safe. The publication Safe itself, taken from the module's own `safe()` getter,
+must be the proof's signer and the proof must verify, under the same agreement-or-offer condition.
+The author path is reached before the publication-Safe path, and an `authorOf` that answers nothing
+usable, or a drafts log that names another Safe, refuses the author path alone. No failed read
+admits: a throw or a non-`true` answer refuses the question it was asked, and a `safe()` that fails
+or is not a usable address refuses the publication-Safe path alone, since a listed reviewer's yes
+stands without it.
 
 What that admits: a preview lasts exactly as long as the deal it rests on. An author previews a
 genesis that is under an agreement or an offer, including the offer they made that is still open. A
 genesis whose offer was declined or retracted, or that the publication never recorded, is refused to
 everyone, the author included, and the render's preview revoke guard would drop the page anyway. A
-A listed reviewer of the publication, or the publication Safe, reads a manuscript between the offer and the agreement. A
-publish decrypts through `hasAgreement` (GATES-3), not `canRead`.
+listed reviewer of the publication, or the publication Safe, reads a manuscript between the offer
+and the agreement. A publish decrypts through `hasAgreement` (GATES-3), not `canRead`.
 
 `canAuthorVerdict` returns the answer with what it read: the modules, the entry author and the
 append block. The block is provenance only. It is reported wherever the drafts log's
@@ -91,9 +91,9 @@ Note: what was decrypted before the end stays decrypted. The gate governs future
 memory.
 
 Note (this implementation): that window is what the preview gate opens, to a listed reviewer through
-the contract's `canReview` and to the publication Safe itself, whose proof must verify. Both
-readings end when the offer or the agreement does. The manuscript's author is admitted on the same
-condition, not outside it: `canPreview` requires an agreement or an offer for every path, so a
+the contract's `canReview` and to the publication Safe itself, each with a proof that must verify.
+Both readings end when the offer or the agreement does. The manuscript's author is admitted on the
+same condition, not outside it: `canPreview` requires an agreement or an offer for every path, so a
 genesis the publication declined is refused to its author too. GATES-1's unconditional read is the
 separate draft path, which asks `canAuthor` alone.
 
@@ -157,10 +157,11 @@ absent from the public docs.
 
 The update action is gated per page rather than per request. Adding a page, meaning writing a
 genesis to a destination path that does not already carry it, requires `canPublish`, which admits
-the author Safe and requires the proof's signer to be that Safe and the proof to verify. Refreshing a page, meaning the
-destination path already carries that genesis, is ungated. Removing a path is ungated and allowed
-only while the page's genesis is out of force, read through the shared `isOutOfForce`. A reset keeps
-`canReset` and is unchanged.
+the author Safe and requires the proof's signer to be that Safe and the proof to verify. A preview
+writes only a temporary tree and asks no publish gate; a reset is gated by `canReset` and its
+rebuilt pages are not asked about again. Refreshing a page, meaning the destination path already
+carries that genesis, is ungated. Removing a path is ungated and allowed only while the page's
+genesis is out of force, read through the shared `isOutOfForce`.
 
 The tree is the render of the agreements in force; anything on it that is not that render is drift.
 Drift is repaired by the press, not authorised by a caller, so the repair carries no gate.
