@@ -21,7 +21,9 @@ Render then opens each item through `hasAgreement`, or through `canPreview` when
 offer. Update gates each added page with `canPublish`, a reset with `canReset`, a refresh with
 nothing, and each destination with `verifyPathAvailable`; every page it writes must pass
 `verifyProvenance`, and every withdrawal must pass `verifyRevocable` unless it names a
-`replacedBy` genesis in the same job set. Prep calls no gate. Encrypt's only boundary is the PKP's
+`replacedBy` genesis in the same job set. A preview asks none of these: it writes no name and
+verifies no page, so `canPublish`, `verifyProvenance`, `verifyPathAvailable` and `verifyRevocable`
+are all skipped. Prep calls no gate. Encrypt's only boundary is the PKP's
 action group. Decrypt asks `canAuthorVerdict`. A preview and a dev run set the same `preview` and
 `unsigned` flags. Render-dev is a separate bundle: injected sources, no chain, no key.
 
@@ -63,6 +65,8 @@ flowchart LR
     mSafe[("safe()")]
     dAuthorOf[("authorOf(genesis), drafts log")]
     dBlocksOf[("blocksOf(genesis)")]
+    dGetModules[("getModulesPaginated(safe)")]
+    dSupports[("supportsInterface")]
     dFetch[("fetch(genesis)")]
     mIsValid[("isValidSignature(digest, signature)")]
     pkp["PKP signature"]
@@ -81,8 +85,9 @@ flowchart LR
   itemGate --> mHasAgreement
   itemGate --> canPreview
   render -->|"revoke check"| revoke["revoke check"]
-  revoke --> mHasAgreement
-  revoke --> mCanRead
+  revoke -->|"publish"| mHasAgreement
+  revoke -->|"preview"| mSafe
+  revoke -->|"preview"| mCanRead
   render -->|"colophon"| pkp
 
   dealInForce --> mSafe
@@ -96,9 +101,13 @@ flowchart LR
   canPreview --> mSafe
   canPreview --> dAuthorOf
   canPreview --> dBlocksOf
+  canPreview --> dGetModules
+  canPreview --> dSupports
   canPreview --> proof
   canAuthor --> dAuthorOf
   canAuthor --> dBlocksOf
+  canAuthor --> dGetModules
+  canAuthor --> dSupports
   canAuthor --> proof
   isOutOfForce --> mHasAgreement
   canReset --> proof
@@ -114,7 +123,7 @@ flowchart LR
   update -->|"withdrawal with no replacedBy"| revocable
   revocable --> isOutOfForce
   update -->|"removal naming a replacedBy genesis in the job set"| noVerify["no chain read"]
-  update --> previewWrite["preview: nothing written to the name"]
+  update --> previewWrite["preview: no gate, no verification, no name write"]
 
   maintainCache -->|"unless preview"| canPublish
   repoint -->|"unless preview"| canReset
@@ -125,8 +134,8 @@ flowchart LR
 
 | edge | code path |
 |---|---|
-| mode → render | `src/shared/src/rendering/sequence.ts:186-187` |
-| mode → update | `src/shared/src/rendering/sequence.ts:579`, `src/press/actions/src/update/main.ts:1044` |
+| mode → render | `src/shared/src/rendering/sequence.ts:74`, `:80`, `:186-187` |
+| mode → update | `src/shared/src/rendering/sequence.ts:593-599`, `:579`, `src/press/actions/src/update/main.ts:1044` |
 | render → unsigned page | `src/press/actions/src/render/main.ts:680` |
 | render → dealInForce | `src/press/actions/src/render/main.ts:303` |
 | dealInForce → safe() | `src/press/actions/src/libs/gates.ts:201` |
@@ -138,8 +147,8 @@ flowchart LR
 | render → per-item decrypt | `src/press/actions/src/libs/decrypt.ts:70`, `:108`, `:118` |
 | per-item decrypt → hasAgreement | `src/press/actions/src/libs/decrypt.ts:70` |
 | per-item decrypt → canPreview | `src/press/actions/src/libs/decrypt.ts:109` |
-| render → revoke check → hasAgreement | `src/press/actions/src/render/main.ts:83` |
-| revoke check → safe() and canRead | `src/press/actions/src/render/main.ts:99-115` |
+| render → revoke check → hasAgreement, publish only | `src/press/actions/src/render/main.ts:83` |
+| revoke check → safe() and canRead, preview only | `src/press/actions/src/render/main.ts:99-115` |
 | render → PKP signature | `src/press/actions/src/render/main.ts:680` |
 | canPublish → module canPublish(address) | `src/shared/src/gates/index.ts:229` |
 | canPublish → ProofVerifier | `src/shared/src/gates/index.ts:231` |
@@ -154,9 +163,13 @@ flowchart LR
 | canAuthorVerdict → drafts authorOf | `src/shared/src/gates/index.ts:406` |
 | canAuthorVerdict → drafts blocksOf | `src/shared/src/gates/index.ts:419` |
 | canAuthorVerdict → ProofVerifier | `src/shared/src/gates/index.ts:424` |
+| canAuthorVerdict → Safe getModulesPaginated | `src/shared/src/gates/modules.ts:197` |
+| canAuthorVerdict → candidate supportsInterface | `src/shared/src/gates/modules.ts:149` |
+| canPreview → Safe getModulesPaginated | `src/shared/src/gates/modules.ts:197`, reached at `:609` |
+| canPreview → candidate supportsInterface | `src/shared/src/gates/modules.ts:149` |
 | isOutOfForce → hasAgreement | `src/shared/src/gates/index.ts:686` |
 | canReset → ProofVerifier only | `src/shared/src/gates/index.ts:657` |
-| ProofVerifier → Safe isValidSignature | `src/press/actions/src/libs/gates.ts:66-82`, `src/shared/src/signature/index.ts:108` |
+| ProofVerifier → Safe isValidSignature or EOA recovery | `src/press/actions/src/libs/gates.ts:66-82`, `:77-79`, `src/shared/src/signature/index.ts:108` |
 | update → canPublish per added page | `src/press/actions/src/update/main.ts:575`, `:254` |
 | update → refresh needs no gate | `src/press/actions/src/update/main.ts:573`, `:575` |
 | update → canReset on reset | `src/press/actions/src/update/main.ts:280` |
@@ -174,22 +187,25 @@ flowchart LR
 | repoint-archive → canReset unless preview | `src/press/actions/src/repoint-archive/main.ts:98-99` |
 | decrypt → canAuthorVerdict | `src/press/actions/src/decrypt/main.ts:46` → `src/press/actions/src/libs/author-draft.ts:173` |
 | decrypt → drafts fetch at the judged block | `src/press/actions/src/libs/author-draft.ts:204-211` |
-| encrypt → action group on Lit | `src/press/actions/src/encrypt/main.ts:71` |
-| update → preview writes nothing to the name | `src/press/actions/src/update/main.ts:1044` |
+| encrypt → action group on Lit | `src/press/actions/src/encrypt/main.ts:7-8`, call at `:12` |
+| update → preview asks no gate and verifies nothing | `src/press/actions/src/update/main.ts:575`, `:586`, `:653`, `:722`, `:1044`, reason at `:536` |
 
 ## Part 2 — the same picture with the agreement and the Safe
 
-Every gate asks an identity to prove itself, and every proof ends at a Safe's own
-`isValidSignature`, where the Safe's threshold decides whether the signature counts. The reads are
+Every gate asks an identity to prove itself. The host's verifier answers the Safe's own
+`isValidSignature` for an ERC-1271 proof and recovers the signer for an EOA, so the last step is
+the Safe's threshold or a signature check. The reads are
 the publication module's: `canPublish` for the author Safe, and `canPreview` for the deal, which asks
 `canReview`, `hasAgreement`, `hasOffer`, `authorOf` and `safe`. The author's half of the question is
-the drafts log's `authorOf` and `blocksOf`. The module's `canRead` is read outside the gates, by
-`dealInForce` and the preview revoke check. `canReset` reads no method at all: it proves the
-publication Safe's own signature and nothing else. On the write side
+the drafts log's `authorOf` and `blocksOf`, reached only after the author Safe's modules are
+resolved: `getModulesPaginated` on the Safe and `supportsInterface` on each candidate. The module's
+`canRead` is read outside the gates, by `dealInForce` and the preview revoke check. `canReset` reads
+no module: it proves the publication Safe's own signature and nothing else. On the write side
 each Safe sends its own transaction, and one transaction is both the append and the decision:
-`makeOffer` writes the version and its `genesisAuthor`, then strikes an agreement when the sender
-is the Safe or a whitelisted author and leaves an offer otherwise. `admit`, `reject` and `retract`
-are the verbs that move a genesis after that.
+`makeOffer` writes the version, sets `genesisAuthor` on a genesis's first version, then strikes an
+agreement when the sender is the Safe or a whitelisted author and leaves an offer otherwise. A
+later version must come from that same author. `admit`, `reject` and `retract` are the verbs that
+move a genesis after that.
 
 ```mermaid
 sequenceDiagram
@@ -210,12 +226,15 @@ sequenceDiagram
   AS-->>V: magic value or revert
   V->>PS: isValidSignature(digest, signature), for canReset and canPreview's owner path
   PS-->>V: magic value or revert
+  V->>V: recovers the signer for an EOA proof
   V-->>G: proved or refused
   G->>P: canPublish(authorSafe)
   G->>P: canReview(genesis, who)
   G->>P: hasAgreement(genesis) / hasOffer(genesis)
   G->>P: authorOf(genesis) / safe()
   G->>P: canRead(genesis, safe), read by dealInForce and the revoke check
+  G->>AS: getModulesPaginated(safe)
+  G->>D: supportsInterface(role id), on each candidate module
   G->>D: authorOf(genesis) / blocksOf(genesis)
   P-->>G: boolean or address
   D-->>G: address or block list
@@ -224,7 +243,7 @@ sequenceDiagram
 
   Note over AS,P: the write side: each Safe's own transaction is the append
   AS->>P: makeOffer(genesis, cid)
-  P->>P: append the version, genesisAuthor = msg.sender
+  P->>P: append the version; genesisAuthor = msg.sender on the first version
   P-->>AS: agreement when the sender is the Safe or whitelisted, offer otherwise
   PS->>P: makeOffer(genesis, cid) when the publication authors
   PS->>P: admit(genesis): offer to agreement
@@ -236,7 +255,7 @@ sequenceDiagram
 | gate or writer | method | action that triggers it |
 |---|---|---|
 | canPublish | `canPublish(address)` `src/shared/src/gates/index.ts:229`, contract `src/publication/contracts/src/S2SPublicationModuleV0_1.sol:502` | render publish `src/press/actions/src/render/main.ts:308`; update add `src/press/actions/src/update/main.ts:575`; maintain-cache `src/press/actions/src/maintain-cache/main.ts:99` |
-| canPublish | Safe `isValidSignature` `src/shared/src/gates/index.ts:231`, `src/press/actions/src/libs/gates.ts:68-75`, `src/shared/src/signature/index.ts:108` | the same three |
+| canPublish | ProofVerifier, Safe `isValidSignature` or EOA recovery `src/shared/src/gates/index.ts:231`, `src/press/actions/src/libs/gates.ts:68-79`, `src/shared/src/signature/index.ts:108` | the same three |
 | canPreview | `canReview(genesis, who)` `src/shared/src/gates/index.ts:575`, contract `:398` | render preview `src/press/actions/src/render/main.ts:306`; preview item `src/press/actions/src/libs/decrypt.ts:109` |
 | canPreview | `hasAgreement(genesis)` `src/shared/src/gates/index.ts:576`, contract `:404` | the same two |
 | canPreview | `hasOffer(genesis)` `src/shared/src/gates/index.ts:577`, contract `:408` | the same two |
@@ -244,13 +263,15 @@ sequenceDiagram
 | canPreview | `safe()` `src/shared/src/gates/index.ts:596`, contract `:68` | the same two |
 | canPreview | drafts `authorOf` `src/shared/src/gates/index.ts:406` | the same two |
 | canPreview | drafts `blocksOf` `src/shared/src/gates/index.ts:419` | the same two |
-| canPreview | Safe `isValidSignature` `src/shared/src/gates/index.ts:630`, author path `:424` | the same two |
+| canPreview | ProofVerifier, Safe `isValidSignature` or EOA recovery `src/shared/src/gates/index.ts:630`, author path `:424` | the same two |
 | canAuthorVerdict | drafts `authorOf` `src/shared/src/gates/index.ts:406` | decrypt `src/press/actions/src/libs/author-draft.ts:173`; render fallback `src/press/actions/src/render/main.ts:325` |
 | canAuthorVerdict | drafts `blocksOf` `src/shared/src/gates/index.ts:419` | the same two |
-| canAuthorVerdict | Safe `isValidSignature` `src/shared/src/gates/index.ts:424` | the same two |
+| canAuthorVerdict | ProofVerifier, Safe `isValidSignature` or EOA recovery `src/shared/src/gates/index.ts:424` | the same two |
+| canPreview, canAuthorVerdict | Safe `getModulesPaginated(safe)` `src/shared/src/gates/modules.ts:197` | render preview `src/press/actions/src/render/main.ts:306`; preview item `src/press/actions/src/libs/decrypt.ts:109`; decrypt `src/press/actions/src/libs/author-draft.ts:173`; render fallback `src/press/actions/src/render/main.ts:325` |
+| canPreview, canAuthorVerdict | candidate `supportsInterface` `src/shared/src/gates/modules.ts:149` | the same four |
 | canRead | `canRead(genesis, reader)` `src/shared/src/gates/index.ts:470`, contract `:386` | no press action calls it; exported at `src/press/actions/src/libs/gates.ts:85` |
 | canReview | `canReview(genesis, who)` `src/shared/src/gates/index.ts:511` | no press action calls it; `canPreview` reads the method itself |
-| canReset | Safe `isValidSignature` only, no module read `src/shared/src/gates/index.ts:657` | update reset `src/press/actions/src/update/main.ts:280`; repoint-archive `src/press/actions/src/repoint-archive/main.ts:99` |
+| canReset | ProofVerifier only, no module read `src/shared/src/gates/index.ts:657` | update reset `src/press/actions/src/update/main.ts:280`; repoint-archive `src/press/actions/src/repoint-archive/main.ts:99` |
 | isOutOfForce | `hasAgreement(genesis)` `src/shared/src/gates/index.ts:686` | update withdrawal `src/press/actions/src/update/verify.ts:364` |
 | hasAgreement helper | `hasAgreement(genesis)` `src/press/actions/src/libs/gates.ts:171-177` | render item `src/press/actions/src/libs/decrypt.ts:70`; render revoke `src/press/actions/src/render/main.ts:83` |
 | dealInForce | `safe()` and `canRead(genesis, safe)` `src/press/actions/src/libs/gates.ts:201-211` | render preview start `src/press/actions/src/render/main.ts:303` |
@@ -260,5 +281,5 @@ sequenceDiagram
 | publication Safe | `admit(genesis)` `src/publication/safe-app/src/lib/safe-integration.ts:472`, contract `:326` | offer to agreement, `onlySafe` |
 | publication Safe | `reject(genesis)` `src/publication/safe-app/src/lib/safe-integration.ts:489`, contract `:366` | agreement back to offer, `onlySafe` |
 | genesis author Safe | `retract(genesis)` `src/author/author-cli/src/core/service.ts:193-199`, contract `:341` | terminal on an agreement |
-| author Safe | drafts `append(genesis, cid)` `src/author/contracts/src/DraftsModuleV1.sol:189` | the draft log's only write, `onlySafe` |
-| publication module | version append `src/publication/contracts/src/S2SPublicationModuleV0_1.sol:604` | writes `genesisAuthor = msg.sender`; `makeOffer` decides agreement or offer in the same call |
+| author Safe | drafts `append(genesis, cid)` `src/author/contracts/src/DraftsModuleV1.sol:189` | the append, `onlySafe`; `absorb` at `:249` is the other `onlySafe` write |
+| publication module | version append `src/publication/contracts/src/S2SPublicationModuleV0_1.sol:604` | `genesisAuthor = msg.sender` when it is zero (`:608-611`); a later append must come from that author (`:615`); `makeOffer` decides agreement or offer in the same call |
