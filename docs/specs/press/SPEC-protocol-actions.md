@@ -526,7 +526,7 @@ trusts it. If copy loop throws, remove loop never runs.
 - **Check 2 (sha256) is mandatory, not optional.** The PKP signs the schema, not the HTML; `sha256`
   is what binds schema→bytes. Skip it → graft attack: stolen signed schema wrapped around junk HTML
   passes. 1+2 together = "PKP signed _this_ HTML claiming _this_ genesis."
-- **`canonicalize` must be identical on both sides (GAP-2).** Every page is signed under
+- **`canonicalize` must be identical on both sides (GAP-2).** Every published page is signed under
   JCS-RFC8785 and carries `proof.canonicalization`; a page without the marker is refused, not
   downgraded. The renderer and the update gate share `canonicalizeProofPayload`; a one-sided change
   silently breaks every signature.

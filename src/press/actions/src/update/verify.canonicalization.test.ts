@@ -1,13 +1,13 @@
 /**
  * update/verify.ts provenance gate — canonicalisation selection.
  *
- * One scheme only: every page is signed under JCS-RFC8785 and carries
+ * One scheme only: every published page is signed under JCS-RFC8785 and carries
  * `proof.canonicalization = "JCS-RFC8785"`. A page without the marker is
  * refused, so a signature always covers the body, the author and the hashes.
  *
  * IPFS is replaced with a local HTTP stub for /api/v0/cat; no network.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import * as ethers from 'ethers5';
@@ -45,11 +45,74 @@ function rewriteJsonLd(html: string, mutate: (schema: Record<string, any>) => vo
   );
 }
 
-/** Remove the marker from a rendered page, leaving a pre-JCS-shaped proof. */
-function stripMarker(html: string): string {
-  return rewriteJsonLd(html, (schema) => {
-    delete schema.proof.canonicalization;
-  });
+// ── A page as the pre-JCS renderer made it ──────────────────────────────────
+//
+// The old scheme signed a recursive key whitelist, so only a skeleton of the
+// document was covered. This page has no sdContent and no author.proof: the old
+// verifier accepted it, and it must now be refused for the missing marker.
+
+const LEGACY_PRIV = ethers.utils.keccak256(ethers.utils.toUtf8Bytes('s2s-legacy-test-key'));
+const LEGACY_PKP = ethers.utils.computeAddress(new ethers.utils.SigningKey(LEGACY_PRIV).publicKey);
+const LEGACY_GENESIS = '0x' + '55'.repeat(32);
+const LEGACY_BODY = `<html lang="en"><head><title>Legacy</title></head><body><h1>Hello</h1></body></html>`;
+
+const legacyPayload = (
+  schemaWithoutProof: Record<string, any>,
+  proofOptions: Record<string, any>,
+): string =>
+  JSON.stringify(schemaWithoutProof, Object.keys(schemaWithoutProof).sort()) +
+  JSON.stringify(proofOptions, Object.keys(proofOptions).sort());
+
+function legacyPage(): string {
+  const proofOptions = {
+    type: 'DataIntegrityProof',
+    cryptosuite: 'ecdsa-secp256k1-2019',
+    created: '2026-10-27T15:05:40.628Z',
+    verificationMethod: `did:pkh:eip155:8453:${LEGACY_PKP}`,
+    proofPurpose: 'assertionMethod',
+  };
+  const schemaWithoutProof = {
+    '@context': ['https://schema.org', 'https://w3id.org/security/data-integrity/v2'],
+    '@type': 'Article',
+    identifier: LEGACY_GENESIS,
+    author: {
+      '@type': 'Person',
+      identifier: {
+        '@type': 'PropertyValue',
+        propertyID: 'did:ethr',
+        value: 'did:ethr:0x1111111111111111111111111111111111111111',
+      },
+      dateCreated: '2025-01-02T03:04:05.000Z',
+    },
+    encoding: {
+      '@type': 'MediaObject',
+      sha256: ethers.utils.sha256(ethers.utils.toUtf8Bytes(LEGACY_BODY)).replace('0x', ''),
+    },
+  };
+  const digest = ethers.utils.keccak256(
+    ethers.utils.toUtf8Bytes(legacyPayload(schemaWithoutProof, proofOptions)),
+  );
+  const proofValue = ethers.utils.joinSignature(
+    new ethers.utils.SigningKey(LEGACY_PRIV).signDigest(ethers.utils.arrayify(digest)),
+  );
+  return (
+    '<!DOCTYPE html>\n<script type="application/ld+json">\n' +
+    JSON.stringify({ ...schemaWithoutProof, proof: { ...proofOptions, proofValue } }, null, 2) +
+    '\n</script>\n\n' +
+    LEGACY_BODY +
+    '\n'
+  );
+}
+
+/** The old verifier's recovery: the legacy payload names LEGACY_PKP. */
+function legacyRecovers(schema: Record<string, any>): string {
+  const { proof, ...data } = schema;
+  const proofOptions = { ...proof };
+  delete proofOptions.proofValue;
+  const digest = ethers.utils.keccak256(
+    ethers.utils.toUtf8Bytes(legacyPayload(data, proofOptions)),
+  );
+  return ethers.utils.recoverAddress(ethers.utils.arrayify(digest), proof.proofValue);
 }
 
 // ── Local IPFS stub ─────────────────────────────────────────────────────────
@@ -134,40 +197,48 @@ async function renderPage(info: S2SContentInfo): Promise<string> {
 // ── The marker is required — there is no fallback ───────────────────────────
 
 describe('pages without the JCS marker', () => {
-  it('verifyProvenance refuses a marker-less page and says to re-render it', async () => {
-    const markerless = stripMarker(await renderPage(contentInfo()));
-    expect(jsonLdOf(markerless).proof).not.toHaveProperty('canonicalization');
+  it('verifyProvenance refuses a marker-less legacy-shaped page and says to re-render it', async () => {
+    const html = legacyPage();
+    const schema = jsonLdOf(html);
+    expect(schema).not.toHaveProperty('sdContent');
+    expect(schema.author).not.toHaveProperty('proof');
+    expect(schema.proof).not.toHaveProperty('canonicalization');
+    // The old verifier accepted this page: the legacy payload recovers its PKP.
+    expect(legacyRecovers(schema)).toBe(LEGACY_PKP);
     await expect(
-      verifyProvenance(publish(markerless), '0x' + '77'.repeat(32), PKP, gateway),
+      verifyProvenance(publish(html), LEGACY_GENESIS, LEGACY_PKP, gateway),
     ).rejects.toThrow(/without proof\.canonicalization = "JCS-RFC8785".*Re-render/s);
   });
 
-  it('a marker-less page at an occupied unagreed path opens no hole: the incoming page is refused first', async () => {
+  it('a marker-less page at an occupied unagreed path is refused by verifyProvenance before the path gate', async () => {
     const DEST = '/pub/legacy/page/index.html';
-    mfs.set(DEST, stripMarker(await renderPage(contentInfo())));
+    const legacy = legacyPage();
+    mfs.set(DEST, legacy);
 
     // The destination is read for its genesis only; nothing else about it is
     // trusted, and no signature on it is reused.
-    expect(identityOfText(mfs.get(DEST)!)).toMatchObject({
-      identifier: '0x' + '77'.repeat(32),
+    expect(identityOfText(legacy)).toMatchObject({
+      identifier: LEGACY_GENESIS,
       canonicalization: null,
     });
 
-    // The graft attempt is itself marker-less. verifyProvenance refuses it
-    // before verifyPathAvailable is asked, so the occupied path is no carrier.
-    const graft = stripMarker(
-      await renderPage(
-        contentInfo({
-          author: {
-            address: '0x9999999999999999999999999999999999999999',
-            createdAt: '2025-01-02T03:04:05.000Z',
-          },
-        }),
-      ),
-    );
-    await expect(
-      verifyProvenance(publish(graft), '0x' + '77'.repeat(32), PKP, gateway),
-    ).rejects.toThrow(/without proof\.canonicalization/);
+    // Same order as main.ts: provenance first, then the path gate. The graft is
+    // marker-less, so verifyProvenance refuses it and the gate is never reached.
+    const reachedPathGate = vi.fn();
+    const flow = async () => {
+      await verifyProvenance(publish(legacy), LEGACY_GENESIS, LEGACY_PKP, gateway);
+      reachedPathGate();
+      await verifyPathAvailable(
+        gateway,
+        DEST,
+        LEGACY_GENESIS,
+        '0x' + '11'.repeat(20),
+        [],
+        identityOfText(legacy),
+      );
+    };
+    await expect(flow()).rejects.toThrow(/without proof\.canonicalization/);
+    expect(reachedPathGate).not.toHaveBeenCalled();
   });
 });
 
