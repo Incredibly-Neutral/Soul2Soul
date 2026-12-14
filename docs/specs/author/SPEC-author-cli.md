@@ -572,9 +572,11 @@ value falls back to `~/.config`) is written mode `0600`, atomically (tmp + renam
   [Installing the author contracts](#installing-the-author-contracts).
 - **Dispatched before the context.** The six store actions (new, switch, list, rm, bio, rename) run
   before `buildContext` (the `config` group's contract): no Lit keys and no publication. `switch`,
-  `list` and `rm` are the three that need no key, RPC or bundler; `new` predicts the Safe with an
-  L2 read; `bio` and `rename` take the stored key and an L2 RPC, and a write goes out as a Safe
-  userOp through the bundler. Every other `author` action builds a context.
+  `list` and `rm` are the three that need no key, RPC or bundler. `new` predicts the Safe with an
+  L2 read, then installs the author contracts and registers the handle; with no L2 RPC the install
+  is skipped with a warning that names `s2s author init`. `bio` and `rename` take the stored key and
+  an L2 RPC, and a write goes out as a Safe userOp through the bundler. Every other `author` action
+  builds a context.
 
 ### The publications store
 
