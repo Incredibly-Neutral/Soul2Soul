@@ -30,6 +30,8 @@ What it costs: an author's account is a contract on one chain, and its owners ar
 
 A bio sits on the Safe as one string, in a records module the author factory deploys for it. It is free text of up to 1024 characters. The author sets and clears it with `s2s author bio`. The author's name is not written to the module: it is the store key and the registry handle. The bio is not a document on IPFS: it is a string the Safe writes itself, and only the Safe's owners can write it.
 
+`s2s author new` and `s2s author init` install the drafts module and the records module on the Safe. Neither installs the owner-history module or its guard. A Safe made by an earlier build keeps its owner-history module, and `s2s signer history` still reads it. Nothing consults it to admit a signature: the Safe answers its own signature, so no separate owner record decides who authored a manuscript.
+
 An author upgrades the modules already installed on a Safe with `s2s author upgrade`, keeping the account and its records.
 
 An author can also claim a handle, one unique name per address, held in a registry contract on Base. Any address may claim a free name. The registry records the name against its owner, so anyone can look up which address holds a name. The handle is the identity. The name an author is filed under is that handle: `s2s author new alice` registers `alice`, and there is no second spelling. An author renames with `s2s author rename <new>`: the old name is released, the new one registered, and the store row moves with it; the old name is then cooling down for 90 days. The bio stays free text in the records module; the name is the handle, and `.s2s` is only how the command prints it.
@@ -52,7 +54,6 @@ The command-line tool holds no DRPC, Pimlico, Kubo or Pinata credentials. An ass
 
 ## Roadmap
 
-- **Owner history.** A module on the author's Safe that records which keys owned it and when. Nothing consults it to admit a signature: the Safe proves itself, so a rotation does not strand what it wrote. The history stays as a record of who held the account.
 - **Portable byline.** The works list is built: `s2s works` keeps a curated record of each work's title, genesis, publication module and the page path its preview returned in a module on the author's own Safe. Only the author writes it, and anyone reads it with one call. The agreement half, with when each work was published and for how long, is still read from each publication's own log; a derived index across publications is not built.
 - **The name in the byline.** The registry is live, and every author's name is registered against their Safe. The name is the CLI's store key and the handle; pages still show the Safe's address, and reading the name into a page's byline is not built. Whether the render writes the name into the signed page or the reader resolves it when it displays the address is open.
 
