@@ -6,8 +6,8 @@ Branch: [publication/SPEC-contracts-ens](../publication/SPEC-contracts-ens.md) �
 
 A reader follows a chain of authorisation from a publication's name to the page in front of them.
 The name's record holds the content address of the site's root; the root addresses every page; the
-page carries a colophon signed by the press that points at the manuscript, which carries the
-author's own signature, and at the agreement on the ledger. Each link vouches for the next, and the
+page carries a colophon signed by the press that points at the manuscript, whose author is the
+publication module's chain record, and at the agreement on the ledger. Each link vouches for the next, and the
 first link is what makes the last one current.
 
 The domain's four requirements are therefore not features the implementation provides but checks it
@@ -37,11 +37,11 @@ step. A root that a reader can only obtain from a host it must trust is a root i
 An implementation MUST let any reader check that the colophon on a page was signed by the press,
 and that the colophon's hash matches the page it is on.
 
-## READER-4 — trace the page to the author's signature and to the agreement
+## READER-4 — trace the page to the author and to the agreement
 
 An implementation MUST let any reader follow the colophon to the manuscript the page was built
-from, to that manuscript's author signature, and to the agreement under which it was built — and
-check that all three agree.
+from, to that manuscript's author as the ledger records it, and to the agreement under which it
+was built — and check that all three agree.
 
 Note: "agree" means the author the manuscript names is the author the agreement records, and the
 manuscript the agreement covers is the one the page carries. Following the pointers without
@@ -63,12 +63,13 @@ Everything else a reader needs lives outside this folder, and mostly inside the 
 
 ## Readings
 
-- **READER-4's "trace"** is three reads that the page's own data lines up with: `authorOf(genesis)`
-  on the publication module, `hasAgreement(genesis)` for the agreement, and the manuscript's proof. The
-  ingredients are on the page and on the ledger; there is no fourth thing to fetch.
+- **READER-4's "trace"** is three reads that the page's own data lines up with: the author Safe the
+  colophon names, `authorOf(genesis)` on the publication module, and `hasAgreement(genesis)` for the
+  agreement. The manuscript carries no author signature: the genesis record and the append are the
+  authorisation. The ingredients are on the page and on the ledger; there is no fourth thing to fetch.
 - **Currency** is decided by the name alone. A page from an older build can carry a valid press
-  signature and a valid author proof and still not be what the name points to — which is the reason
-  READER-2 comes before READER-3 in practice.
+  signature and an author the ledger still records and still not be what the name points to — which
+  is the reason READER-2 comes before READER-3 in practice.
 - **The gateway is not part of the chain of authorisation.** It serves READER-1 and READER-2 by
   making the chain readable; it is not a link in it.
 
@@ -100,7 +101,8 @@ Everything else a reader needs lives outside this folder, and mostly inside the 
   manifest it carries is well formed — exactly what READER-3 asks a reader to be able to do, done by
   the party the reader is supposed to be checking. Nothing exposes it reader-side.
 - **READER-4 has no verifier at all.** The pointers are present and the comparisons are specified in
-  the note above; no code performs them.
+  the note above; no code performs them. The author pointer is a chain read, not a signature check:
+  a page can name a Safe that `authorOf(genesis)` does not return.
 - **There is no serving path.** A service that resolved a publication's name and served the site
   behind it existed in this repository and has been deleted; the tree now contains nothing that
   turns a name into the pages a reader reads. The protocol does not require one — any host that

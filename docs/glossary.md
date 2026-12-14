@@ -43,11 +43,11 @@ Protection that comes from sharing infrastructure with many others: when the ope
 *Decided 28 October 2026.*
 
 ## colophon
-The metadata the renderer signs for every page (section 6): a hash of the page, and pointers to the manuscript and the agreement it was built from; the manuscript carries the author's address and signature. Named after the printer's note at the end of a book saying who printed it, when and from which manuscript. Not "imprint", which stays with the publication's name and its responsibility.
+The metadata the renderer signs for every page (section 6): a hash of the page, and pointers to the manuscript and the agreement it was built from; the manuscript carries the author's address, which the publication module records for the genesis, and no signature of its own. Named after the printer's note at the end of a book saying who printed it, when and from which manuscript. Not "imprint", which stays with the publication's name and its responsibility.
 
 *Decided 28 October 2026. Replaces "signed metadata" and "metadata object".*
 
 ## chain of authorization
-The path from a publication's name to one of its pages, which lets anyone check the page without trusting whoever serves it. It runs from the name, through its record on the ledger, which only the [renderer's signing key](#presss-keys) can update, and the signed set of pages that record points to, to the proof inside each page. That proof shows that the page's text is the manuscript as the author signed it, built under an agreement in force. Section 6 introduces the chain; section 8 follows it from the reader's side. Use "chain of authorization", not "authorization chain".
+The path from a publication's name to one of its pages, which lets anyone check the page without trusting whoever serves it. It runs from the name, through its record on the ledger, which only the [renderer's signing key](#presss-keys) can update, and the signed set of pages that record points to, to the proof inside each page. That proof shows that the press built the page from the manuscript it names, under an agreement in force; the author is the Safe the publication module records for that genesis, not a signature on the manuscript. Section 6 introduces the chain; section 8 follows it from the reader's side. Use "chain of authorization", not "authorization chain".
 
 *Decided 27 October 2026.*

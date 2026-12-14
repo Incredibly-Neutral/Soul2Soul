@@ -14,7 +14,7 @@ encrypted: true
 ---
 # The reader
 
-In the white paper, a reader can check a page without trusting whoever serves it, by following a chain of authorization: from the name's record on the ledger, to the content-addressed site, to the colophon the press signs. The colophon leads on to the author's signature and the agreement. Because the chain starts at the name, it also shows that a page is current. [White paper, section 9: The reader](https://polyphony.eth.link/reader)
+In the white paper, a reader can check a page without trusting whoever serves it, by following a chain of authorization: from the name's record on the ledger, to the content-addressed site, to the colophon the press signs. The colophon leads on to the author the ledger records and the agreement. Because the chain starts at the name, it also shows that a page is current. [White paper, section 9: The reader](https://polyphony.eth.link/reader)
 
 Why names live on ENS is argued in the [introduction](/introduction#names-ens).
 
@@ -32,8 +32,8 @@ Most browsers can't open a .eth name, and whether they ever will is out of our h
 
 ## Page: the colophon
 
-Each page carries its colophon, signed with the press's key (see [the press](/press)). A reader checks it in four steps: recover the signer and compare it with the press's address in the protocol's records; hash the page and compare it with the digest in the colophon; check the author's proof the page carries, which names the author Safe, by asking that Safe's own signature check whether it signed the page's digest; and ask the publication module whether an agreement is in force for the manuscript's genesis id.
+Each page carries its colophon, signed with the press's key (see [the press](/press)). A reader checks it in four steps: recover the signer and compare it with the press's address in the protocol's records; hash the page and compare it with the digest in the colophon; read the author Safe the colophon names and compare it with `authorOf(genesis)` on the publication module, because the manuscript carries no author signature; and ask the publication module whether an agreement is in force for the manuscript's genesis id.
 
 ## Roadmap
 
-- **A browser plugin that checks the chain.** The reader's browser checks every page as it loads: that it belongs to the root the name points to, the press's signature, the page's hash, the author's signature, and that the agreement on the ledger covers the manuscript the page carries. It also shows the history of the name's record.
+- **A browser plugin that checks the chain.** The reader's browser checks every page as it loads: that it belongs to the root the name points to, the press's signature, the page's hash, the author the module records for the genesis, and that the agreement on the ledger covers the manuscript the page carries. It also shows the history of the name's record.

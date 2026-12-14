@@ -18,7 +18,7 @@ In the white paper, the author is one of three parties to publishing, beside the
 
 ## Account: a Safe on Base
 
-In Soul2Soul, the account behind an author's byline is a Safe: a smart account on Base. Everything an author publishes is published by the Safe, and every manuscript names it as the author's account. The keys that sign for it are the Safe's owners. An author proves the account by signing as the Safe: an owner's key signs the Safe's message, and the Safe answers that signature itself when a gate asks it. The gate checks the Safe, not the key.
+In Soul2Soul, the account behind an author's byline is a Safe: a smart account on Base. Everything an author publishes is published by the Safe, and every manuscript names it as the author's account. The manuscript carries no signature of its own: the publication module records the Safe as the author of the genesis, and the Safe's own append transaction is the authorisation. The keys that sign for the Safe are its owners. Where a signature is still asked for, the action auth, an owner's key signs the Safe's message, and the Safe answers that signature itself when a gate asks it. The gate checks the Safe, not the key.
 
 The goal is an account that outlives its keys. A key is a single secret: lose it, and everything tied to it goes too; replace it, and everything has to move. A Safe separates the account from the keys that control it, and records who controls it on the same ledger that holds the agreements. Gates check authorship against the ledger they already trust, without a separate registry.
 

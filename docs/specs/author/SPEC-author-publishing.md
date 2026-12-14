@@ -14,14 +14,14 @@
 > the publish pipeline (SPEC-protocol-actions) and deploys the per-publication contracts
 > (../SPEC-publication.md, ../SPEC-contracts-ens.md). Follows SPEC-00 §7.
 >
-> Invariants touched: INV-1 (passes the author signature), INV-2/INV-4 (`getManifest`, module
+> Invariants touched: INV-1 (passes the action-auth signature), INV-2/INV-4 (`getManifest`, module
 > discovery), INV-8 (holds/passes the `litUsageKey`), the **cross-chain same-address** Safe
 > requirement (implemented here), and Q5 feed-per-publication.
 
 ## Responsibility
 
 Owns the **publishing workflow**: create a publication (Safe×2 + ENS subdomain + modules + Lens feed
-+ config), author notes (parse → sign → upload to Kubo → append with `makeOffer`; the encrypt step is
++ config), author notes (parse → canonicalise → upload to Kubo → append with `makeOffer`; the encrypt step is
 not wired — see Publish), and **trigger the render pipeline**. Delegates identity/wallet to `oxo-core`
 and rendering/signing to the Lit Actions.
 
@@ -63,7 +63,7 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
 | `publication/new.ts` | `newPublicationSafe` — thin obsidian/oxo glue: reads plugin/oxo settings + private key + lens, injects protocol ABIs, calls shared `buildNewPublicationDeps` + shared orchestration |
 | `publication/new.modal.ts`, `ui/revoke.modal.ts` | UI: new publication, revoke |
 | `publication/ens.ts` | `isAvailableEnsName`, `getPublicationMultiSig` |
-| `content/content.ctrlr.ts` | `parseNote`, `publishContent` (signs the item) — `encryptContent`/`storeNoteOnLens` do not exist; both names survive only in comments |
+| `content/content.ctrlr.ts` | `parseNote`, `publishContent` (builds the item; no author signature) — `encryptContent`/`storeNoteOnLens` do not exist; both names survive only in comments |
 | `content/images.ts` | image distribution |
 | `preview.ctrlr.ts` | preview rendering |
 
@@ -77,7 +77,7 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
 - **Publish** (`proposeContent` = upload intent, `publishContent` = publish intent → `runIntent` →
   `publication/publish.ts publishToPublication`): `parseNote` → `{contentId, encryption, title, slug,
   label, content, summary, custom}` → **no encryption step**: `buildSignedContentItem` is passed
-  `noOpEncrypt` (`content.ctrlr.ts:174`), so the body is signed as a plain JSON string and
+  `noOpEncrypt` (`content.ctrlr.ts:174`), so the body is stored as a plain JSON string and
   `S2SContentItem.encryption` comes out `false` — `shared/src/identity/sign-content.ts:104` derives
   the flag from the encrypt function's identity, not from the frontmatter (which `parseNote`
   parses into `encryption` and nothing here acts on) → `uploadToKubo(signedItem, kuboUrl)` →
@@ -95,10 +95,11 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
   the ENS subnode owner (L1) and the module host (L2). **Critical assumption:** identical Safe
   factory + initializer on both chains, or `publicationAddress1 != publicationAddress2` and the
   L1-owner/L2-modules split breaks (SPEC-contracts-ens topology). Worth an explicit equality assert.
-- **INV-1:** passes the author Safe's proof into `renderwithLitActions`: `signature` from
-  `PermissionlessSafeService.signMessage('lit actions auth')` — a packed Safe signature over the
-  `SafeMessage` of `hashMessage('lit actions auth')` — with the author Safe as `signer` and
-  `signatureScheme: 'erc1271'`. The gates verify it with the Safe's `isValidSignature`.
+- **INV-1:** passes the author Safe's action-auth signature into `renderwithLitActions`: `signature`
+  from `PermissionlessSafeService.signMessage('lit actions auth')` — a packed Safe signature over
+  the `SafeMessage` of `hashMessage('lit actions auth')` — with the author Safe as `signer` and
+  `signatureScheme: 'erc1271'`. The gates verify it with the Safe's `isValidSignature`. The
+  manuscript itself carries no author signature; the append records authorship on chain.
 - **INV-2/INV-4:** `getManifest`; `getModuleAdresses` discovers modules by `NAME()`.
 - **INV-8:** holds the `litUsageKey` (oxo settings) and passes it to render. Not to encrypt —
   nothing here encrypts (see Publish).
@@ -135,10 +136,10 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
 - **`label` and the two hosts' digests.** neutralpress's `parseNote` keeps its own `knownKeys`
   set instead of importing shared's `KNOWN_FRONTMATTER_KEYS`, and both list `label`, so the key
   stays out of the `custom` bag and `publishContent` passes `label: parsed.label ?? undefined`:
-  a labelled note signs the same body it would without one. In shared the label is a public,
+  a labelled note hashes the same body it would without one. In shared the label is a public,
   unsigned display name: trimmed, blank or non-string resolving to none, absent from
-  `S2S_TYPES_V2` so nothing signs it (ADR-003). Do not read the two hosts as agreeing on an
-  objectId, though — they already sign different public parts. The CLI passes `base: parsed.slug`;
+  `S2S_TYPES_V2` so the digest does not cover it (ADR-003). Do not read the two hosts as agreeing on
+  an objectId, though — they already build different public parts. The CLI passes `base: parsed.slug`;
   neutralpress passes no `base` at all and the signing view fills `''`, so the same note has a
   different objectId through each host, `label` or no label.
 - **Slug override:** `content/content.ctrlr.ts:parseNote` reads `frontmatter?.slug` and uses it
@@ -166,7 +167,7 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
 
 - 🟢 UI/modals/notices, preview, note parsing details, dead-code/dup removal (into shared).
 - 🔴 the Safe creation **salt** (cross-chain address determinism); module `NAME()` discovery (INV-4);
-  the author signature passed to render (INV-1); the `content_id` frontmatter round-trip; the
+  the action-auth signature passed to render (INV-1); the `content_id` frontmatter round-trip; the
   frontmatter `slug` override → `body.slug` → `createPath` contract (a changed slug moves the page
   path and must pair with a `remove[]` entry); the remove-temp-signer / owner-handover sequence.
 

@@ -193,7 +193,7 @@ render mode chooses each stage's transport (Bun fetch vs Lit `executeAction`), n
 ## 4. The data model — content items, bodies, and the render-time view
 
 **New canonical content-item (identity/provenance) — flat, no union:**
-`S2SContentItem = { public(S2SPublicContent), objectId, proof(S2SProof), encryption(boolean), secret(string) }`
+`S2SContentItem = { public(S2SPublicContent), objectId, encryption(boolean), bodies/body(string) }`
 - `S2SPublicContent` (signed, EIP-712): `specVersion, author(0x Safe address), postType, mediaType, parent,
   position, publication, locale, creationDate(unixts, genesis signing time), modifiedDate(unixts, this
   version), base?, tags[], attributes?, plaintextHash` and, on v2 only, `label?` (public and
