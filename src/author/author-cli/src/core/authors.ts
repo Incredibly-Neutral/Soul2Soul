@@ -4,7 +4,7 @@
 //   ~/.config/s2s/authors.json   (XDG_CONFIG_HOME honored), mode 0600
 //   { "active": "zomi" | null,
 //     "authors": { "<pet name>": { "privateKey": "0x…", "safe": "0x…" | null,
-//                                "contracts"?: { "drafts", "ownerHistory", "guard" } } } }
+//                                "contracts"?: { "drafts" } } } }
 //
 // `contracts` is the install record and is OPTIONAL: rows written before the
 // author contracts existed have no such field and read the same with or without
@@ -77,18 +77,10 @@ import { CliError, UsageError } from '../lib/errors';
 /** The author-contracts addresses installed on an author's Safe. */
 export interface AuthorContractsRecord {
   drafts: string | null;
-  ownerHistory: string | null;
-  guard: string | null;
 }
 
-/**
- * What a command records after an install. `guardUnread` marks a null guard as
- * unknown, not absent: the slot read failed, so the cached guard is kept rather
- * than erased.
- */
-export interface AuthorContractsWrite extends AuthorContractsRecord {
-  guardUnread?: boolean;
-}
+/** What a command records after an install. */
+export type AuthorContractsWrite = AuthorContractsRecord;
 
 /**
  * Where a record's Safe came from. Absent means `derived`.
@@ -213,10 +205,9 @@ function parseContracts(value: unknown): AuthorContractsRecord | undefined {
   const record = value as Record<string, unknown>;
   const address = (field: unknown): string | null =>
     typeof field === 'string' && field.trim().length > 0 ? field.trim() : null;
+  // Extra keys an older row may carry are ignored, so it still reads.
   return {
     drafts: address(record.drafts),
-    ownerHistory: address(record.ownerHistory),
-    guard: address(record.guard),
   };
 }
 
@@ -1451,20 +1442,8 @@ export function writeBackAuthorContracts(
   const record = store.authors[name];
   if (!record) return false;
   const current = record.contracts;
-  const next: AuthorContractsRecord = {
-    drafts: contracts.drafts,
-    ownerHistory: contracts.ownerHistory,
-    // A failed slot read leaves the guard unknown: keep what the store had.
-    // The store only saves a read; `s2s signer history` reads the chain.
-    guard: contracts.guardUnread ? (current?.guard ?? null) : contracts.guard,
-  };
-  if (current !== undefined) {
-    const unchanged =
-      current.drafts === next.drafts &&
-      current.ownerHistory === next.ownerHistory &&
-      current.guard === next.guard;
-    if (unchanged) return false;
-  }
+  const next: AuthorContractsRecord = { drafts: contracts.drafts };
+  if (current?.drafts === next.drafts) return false;
   writeAuthors(
     { ...store, authors: { ...store.authors, [name]: { ...record, contracts: next } } },
     path,

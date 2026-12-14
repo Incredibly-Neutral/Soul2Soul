@@ -3,9 +3,7 @@
 //
 // 0xobsidian's `newAuthor` deploys the author Safe on Base on first use, then
 // installs the modules the author needs (the drafts module and the protocol's
-// records module, which holds the bio only). It does not install the
-// owner-history module or its guard: a Safe that already carries them keeps
-// them and this command reports them.
+// records module, which holds the bio only).
 // Headless, that is an explicit step: predict (author address), initialize,
 // install. Idempotent — running it again on a live Safe with the contracts
 // already on it reports and exits.
@@ -36,8 +34,6 @@ import type { CliOut } from '../lib/out';
 export interface ContractsReport {
   factory: string | null;
   drafts: string | null;
-  ownerHistory: string | null;
-  guard: string | null;
   /** The generic records module on the Safe, or null when it has none. */
   records: string | null;
   /** Why `records` is null or not yet enabled, when there is a reason. */
@@ -91,8 +87,6 @@ async function installContracts(
     return {
       factory: null,
       drafts: null,
-      ownerHistory: null,
-      guard: null,
       records: null,
       handle: null,
       ...(active.name !== undefined
@@ -116,14 +110,10 @@ async function installContracts(
       const name = ctx.config.author?.name ?? null;
       if (name) {
         try {
-          // `author list` / `switch` report the contracts offline. Only the three
-          // addresses: the records module is read from the chain, never cached.
-          rememberAuthorContracts(name, {
-            drafts: result.drafts,
-            ownerHistory: result.ownerHistory,
-            guard: result.guard,
-            ...(result.guardUnread ? { guardUnread: true } : {}),
-          });
+          // `author list` / `switch` report the contracts offline. Only the
+          // drafts address: the records module is read from the chain, never
+          // cached.
+          rememberAuthorContracts(name, { drafts: result.drafts });
         } catch (err) {
           out.warn(
             `could not record the author contracts in the authors file: ${
@@ -149,8 +139,6 @@ async function installContracts(
     report = {
       factory: result.factory,
       drafts: result.drafts,
-      ownerHistory: result.ownerHistory,
-      guard: result.guard,
       records: result.records,
       ...(result.recordsNote ? { recordsNote: result.recordsNote } : {}),
       handle: null,
@@ -166,8 +154,6 @@ async function installContracts(
     return {
       factory: null,
       drafts: null,
-      ownerHistory: null,
-      guard: null,
       records: null,
       handle: null,
       ...(active.name !== undefined
@@ -232,12 +218,8 @@ export function initContractsLines(report: ContractsReport): string[] {
 
   lines.push(`factory     : ${report.factory ?? '(unknown)'}`);
   lines.push(`drafts      : ${report.drafts ?? '(none)'}`);
-  lines.push(`ownerHistory: ${report.ownerHistory ?? '(none)'}`);
-  lines.push(`guard       : ${report.guard ?? '(none)'}`);
   lines.push(`records     : ${report.records ?? '(none)'}`);
   if (report.recordsNote) lines.push(`records note: ${report.recordsNote}`);
-  // `installed` / `already` can carry a note too: a guard slot that could not
-  // be read is reported as absent, and the note says why.
   if (report.note && report.state !== 'pending-safe') lines.push(`note        : ${report.note}`);
   lines.push(`handle      : ${report.handle ?? '(none)'}`);
   if (report.handleNote) lines.push(`handle note : ${report.handleNote}`);

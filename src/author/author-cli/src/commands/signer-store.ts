@@ -44,10 +44,8 @@ import {
 } from '../adapters/safe-tx';
 import {
   addressFromWord,
-  readOwnerHistory,
   readSafeOwners,
   SAFE_FALLBACK_HANDLER_SLOT,
-  type OwnerHistoryRead,
 } from '../core/author-contracts';
 import { activeAuthorRecord, authorsFilePath, readAuthors, safeProblem } from '../core/authors';
 import { givenSafeInUse, createAuthorSafeRunner, SAFE_4337_MODULE } from '../core/author-safe';
@@ -207,11 +205,8 @@ async function sendFromEoa(input: {
  * Wait for `hash` to be mined, and throw when the receipt says it reverted.
  *
  * `sendFromEoa` returns at broadcast, so "the transaction hash came back" is not
- * "the transaction landed". The owner-history sync reads the module back to say
- * which era is open, and a read taken before the sync is mined answers the era
- * before it — the right answer to the wrong question. `waitForTransactionReceipt`
- * throws on a reverted status, which is the one failure a swallowed sync must
- * not report as success.
+ * "the transaction landed". `waitForTransactionReceipt` throws on a reverted
+ * status, which is the one failure a caller must not report as success.
  */
 async function waitForReceipt(input: { rpcUrl: string; hash: Hex }): Promise<void> {
   const client = createPublicClient({ chain: base, transport: http(input.rpcUrl) });
@@ -356,12 +351,6 @@ export interface SignerDeps {
    * test can fail them together.
    */
   read4337(rpcUrl: string, safe: Address): Promise<Safe4337State>;
-  /**
-   * The OwnerHistory module's eras for `safe`, and whether the newest one still
-   * matches the Safe's owners. The one signer command that needs no key and no
-   * service: a rotation is recorded on chain or it is not.
-   */
-  readHistory(rpcUrl: string, safe: Address): Promise<OwnerHistoryRead>;
   /** Wait for `hash` to be mined; throws when its receipt says it reverted. */
   waitForReceipt(input: { rpcUrl: string; hash: Hex }): Promise<void>;
   keySource(flags: Record<string, string | boolean>): KeySource;
@@ -378,7 +367,6 @@ const DEFAULT_SIGNER_DEPS: SignerDeps = {
   send: sendFromEoa,
   sendSponsored: sendSponsoredFromSafe,
   read4337,
-  readHistory: (rpcUrl, safe) => readOwnerHistory({ safe, rpcUrl }),
   waitForReceipt,
   keySource: (flags) => resolveKeySource(flags),
   authorsPath: () => authorsFilePath(),
