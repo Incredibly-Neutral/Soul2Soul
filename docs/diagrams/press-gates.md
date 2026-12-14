@@ -65,7 +65,7 @@ flowchart LR
     mSafe[("safe()")]
     dAuthorOf[("authorOf(genesis), drafts log")]
     dBlocksOf[("blocksOf(genesis)")]
-    dGetModules[("getModulesPaginated(safe)")]
+    dGetModules[("getModulesPaginated(start, pageSize)")]
     dSupports[("supportsInterface")]
     dFetch[("fetch(genesis)")]
     mIsValid[("isValidSignature(digest, signature)")]
@@ -163,9 +163,9 @@ flowchart LR
 | canAuthorVerdict → drafts authorOf | `src/shared/src/gates/index.ts:406` |
 | canAuthorVerdict → drafts blocksOf | `src/shared/src/gates/index.ts:419` |
 | canAuthorVerdict → ProofVerifier | `src/shared/src/gates/index.ts:424` |
-| canAuthorVerdict → Safe getModulesPaginated | `src/shared/src/gates/modules.ts:197` |
+| canAuthorVerdict → getModulesPaginated on the Safe | `src/shared/src/gates/modules.ts:197` |
 | canAuthorVerdict → candidate supportsInterface | `src/shared/src/gates/modules.ts:149` |
-| canPreview → Safe getModulesPaginated | `src/shared/src/gates/modules.ts:197`, reached at `:609` |
+| canPreview → getModulesPaginated on the Safe | `src/shared/src/gates/modules.ts:197`, reached at `:609` |
 | canPreview → candidate supportsInterface | `src/shared/src/gates/modules.ts:149` |
 | isOutOfForce → hasAgreement | `src/shared/src/gates/index.ts:686` |
 | canReset → ProofVerifier only | `src/shared/src/gates/index.ts:657` |
@@ -215,6 +215,7 @@ sequenceDiagram
   participant G as gate or read helper
   participant V as ProofVerifier
   participant P as publication module
+  participant CM as candidate module
   participant D as drafts log
   participant AS as author Safe
   participant PS as publication Safe
@@ -233,8 +234,8 @@ sequenceDiagram
   G->>P: hasAgreement(genesis) / hasOffer(genesis)
   G->>P: authorOf(genesis) / safe()
   G->>P: canRead(genesis, safe), read by dealInForce and the revoke check
-  G->>AS: getModulesPaginated(safe)
-  G->>D: supportsInterface(role id), on each candidate module
+  G->>AS: getModulesPaginated(start, pageSize)
+  G->>CM: supportsInterface(role id)
   G->>D: authorOf(genesis) / blocksOf(genesis)
   P-->>G: boolean or address
   D-->>G: address or block list
@@ -267,7 +268,7 @@ sequenceDiagram
 | canAuthorVerdict | drafts `authorOf` `src/shared/src/gates/index.ts:406` | decrypt `src/press/actions/src/libs/author-draft.ts:173`; render fallback `src/press/actions/src/render/main.ts:325` |
 | canAuthorVerdict | drafts `blocksOf` `src/shared/src/gates/index.ts:419` | the same two |
 | canAuthorVerdict | ProofVerifier, Safe `isValidSignature` or EOA recovery `src/shared/src/gates/index.ts:424` | the same two |
-| canPreview, canAuthorVerdict | Safe `getModulesPaginated(safe)` `src/shared/src/gates/modules.ts:197` | render preview `src/press/actions/src/render/main.ts:306`; preview item `src/press/actions/src/libs/decrypt.ts:109`; decrypt `src/press/actions/src/libs/author-draft.ts:173`; render fallback `src/press/actions/src/render/main.ts:325` |
+| canPreview, canAuthorVerdict | `getModulesPaginated(start, pageSize)` on the Safe `src/shared/src/gates/modules.ts:62`, read at `:197` | render preview `src/press/actions/src/render/main.ts:306`; preview item `src/press/actions/src/libs/decrypt.ts:109`; decrypt `src/press/actions/src/libs/author-draft.ts:173`; render fallback `src/press/actions/src/render/main.ts:325` |
 | canPreview, canAuthorVerdict | candidate `supportsInterface` `src/shared/src/gates/modules.ts:149` | the same four |
 | canRead | `canRead(genesis, reader)` `src/shared/src/gates/index.ts:470`, contract `:386` | no press action calls it; exported at `src/press/actions/src/libs/gates.ts:85` |
 | canReview | `canReview(genesis, who)` `src/shared/src/gates/index.ts:511` | no press action calls it; `canPreview` reads the method itself |
