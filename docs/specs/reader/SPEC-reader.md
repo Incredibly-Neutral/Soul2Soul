@@ -2,7 +2,7 @@
 
 Read against: `~/code/polyphony/whitepaper/reader.md` (2026-10-29).
 
-Branch: [publication/SPEC-contracts-ens](../publication/SPEC-contracts-ens.md) — the name layer, the CCIP-Read resolver, the L2 records contract.
+Branch: [publication/SPEC-contracts-ens](../publication/SPEC-contracts-ens.md) — the name layer, the CCIP-Read resolver, the L1 records contract.
 
 A reader follows a chain of authorisation from a publication's name to the page in front of them.
 The name's record holds the content address of the site's root; the root addresses every page; the
@@ -54,12 +54,17 @@ comparing them proves nothing.
 Read against `src/reader/`, `src/shared/src/cid-view`, `src/press/actions/src/update/verify.ts`,
 `src/publication/ens-contracts`.
 
-The domain holds one package: a CCIP-read gateway that answers a name resolution by relaying the
-corresponding call to the chain the records live on. It is a relay — it decodes an `(address, bytes)`
-pair, calls that address with that data, and returns the result. It makes no decision and checks no
-signature, and it will relay any call it is handed, not only its own publication's.
+The domain holds one package: a CCIP-read gateway that relays a name resolution to the chain its
+RPC list names. It is a relay — it decodes an `(address, bytes)` pair, calls that address with that
+data, and returns the result. It makes no decision and checks no signature, and it will relay any
+call it is handed, not only its own publication's. Its RPC list is Base, so it serves the older
+CCIP resolver. That resolver still names its `baseRecordsContract`, while writes now go to the L1
+records contract, so the CCIP path returns records that no longer change.
 
-Everything else a reader needs lives outside this folder, and mostly inside the press.
+`src/publication/ens-contracts` also carries `ENSResolverDirect`, the resolver that reads the L1
+records contract in the same block and never emits `OffchainLookup`. That is the path that sees
+current writes. Everything else a reader needs lives outside this folder, and mostly inside the
+press.
 
 ## Readings
 
@@ -88,14 +93,15 @@ Everything else a reader needs lives outside this folder, and mostly inside the 
 
 ## Gaps without a proposal
 
-- **READER-2 has no verifier, and its first step is unverified where it matters most.** Nothing in
-  the tree takes a page and the recorded root and checks membership — the code that reads the tree
-  (`shared/src/cid-view/tree.ts`) lists what a root contains; it does not verify a page against it.
-  And the resolver that turns the name into a root returns the answer it was handed: its
-  `OffchainLookup` callbacks `abi.decode` the HTTP response and return it, with no signature to
-  check. So a reader asking through that path trusts whichever gateway the resolver names. The
-  record therefore has to be read on the chain that holds it, where the gateway's answer is
-  checkable, and no reader tool in this repo does that.
+- **READER-2 has no verifier.** Nothing in the tree takes a page and the recorded root and checks
+  membership — the code that reads the tree (`shared/src/cid-view/tree.ts`) lists what a root
+  contains; it does not verify a page against it. The name-to-root step has a working form and a
+  legacy one. `ENSResolverDirect` reads the L1 records contract in the same block, so the answer
+  comes from the chain the record lives on. The CCIP-Read form answers from the resolver's
+  `baseRecordsContract` on Base, which no longer receives writes, and its `OffchainLookup` callback
+  `abi.decode`s the HTTP response without checking a signature. A reader on that path trusts
+  whichever gateway the resolver names and sees stale records. No reader tool in this repo verifies
+  the working path end to end.
 - **READER-3's check exists, but only inside the press.** Before accepting a page the update action
   verifies the page's press signature, that the page has not been tampered with, and that the
   manifest it carries is well formed — exactly what READER-3 asks a reader to be able to do, done by
@@ -115,7 +121,8 @@ Everything else a reader needs lives outside this folder, and mostly inside the 
 
 ## Not yet established
 
-- **Who the reader is, in practice.** The chain to a name only works for a client that follows
-  `OffchainLookup` through to a chain the name is not on. Whether ordinary ENS-aware wallets and
-  browsers do that, or whether reading through a bespoke tool is the real path, decides how much of
-  this chapter any reader will ever exercise — and it is not a question the repository can answer.
+- **Who the reader is, in practice.** An ENS-aware client reads the name and its record on
+  mainnet, where the direct resolver answers in the same block; the CCIP form matters where the
+  client cannot read that chain. Whether ordinary ENS-aware wallets and browsers do either, or
+  whether reading through a bespoke tool is the real path, decides how much of this chapter any
+  reader will ever exercise — and it is not a question the repository can answer.

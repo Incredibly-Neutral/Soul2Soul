@@ -55,6 +55,8 @@ get a runtime-free subset). Each entry tailors the surface to one build context:
 |---|---|---|---|
 | `@s2s/soul2soul-shared` (`index.ts`) | **everything** (services + types + ABIs + identity) | neutralpress, 0xobsidian (**esbuild**) | full runtime OK |
 | `@s2s/soul2soul-shared/lit-actions` (`lit-actions.ts`) | **types + ABIs only**, no runtime | `protocol/actions` (**action bundler**) | **INV-7:** never add runtime/Node deps; zod validators intentionally commented out (bundle size) |
+| `@s2s/soul2soul-shared/gates` (`gates/index.ts`) | gate rules + `GateProof`/`ProofVerifier`/`GateRead` types | `protocol/actions` (`gates`, `decrypt`, `author-draft`, `render`) | pure rules; chain reads and proof verification are injected |
+| `@s2s/soul2soul-shared/signature` (`signature/index.ts`) | `safeMessageHash`, `signSafeMessage`, `verifySafeSignature`, `SAFE_1271_MAGIC`, `IS_VALID_SIGNATURE_ABI` | `protocol/actions` gate adapter; `press/scripts/lit/repoint-cache.ts` (hosts import the same functions from the root barrel) | ERC-1271 over a SafeMessage; hashing via viem, signing and reads injected |
 | `@s2s/soul2soul-shared/rendering/action-io` (`rendering/action-io.ts`) | **zod runtime schemas** for action I/O (e.g. `s2sContentItemSchema`) | `protocol/actions` — only the action that needs runtime validation (currently `render` via `archive.factory`) | **narrow, deliberate:** carries zod into exactly one action bundle; added 2026-08-19 to fix the 413 (root-barrel import had dragged the whole shared graph into `render/main.js`, 2.6 MB → 341 KB). Do NOT re-export these schemas from `lit-actions` (keeps it zod-free, INV-7); do NOT import them from the root barrel inside action code. |
 | `@s2s/soul2soul-shared/safe-app` (`safe-app.ts`) | `getManifest`, `LitService`, types + **the whole `cid-view/` surface** + `ConfigBuilder`/`AssetsBuilder`/`S2SIPFSMethods` | safe-app (**Vite**) | "no Lit/Lens/CCIP baggage" — the cid-view addition is deliberate (safe-app is its only consumer) |
 
@@ -124,8 +126,8 @@ Nothing writes the prefix; when no readable item carries it, the module goes.
 
 | type | file | shape (abbrev) | status |
 |---|---|---|---|
-| `S2SBody` | `protocol/types.ts` | **discriminated union**: `S2SBodyBase` + `S2SBodyPlain` (`encryption: false`, `content`, `title`, `slug`, `custom?`) / `S2SBodyEncrypted` (`encryption: true`, no plaintext fields) | 🔸 Lens-era — superseded by `S2SContentItem` (`protocol/types.ts`). Actions still use it. |
-| `S2SPublicContent` | `content/types.ts` | Lens-era shape (`creationDate`, `modifiedDate`, `language`, ...) | 🔸 Deprecated — replaced by `protocol/types.ts` version |
+| `S2SBody` | `manuscript/types.ts` | **discriminated union**: `S2SBodyBase` + `S2SBodyPlain` (`encryption: false`, `content`, `title`, `slug`, `custom?`) / `S2SBodyEncrypted` (`encryption: true`, no plaintext fields) | 🔸 Lens-era — superseded by `S2SContentItem` (`manuscript/types.ts`). Actions still use it. |
+| `S2SPublicContent` | `content/types.ts` | Lens-era shape (`creationDate`, `modifiedDate`, `language`, ...) | 🔸 Deprecated — replaced by the V1/V2 shapes in `manuscript/types.ts` |
 | `S2SContentItem` | `content/types.ts` | empty extension of Lens-era `S2SPublicContent` | 🔸 Deprecated — no purpose |
 | `S2SContentInfo` | `metadata/types.ts` | provenance metadata for rendered HTML (`author.address`, `publisher.address`, `publisher.safe` (unwritten), `publisher.url`, `contentGenesis`, `objectId`, `contentCid`, `plaintextHash`, `mediaType`, `specVersion`, `licenseContract`, `isBasedOn`) | 🟢 Still active — rendered provenance is separate from stored content item |
 
@@ -135,32 +137,33 @@ On the page, the author identifier is a JSON-LD `PropertyValue` node naming a CA
 
 | type | file | shape (abbrev) |
 |---|---|---|
-| `S2STemplateData` | `protocol/types.ts` | render-time view: `id, controller, tags, language, position, encrypted, postType, publications[], collections?, path, base?, custom, content, dates` |
-| `S2SCollection` | `protocol/types.ts` | `source, query, filters?, key, value, slug` |
-| `S2SRipple` | `protocol/types.ts` | `origins[], destination, reference, query` |
-| `S2STemplateConfig` | `protocol/types.ts` | `reference, file, path, collections?, filters?` |
-| `S2SJob` | `protocol/types.ts` | `id, templateConfig, path?, templateData?, html?, revoked?` |
-| `PKP` | `protocol/types.ts` | `tokenId, publicKey, ethAddress` — **tokenId/publicKey vestigial (GAP-11)** |
-| `S2SManifest` | `protocol/types.ts` | `addr?, recordsModule, dataGateway, assetsGateway, lensApp, ensRecords, pkp, litAction{Prep,Cbor,Single,RootUpdate}` |
-| `S2SPublicationConfig` | `publication/types.ts` | `assetsCid, contract, dataGateway, mapping, name, templateCid` |
+| `S2STemplateData` | `rendering/types.ts` | render-time view: `id, controller, tags, parent(number), language, position(number), encrypted(string), postType, publications[], collections?, path, base?, custom, content, creationDate, modifiedDate` |
+| `S2SCollection` | `publication/types.ts` | `filters?, sortBy?, sortDirection?, slug` |
+| `S2SRipple` | `publication/types.ts` | `origins[], destination, reference, query?, filters?, trigger_filters?` |
+| `S2STemplateConfig` | `publication/types.ts` | `reference, file(string\|null), path(string\|null), collections?, filters?` |
+| `S2SJob` | `rendering/types.ts` | `id, templateConfig, path?, templateData?, html, sourceId?, collectionKey?, revoked?` |
+| `S2SManifest` | `protocol/types.ts` | `version, gateway, ensRegistry, ensRecords, publicationFactory, recordsFactory, moduleFactory, publicationModule?, pkp(eth address string), litActions{prep,render,update,maintainCache?,repointArchive?,encrypt?,decrypt?}, capabilities?{unsignedRender?,offerPreview?}` |
+| `S2SPublicationConfig` | `publication/types.ts` | `assetsCid, contract, dataGateway, mapping, name, templateCid, localePaths?, domain?, aliases?` |
 | `S2SPublication` | `publication/types.ts` | `name, owners[], authors[], contract?, configCid?, feed?, devRepository, branch` (← GitHub repo+branch for templates/assets) |
 
 ## Module map (services)
 
 | module | role | notes |
 |---|---|---|
-| `protocol/` | `getManifest` (viem), `getRecords`, `getProtocolControllerAndModules`, `predictPublicationModule`, constants | **read-side counterpart of the in-action `libs/protocol.factory.ts`** — same manifest document (INV-2), different stack (viem vs ethers), and not a mirror: module resolution here asks the document's `publicationFactory` for a CREATE2 prediction first (`predictPublicationModule`, newest implementation then older ones, capped) and falls back to the Safe's `NAME()` scan, which is the only route the in-action version has. `getManifest` runs the prediction after the document read and returns it as `publicationModule`. Has the `dev`→`dev.soul2soul.eth` branch (GAP-8, vestigial). Holds the implementation record (`S2SManifest`, `PKP`); the manuscript's own types are in `manuscript/types.ts`. `S2SManifest` is the name of record: the protocol is Polyphony, and this is one deployment's list of references to code — addresses and action CIDs — so it is not called protocol info. |
-| `rendering/` | `renderwithLitActions` (client orchestrator: prep→single→merged) + helpers + **action-io schemas** | drives the pipeline; takes a `RenderMode` (`dev`/`preview`/`publish`) and routes each stage to the runner or Lit, refusing `preview` without `capabilities.unsignedRender`. Zod schemas (`s2sContentItemSchema` etc.) remain in action-io.ts; the content-item types are in `manuscript/types.ts`. |
-| `lit/` | `LitService` (Chipotle REST client), `actions/types` (action I/O), `compactAction`, gates `can_publish`/`can_read` | `LitService` base URL = `api.chipotle.litprotocol.com/core/v1` (prod) / `api.dev…` (dev); `X-Api-Key`; `poolKeys` map (poolId→usageKey). No action code ships from here: the encrypt and decrypt actions are built in `src/press/actions`, registered on Lit by CID, and named as CIDs in `LitService` config (`actions.encrypt`, `actions.decrypt`); `LitService` fetches the bundle by CID from its configured IPFS `gateway` and posts it as `code`, hashing the fetched bytes with `/get_lit_action_ipfs_id` first and refusing unless that equals the requested CID (a gateway is not trusted to choose what runs beside the PKP). The shared gates are the gate, and the action imports them. Backs `swap-action`/`deploy-group`/`update-protocol` |
-| `publication/` | `config-builder` (S2SConfigBuilder: GitHub repo→config), `types`, **`validation` (zod)** | validation schemas live here (client-side); `bodySchema` mirrors the deprecated `S2SBody` |
-| `lens/` | Lens GraphQL client (`fetchById`, queries) | mirrors in-action `lens.factory`; Lens testnet (GAP-10) |
+| `protocol/` | `getManifest` (viem), `getRecords`, `getProtocolControllerAndModules`, `predictPublicationModule`, constants | **read-side counterpart of the in-action `libs/protocol.factory.ts`** — same manifest document (INV-2), different stack (viem vs ethers). `getManifest` reads one versioned document and validates it with `manifestSchema`; it resolves no modules. The CREATE2 prediction (`predictPublicationModule`, newest implementation then older ones, capped) and the Safe's `NAME()` scan live in `authoring/publication.ts :: resolvePublicationModules`, which tries the prediction first and falls back to the scan. `getProtocolControllerAndModules` is scan-only because it runs before the records are read. Has the `dev`→`dev.soul2soul.eth` branch (GAP-8, vestigial). Holds `S2SManifest`; the manuscript's own types are in `manuscript/types.ts`. |
+| `authoring/` | pure, host-agnostic authoring helpers: note parse, tags, links, revoke path, collection, publication resolution | `resolvePublicationModules` is the prediction-first module discovery; consumed by `author-cli`. neutralpress keeps its own predictor-plus-scan (`publication.service.ts :: getModuleAdresses`). |
+| `rendering/` | `renderwithLitActions` (client orchestrator: prep→single→update) + helpers + **action-io schemas** + `durability` | drives the pipeline; takes a `RenderMode` (`dev`/`preview`/`publish`) and routes each stage to the runner or Lit, refusing `preview` without `capabilities.unsignedRender`. Zod schemas (`s2sContentItemSchema` etc.) remain in action-io.ts; the content-item types are in `manuscript/types.ts`. `backupRenderCids` backs up the publish root and archive. |
+| `gates/` | the gate rules: `canPublish`, `canAuthor`/`canAuthorVerdict`, `canRead`, `canReview`, `canPreview`, `canReset`, `isOutOfForce`; `GateProof`/`ProofVerifier`/`GateRead`; module resolution | reads are injected; no key, no provider, no write. `canPreview` reads `canReview`/`hasAgreement`/`hasOffer`; `canRead` asks the publication's `canRead`; `canReset` asks only the publication Safe's proof. The action adapter is `press/actions/src/libs/gates.ts`. |
+| `lit/` | `LitService` (Chipotle REST client), `actions/types` (action I/O), `compactAction` | `LitService` base URL = `api.chipotle.litprotocol.com/core/v1` (prod) / `api.dev…` (dev); `X-Api-Key`; `poolKeys` map (poolId→usageKey). No action code ships from here: the encrypt and decrypt actions are built in `src/press/actions`, registered on Lit by CID, and named as CIDs in `LitService` config (`actions.encrypt`, `actions.decrypt`); `LitService` fetches the bundle by CID from its configured IPFS `gateway` and posts it as `code`, hashing the fetched bytes with `/get_lit_action_ipfs_id` first and refusing unless that equals the requested CID (a gateway is not trusted to choose what runs beside the PKP). Backs `swap-action`/`deploy-group`/`update-protocol` |
+| `publication/` | `config-builder` (`ConfigBuilder`: GitHub repo→config), `types`, **`validation` (zod)** | validation schemas live here (client-side); `bodySchema` mirrors the deprecated `S2SBody` |
 | `contracts/` | ABIs: `ens`, `records_module`, `safe_factory`, `safe_implementation` | the ABI source of truth |
 | `ens/` | ENS abi + helpers (namehash, node) | shared `node` convention (INV-6) |
 | `ipfs/`, `pin/` | IPFS add/cat/dag + pinning | client-side counterpart to in-action `ipfs.factory` |
 | `metadata/` | `S2SContentInfo` type (+ client-side provenance helpers) | signing itself is in the action (`render/metadata.ts`, INV-5) |
-| `identity/` | **NEW** — sign-content, verify-content, JCS canonical JSON | EIP-712 digest construction and body-hash verification. `buildContentItem` computes the body hash, the objectId and the encryption from raw inputs, given the author address. The Lit action-auth signature stays in `SafeSignatureSigner`. |
+| `manuscript/identity/` | **NEW** — sign-content, verify-content, JCS canonical JSON, author-address | EIP-712 digest construction and body-hash verification. `buildContentItem` computes the body hash, the objectId and the encryption from raw inputs, given the author address. The Lit action-auth signature stays in `SafeSignatureSigner`. |
+| `signature/` | ERC-1271 Safe signatures: `safeMessageHash`, `signSafeMessage`, `verifySafeSignature`, `SAFE_1271_MAGIC`, `IS_VALID_SIGNATURE_ABI` | hashing via viem; signing and reads injected, so no key material or RPC client. Used by the gate proof verifier and the author-safe signers. |
 | `helpers/` | `withRetry`, `callWithTimeout` | |
-| `eth-rpc/` | RPC helpers |
+| `rpc.ts` | RPC helpers | |
 | `cid-view/` | **NEW** — the unified "all CIDs a publication uses" inventory + per-CID retrievability monitoring (dedicated section below) | exported wholesale via the `./safe-app` entry; collectors + coordinator + parser + ipfs-check client |
 | `filecoin/` | **NEW** — `FilecoinStorage` (Synapse + filecoin-pin CAR builder): upload/retrieve/delete/terminate, `uploadWithMinCopies`, `estimateMonthlyCost` | entry `@s2s/soul2soul-shared/filecoin`; browser CAR builder injected by the consumer (safe-app `src/filecoin/car-builder.ts`) |
 
@@ -210,19 +213,19 @@ filebase and 2× filecoin.
 
 ## The validation module (directly relevant to the testing plan)
 
-`publication/validation.ts` already defines **zod** schemas: `bodySchema`, `rippleSchema`,
-`collectionSchema`, `templateConfigSchema`, `mappingSchema`, `publicationConfigSchema`, `jobSchema`,
-`pkpSchema`, + `validateMapping`/`validateConfig`/`validateProtocol`. These are the boundary
-validators the earlier testing discussion called for — **but client-side only**; `lit-actions.ts`
-comments them out so they never enter the action bundle (INV-7 / the "zod is overkill in actions"
-decision). 
+`publication/validation.ts` defines the **zod** boundary validators: `bodySchema` (internal),
+`mappingSchema`/`publicationConfigSchema` (internal), and `validateBody`/`validateMapping`/
+`validateConfig`/`validateProtocol`. The design shapes it imports — `collectionSchema`,
+`templateConfigSchema`, `rippleSchema` — live in `publication/schemas.ts`; `jobSchema` lives in
+`rendering/schemas.ts`. `validateProtocol` parses a manifest with `protocol/schemas.ts ::
+manifestSchema`. These are client-side only; `lit-actions.ts` comments them out so they never enter
+the action bundle (INV-7 / the "zod is overkill in actions" decision).
 
-**NEW:** `rendering/action-io.ts` now also exports zod schemas for the new content-item types:
-`s2sPublicContentSchema`, `s2sProofSchema`, `s2sContentItemSchema`, `s2sContentItemSchemaV3`,
-`s2sSecretBodySchema`, `didEthrSchema`. These are the single source of truth for the new flat
-content-item shape. `s2sContentItemSchema` is a union over the three storage layouts — the v3
-`bodies` branch first, then the single-`body` branch — so an item written today and an item written
-before the body map both validate.
+`rendering/action-io.ts` exports the content-item schemas: `s2sPublicContentSchema` (the v1/v2
+union), `s2sPublicContentSchemaV1`, `s2sPublicContentSchemaV2`, `s2sContentItemSchema`,
+`s2sContentItemSchemaV3`, `s2sContentBodySchema`, `authorAddressSchema`, plus the per-action I/O
+schemas. `s2sContentItemSchema` is a union over the two storage layouts — the v3 `bodies` branch
+first, then the single-`body` branch — and rejects an item that carries both.
 
 **2026-08-06:** `EvmUpdateActionInputSchema` (and the `EvmUpdateInput` interface in
 `lit/actions/types.ts`) gained an optional `remove: { path: string; replacedBy?: string }[]` field —
@@ -239,23 +242,21 @@ INV-2 (`getManifest` document shape — keep in sync with the in-action copy), I
 (`S2SContentInfo`), INV-7 (the `lit-actions` entry stays runtime-free). Canonical shapes here back
 INV-6/8/11 etc. in the consumers.
 
-**NEW INV-append:** The publication/records contract gates every `append` to the genesis author
-(or permitted publication owners), verified against the author Safe address recorded in the genesis
-entry. This is the existing author/publication gate, extended to guard appends.
+**NEW INV-append:** The publication/records contract gates every append after the first to the genesis author, verified against the author Safe address recorded in the genesis entry. This is the existing author/publication gate, extended to guard appends.
 
 ## Local gotchas / gaps
 
 - **Two `getManifest`** (here viem; action ethers) — same document shape, different stack; must
   co-evolve (INV-2). The viem one validates with `manifestSchema`; the action one validates by hand,
-  because zod cannot enter an action bundle. Both compare the document's major and minor to
-  `VERSION()` as a whole string: that function returns `"0.1"`, the manifest's first two
-  segments, so a `0.1.4` document reads through the same module. The `dev` branch here is
-  vestigial (GAP-8).
-- **PKP `tokenId`/`publicKey` vestigial** (GAP-11) — prune from `PKP`, `S2SManifest` pkp, and the
-  record-key set.
+  because zod cannot enter an action bundle. Neither compares the document to `VERSION()`: the
+  manifest module carries no version of its own, and the document names its own `version`. The
+  current read checks that the returned pair agrees; a named read checks that the document's
+  `version` equals the one asked for. The `dev` branch here is vestigial (GAP-8).
+- **PKP is one string** — `S2SManifest.pkp` is the PKP's eth address. The pre-Chipotle
+  `tokenId`/`publicKey` fields are gone (GAP-11).
 - zod exists client-side but not in actions — *by design*, not a gap.
 - **Two content-type systems coexist** during migration: the old Lens-era S2SBody/S2SPublicContent
-  and the new S2SContentItem (protocol/types.ts). Actions still use the old; the identity modules
+  and the new S2SContentItem (`manuscript/types.ts`). Actions still use the old; the identity modules
   use the new. Existing code not yet migrated.
 - **contenthash codec homed here (GAP-14 — RESOLVED 2026-10-11).** `shared/src/ipfs/contenthash.ts`
   owns `parseCID` / `decodeContenthashWrapped` / `encodeContenthashWrapped` / `toPreviewLabel`,
@@ -285,12 +286,12 @@ entry. This is the existing author/publication gate, extended to guard appends.
 
 ## Test seams
 
-- **No standalone suite for `shared`** — except the `cid-view/` module, which carries its own vitest
-  suite (~2,900 lines: retrieval-parser 495, ipfs-check-client 388, coordinator 678, deals 864,
-  config 249, tree 382, retrievability 312, adapter 89 — run via `pnpm -C shared test`). Everything
-  else is validated only as compiled into its consumers — the package builds (esbuild/Vite/action
-  bundler) plus the consumers' unit/sequence tests are shared's test coverage. The right place to
-  assert shared's contracts is at the consumer boundaries.
+- **Shared has its own vitest suite** (`pnpm -C shared test`): `cid-view/` (~2,900 lines:
+  retrieval-parser 495, ipfs-check-client 388, coordinator 678, deals 864, config 249, tree 382,
+  retrievability 312, adapter 89), plus `gates/`, `signature/`, `rendering/durability`,
+  `rendering/sequence`, `manuscript/identity`, `protocol/`, `publication/`, and the action-entry
+  graph. Consumer builds still exercise the compiled result, and the right place to assert a
+  consumer's use of shared is that consumer's boundary test.
 - **NEW test seam (cid-view):** fake `CidViewReadContext`s drive the collectors + coordinator; fake
   fetch streams drive the ipfs-check batch client; the parser is pure. The safe-app
   `s2s-cid-view-section` / `s2s-storage-tab` component tests exercise the same contracts through the
