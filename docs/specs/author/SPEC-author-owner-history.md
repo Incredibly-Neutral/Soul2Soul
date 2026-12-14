@@ -11,8 +11,11 @@
 > carries the guard's gas-headroom rule. The ABI under `generated/abis/` is the frozen
 > surface: a signature change there is a breaking change for every reader. Deployed on
 > Base: `OwnerHistoryModuleV1` implementation `0x72AEa9722fe3d615F36c2b28dd77117459078Bd0` behind
-> `AuthorFactory` `0xeE0edDB23909f38eA39bb441aA95ed06e63e147c`; the per-Safe proxy and
-> guard are installed by `s2s author new` / `s2s author init` (see *The install*).
+> `AuthorFactory` `0xeE0edDB23909f38eA39bb441aA95ed06e63e147c`. New author Safes do not install
+> them: `s2s author new` and `s2s author init` create and enable the drafts module and install the
+> records module only, and the Safe proves authorship itself over ERC-1271. A Safe that already
+> carries the module and guard keeps them and keeps its eras; the contracts and the manual install
+> remain (see *The install*).
 
 ## Responsibility
 
@@ -69,22 +72,25 @@ a claim to re-verify against Safe 1.5.x, and see *Test seams* for what that cost
 
 ## The install
 
-The normal path is the CLI: `s2s author new` installs on the author it just created, and
-`s2s author init` does the same for an author that already exists (a key filed before these
-contracts were deployed). Adoption is read from the two records only the Safe can write. The
-module is found by role: every address on the Safe's enabled-module list is asked
-`supportsInterface(0xee855023)`, and the one that answers true is the module this Safe adopted.
-The guard is found in its slot, because a guard is not an enabled module: `getStorageAt(safe,
-0x4a204f…34c8)` → `G`, then `G.module()` → `M`, `G.safe() == safe`, `M.safe() == safe` — three
-immutables, no factory in the proof. A re-run that finds both reports `already`, and only calls
-`createOwnerHistoryModule(safe)` when one is missing. It then sends the Safe transaction below,
-re-reads the list and the slot, and calls itself `installed` only when the Safe carries the module
-and guard it sent. On a multisig Safe, where one key cannot execute that transaction, it stops at
-`pending-safe` and prints the `to`/`data` for the owners to propose. A guard someone else already
-installed is never overwritten, and no `safeTx` is offered to replace it: replacing a guard is
-allowed only for this package's own guard, proven the same way — `guard.module()` and `guard.safe()`
-name the module and the Safe. Any other guard is the Safe's policy, and the owners remove it
-themselves. The same steps by hand are the manual path.
+The contracts stay deployed for a Safe that wants a history record. No CLI command adds them to a
+Safe that carries neither (2026-12-14): `s2s author new` and `s2s author init` create and enable the
+drafts module and install the records module, and neither calls `createOwnerHistoryModule` nor
+`setGuard`. `s2s author migrate` creates the next history generation only for a Safe that already has
+one enabled. The author Safe proves authorship itself over ERC-1271, so admission needs no history.
+A Safe that already carries the module and guard keeps both and keeps its eras, and `s2s author
+upgrade` still upgrades the module like any other.
+
+The install below is the manual path: `createOwnerHistoryModule(safe)` on the factory, then one Safe
+transaction carrying `enableModule(moduleProxy)` and `setGuard(guard)`. What a Safe carries is read
+from the two records only the Safe can write. The module is found by role: every address on the
+Safe's enabled-module list is asked `supportsInterface(0xee855023)`, and the one that answers true
+is the module this Safe adopted. The guard is found in its slot, because a
+guard is not an enabled module: `getStorageAt(safe, 0x4a204f…34c8)` → `G`, then `G.module()` → `M`,
+`G.safe() == safe`, `M.safe() == safe` — three immutables, no factory in the proof. A guard someone
+else already installed is never overwritten: replacing a guard is allowed only for this package's
+own guard, proven the same way — `guard.module()` and `guard.safe()` name the module and the Safe.
+Any other guard is the Safe's policy, and the owners remove it themselves. On a multisig Safe the
+owners propose the batch, because one key cannot execute it alone.
 
 Three steps, and only the last one is a Safe transaction:
 
