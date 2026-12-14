@@ -34,9 +34,9 @@ is in the ENS layer; config and name are records on the sibling module.
 
 | | what it is | who computes it |
 |---|---|---|
-| `genesis` (`bytes32`) | the document's permanent identity — EIP-712 digest of the digested public envelope | the authoring host, before any upload |
+| `genesis` (`bytes32`) | the document's permanent identity — the EIP-712 digest of the first version's public part | the authoring host, before any upload |
 | `cid` (`string`) | *this version's* bytes | the upload |
-| `objectId` | the same digest, carried in the item for verification | the host |
+| `objectId` | *this version's* digest, carried in the item; it equals `genesis` on a first version | the host |
 
 Chain-side identifiers are `bytes32`. Off-chain code passes string refs and converts with
 `toBytes32Id(ref)` in `shared`: keccak256 of anything that is not already `0x` + 64 hex, passthrough
@@ -222,7 +222,7 @@ Three claims in `SPEC-contracts-publication` did not survive this audit:
 | `hasPendingLicense(string)` | `hasOffer(bytes32)` | |
 | `getPendingLicense(string)` | `getOffers(offset, limit)` | `Entry[]` |
 | `append(genesis, objectId, cid)` | `makeOffer(genesis, cid)` | `objectId` dropped |
-| `NAME() == "S2S Publication Module"` | `... V2` | discovery strings |
+| `NAME() == "S2S Publication Module"` | the same plain string; the builds between carried ` V<n>` | discovery strings: `isPublicationModuleName` accepts both shapes (`shared/src/protocol/module-name.ts`) |
 
 ## Invariants
 
