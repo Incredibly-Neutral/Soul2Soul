@@ -319,9 +319,8 @@ the rules of `signer add`.
 Does the OwnerHistory module hold the owners the rotation created? A rotation is a `swapOwner`
 inside `execTransaction`, and the answer is on chain, but no other command reads it: `author
 address` reads the factory index and `signer queue` reads proposals, and neither opens the module.
-A Safe installed by the current build carries no module, because the install stopped creating one
-(2026-12-14); a Safe installed before that date carries one and keeps it. For a Safe with none the
-command reports that nothing is recorded, which is the normal answer, not a fault.
+For a Safe with none the command reports that nothing is recorded, which is the normal answer, not
+a fault.
 
 The command reads the module's eras: `eraCount()`, then every `eraAt(i)` in parallel, then
 `ownersEver()` and `lastSyncedBlock()`. An era is an owner set and the blocks it held; `endBlock ==
@@ -570,11 +569,9 @@ on the next confirmation attempt instead of leaving the old key filed.
    from the EOA straight to the module. It never crosses rails — falling back to the other payer
    would be a transaction the user did not choose. The module is `readOwnerHistory({safe,
    rpcUrl}).module` (the Safe's enabled list first, the guard second), and no module means one line
-   — `history: no owner-history module is installed on the Safe, so this rotation is not recorded`
-   — with no send, which is not an error. A Safe installed by the current build carries no module,
-   because the install stopped creating one (2026-12-14); a Safe installed earlier carries one and
-   keeps it. For a Safe with none this is the normal outcome, and `confirm` prints it rather than
-   treating it as a failure. The send's receipt is waited for before the eras are read back,
+   — `history: this rotation does not record an era`
+   — with no send, which is not an error. For a Safe with none this is the normal outcome, and
+   `confirm` prints it rather than treating it as a failure. The send's receipt is waited for before the eras are read back,
    because a read taken at broadcast time answers the era the sync was sent to repair. The
    outcome is one line and a `history` object. A sync that cannot be sent is **never** an exit code
    — the swap landed and the proposal is executed — and never silence, which is how the production

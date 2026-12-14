@@ -83,10 +83,7 @@ in-sandbox); the old threshold `signAndCombineEcdsa` is removed.
   and versions continue on the skeleton, so a version is never reused. `recordsLocation` is the
   module the owner names at registration and may change later.
 - **`OwnerHistoryModuleV1` + `OwnerHistoryGuard`** (author side, in `src/author/contracts`, deployed on
-Base behind the same factory; the per-Safe proxy and guard are no longer installed by `s2s author
-new` / `s2s author init`, because a new author Safe proves authorship itself over ERC-1271 and needs
-no history module for admission — the contracts stay deployed, a Safe that already carries them
-keeps them, `s2s author upgrade` still upgrades them, and `s2s signer history` still reads them) —
+Base behind the same factory) —
 one module per author Safe, mirroring the Safe's owner set and keeping every past set with the block
 and timestamp it held, plus a storage-free, non-upgradeable guard whose `checkAfterExecution` calls
 the module's permissionless `sync()`. It exists because Safe 1.4.1 has no hook on owner rotation:
