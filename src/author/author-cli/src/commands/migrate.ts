@@ -5,13 +5,16 @@
 // cannot mean a new author. The factory predicts the module addresses for a
 // Safe by CREATE2, so the new modules belong to this Safe whether or not they
 // have been deployed yet: create them, carry the old drafts log over
-// (`absorb`, in pages), swap the guard, enable the new modules, and leave the
-// old ones abandoned on chain, and disabled when they were enabled.
+// (`absorb`, in pages), enable the new modules, and leave the old ones
+// abandoned on chain, and disabled when they were enabled. The owner-history
+// generation is migrated only when the Safe already has an enabled history
+// module; a Safe with none migrates its drafts only.
 //
 // The guard swap is the one step that can do damage, so it is the one step with
-// a gate: a guard in the slot is replaced only when it is this package's
-// owner-history guard for the old module. Anything else — a policy guard, another
-// product's guard — stops the command with a note naming the guard it found.
+// a gate: it runs only when a history generation is being moved, and a guard in
+// the slot is replaced only when it is this package's owner-history guard for
+// the old module. Anything else — a policy guard, another product's guard —
+// stops the command with a note naming the guard it found.
 // ============================================================================
 
 import type { Address } from 'viem';

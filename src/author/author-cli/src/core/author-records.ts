@@ -547,8 +547,8 @@ export async function planRecords(
  * does not carry it, then prove with a re-read.
  *
  * Every failure is a `note` on the non-null `records` — never a throw, because
- * the caller has already installed the drafts and owner-history modules and must
- * not lose that state.
+ * the caller has already installed the drafts module and must not lose that
+ * state.
  */
 export async function writeRecords(
   opts: {

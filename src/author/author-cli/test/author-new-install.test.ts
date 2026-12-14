@@ -417,21 +417,21 @@ describe('author new installs the author contracts', () => {
     expect(sink.data.active).toBe(true);
   });
 
-  it('falls back to the guard wording when pending-safe carries no note', async () => {
+  it('falls back to the drafts wording when pending-safe carries no note', async () => {
     installState.answer = () =>
       installResult('pending-safe', { safeTx: { to: DRAFTS, data: '0xbeef' } });
     const sink = recorder();
     await authorNew.run(sink.out, { flags: { key: KEY }, positionals: ['zomi'] });
 
-    expect(sink.human).toContain('pending — the Safe owners must install the guard');
-    expect(sink.logs.join('\n')).toContain('the Safe owners must install the guard');
+    expect(sink.human).toContain('pending — the Safe owners must enable the drafts module');
+    expect(sink.logs.join('\n')).toContain('the Safe owners must enable the drafts module');
   });
 
   it('prints no proposal when pending-safe carries no safeTx', async () => {
-    // A reverted setGuard, a submitted-but-invisible userOp, a foreign guard:
-    // core has no call to hand over, so the output must not promise one.
+    // A reverted enable, a submitted-but-invisible userOp: core has no call to
+    // hand over, so the output must not promise one.
     const note =
-      "the setGuard transaction did not install the guard (the Safe's guard slot is empty) — it may have reverted; run again";
+      "the enableModule transaction did not enable the drafts module — it may have reverted; run again";
     installState.answer = () => installResult('pending-safe', { note });
     const sink = recorder();
     await authorNew.run(sink.out, { flags: { key: KEY }, positionals: ['zomi'] });

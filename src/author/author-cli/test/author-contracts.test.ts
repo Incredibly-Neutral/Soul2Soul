@@ -396,36 +396,33 @@ function installArgs(config: CliConfig = configWith()) {
 }
 
 describe('installAuthorContracts', () => {
-  it('installs the modules, enables both, and installs the guard', async () => {
+  it('installs the drafts module only: no history module, no guard', async () => {
     const { seam, calls, state } = fakeChain();
 
     const result = await installAuthorContracts(installArgs(), seam);
 
     expect(result.state).toBe('installed');
-    expect(result.txs).toHaveLength(5);
+    expect(result.txs).toHaveLength(2);
     expect(calls.map((call) => call.functionName)).toEqual([
       'createDraftsModule',
-      'createOwnerHistoryModule',
       'enableModule',
-      'enableModule',
-      'setGuard',
     ]);
-    // The factory calls name the Safe as the beneficiary; the rest are the Safe
+    // The factory call names the Safe as the beneficiary; the enable is the Safe
     // calling itself.
     expect(calls[0]?.to).toBe(FACTORY);
-    expect(calls[1]?.to).toBe(FACTORY);
-    expect(calls[2]?.to).toBe(SAFE);
-    expect(calls[2]?.args).toEqual([DRAFTS]);
-    expect(calls[3]?.args).toEqual([HISTORY]);
-    expect(calls[4]?.to).toBe(SAFE);
-    expect(calls[4]?.args).toEqual([GUARD]);
+    expect(calls[1]?.to).toBe(SAFE);
+    expect(calls[1]?.args).toEqual([DRAFTS]);
 
     // Enabling is proved by re-reading the Safe's module list, not by the hash.
-    expect(state.enabled).toEqual([DRAFTS, HISTORY]);
+    expect(state.enabled).toEqual([DRAFTS]);
     expect(result.drafts).toBe(DRAFTS);
-    expect(result.ownerHistory).toBe(HISTORY);
-    expect(result.guard).toBe(GUARD);
+    // A fresh Safe carries no history module and no guard, and this install
+    // creates neither.
+    expect(result.ownerHistory).toBeNull();
+    expect(result.guard).toBeNull();
     expect(result.safeTx).toBeUndefined();
+    expect(calls.some((call) => call.functionName === 'createOwnerHistoryModule')).toBe(false);
+    expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
   });
 
   it('skips the records module when the factory approves no implementation', async () => {
@@ -466,17 +463,14 @@ describe('installAuthorContracts', () => {
     expect(result.records).toBe(RECORDS);
     expect(calls.map((call) => call.functionName)).toEqual([
       'createDraftsModule',
-      'createOwnerHistoryModule',
       'enableModule',
-      'enableModule',
-      'setGuard',
       'createRecordsModule',
       'enableModule',
     ]);
-    const createRecords = calls[5];
+    const createRecords = calls[2];
     expect(createRecords?.to).toBe(FACTORY);
     expect(createRecords?.args).toEqual([SAFE]);
-    const enableRecords = calls[6];
+    const enableRecords = calls[3];
     expect(enableRecords?.to).toBe(SAFE);
     expect(enableRecords?.args).toEqual([RECORDS]);
     expect(state.enabled).toContain(RECORDS);
@@ -484,7 +478,7 @@ describe('installAuthorContracts', () => {
     expect(calls.some((call) => call.functionName === 'setRecord')).toBe(false);
   });
 
-  it('hands a multisig the two records calls, in order, and sends none', async () => {
+  it('hands a multisig the drafts enable and the two records calls, in order, and sends none', async () => {
     const { seam, calls, state } = fakeChain({
       owners: [PRIVATE_KEY_ADDRESS, OTHER_SAFE],
       threshold: 2,
@@ -494,16 +488,13 @@ describe('installAuthorContracts', () => {
     const result = await installAuthorContracts(installArgs(), seam);
 
     expect(result.state).toBe('pending-safe');
-    // Only the permissionless creates are sent; every Safe self-call is proposed.
-    expect(calls.map((call) => call.functionName)).toEqual([
-      'createDraftsModule',
-      'createOwnerHistoryModule',
-    ]);
-    // The two permissionless creates are userOps the EOA sends; every Safe
-    // self-call (enables, guard, records) is only proposed.
-    expect(result.txs).toHaveLength(2);
+    // Only the permissionless drafts create is sent; every Safe self-call is
+    // proposed.
+    expect(calls.map((call) => call.functionName)).toEqual(['createDraftsModule']);
+    expect(result.txs).toHaveLength(1);
     expect(state.enabled).toEqual([]);
-    expect(result.safeTxs?.map((call) => call.to)).toEqual([SAFE, SAFE, SAFE, FACTORY, SAFE]);
+    // The enable of the drafts module, then the two records calls.
+    expect(result.safeTxs?.map((call) => call.to)).toEqual([SAFE, FACTORY, SAFE]);
 
     const [createCall, enableCall] = (result.safeTxs ?? []).slice(-2);
     const create = decodeFunctionData({
@@ -611,7 +602,7 @@ describe('installAuthorContracts', () => {
     expect(calls).toHaveLength(sent);
   });
 
-  it('enables neither module twice and sends nothing on a second run', async () => {
+  it('enables the drafts module once and sends nothing on a second run', async () => {
     const { seam, calls } = fakeChain();
 
     const first = await installAuthorContracts(installArgs(), seam);
@@ -636,7 +627,7 @@ describe('installAuthorContracts', () => {
 
     const result = await installAuthorContracts(installArgs(), seam);
 
-    expect(calls.map((call) => call.functionName)).toEqual(['enableModule', 'enableModule']);
+    expect(calls.map((call) => call.functionName)).toEqual(['enableModule']);
     expect(result.state).toBe('pending-safe');
     expect(result.note).toMatch(/did not enable/);
     expect(state.enabled).toEqual([]);
@@ -681,21 +672,18 @@ describe('installAuthorContracts', () => {
     expect(seen.ensureSafe).toBe(1);
   });
 
-  it('installs only what is missing (a Safe with the drafts module already)', async () => {
+  it('is `already` when the drafts module is enabled and nothing else is missing', async () => {
     const { seam, calls } = fakeChain({ drafts: [DRAFTS], enabled: [DRAFTS] });
 
     const result = await installAuthorContracts(installArgs(), seam);
 
-    expect(result.state).toBe('installed');
-    expect(calls.map((call) => call.functionName)).toEqual([
-      'createOwnerHistoryModule',
-      'enableModule',
-      'setGuard',
-    ]);
-    expect(calls.some((call) => call.functionName === 'createDraftsModule')).toBe(false);
+    expect(result.state).toBe('already');
+    expect(calls).toHaveLength(0);
+    expect(result.ownerHistory).toBeNull();
+    expect(result.guard).toBeNull();
   });
 
-  it('never overwrites a foreign guard — and offers no call that would', async () => {
+  it('leaves a foreign guard alone, reports guard null, and finishes the install', async () => {
     const { seam, calls, state } = fakeChain({
       drafts: [DRAFTS],
       history: [HISTORY],
@@ -705,9 +693,13 @@ describe('installAuthorContracts', () => {
 
     const result = await installAuthorContracts(installArgs(), seam);
 
-    expect(result.state).toBe('pending-safe');
+    // The foreign guard is not this package's, so it is neither touched nor
+    // reported; the drafts module is enabled, so the install is settled.
+    expect(result.state).toBe('already');
+    expect(result.ownerHistory).toBe(HISTORY);
+    expect(result.guard).toBeNull();
+    expect(result.note).toBeUndefined();
     expect(calls).toHaveLength(0);
-    expect(result.note).toContain(FOREIGN_GUARD);
     // `safe()` names another Safe: the immutables cannot prove it is ours.
     expect(result.safeTx).toBeUndefined();
     expect(state.slotGuard).toBe(FOREIGN_GUARD);
@@ -813,24 +805,23 @@ describe('installAuthorContracts', () => {
     expect(result.safeTx).toBeUndefined();
   });
 
-  it('does not report `installed` when the setGuard userOp reverted', async () => {
-    // `genericTx` resolves with a hash either way: only a re-read of the slot
-    // proves the guard landed.
+  it('reports an adopted history module and guard, and sends nothing for them', async () => {
     const { seam, calls, state } = fakeChain({
       drafts: [DRAFTS],
       history: [HISTORY],
       enabled: [DRAFTS, HISTORY],
-      reverted: ['setGuard'],
+      slotGuard: GUARD,
     });
 
     const result = await installAuthorContracts(installArgs(), seam);
 
-    expect(calls.map((call) => call.functionName)).toEqual(['setGuard']);
-    expect(result.state).toBe('pending-safe');
-    expect(result.txs).toHaveLength(1);
-    expect(result.txs[0]).toBe(hashFor(1));
-    expect(result.note).toMatch(/revert/i);
-    expect(state.slotGuard).toBeNull();
+    expect(result.state).toBe('already');
+    expect(result.ownerHistory).toBe(HISTORY);
+    expect(result.guard).toBe(GUARD);
+    expect(calls).toHaveLength(0);
+    // The run only reads the slot; it never sends a setGuard.
+    expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
+    expect(state.slotGuard).toBe(GUARD);
   });
 
   it('skips when the Safe is still not deployed after ensureSafe', async () => {
@@ -846,7 +837,7 @@ describe('installAuthorContracts', () => {
     expect(seen.openRunner).toBe(0);
   });
 
-  it('installs the permissionless modules but leaves the enables and the guard to a multisig', async () => {
+  it('installs the permissionless drafts module but leaves the enable to a multisig', async () => {
     const { seam, calls, state } = fakeChain({
       owners: [PRIVATE_KEY_ADDRESS, OTHER_SAFE],
       threshold: 2,
@@ -855,18 +846,15 @@ describe('installAuthorContracts', () => {
     const result = await installAuthorContracts(installArgs(), seam);
 
     expect(result.state).toBe('pending-safe');
-    expect(calls.map((call) => call.functionName)).toEqual([
-      'createDraftsModule',
-      'createOwnerHistoryModule',
-    ]);
+    expect(calls.map((call) => call.functionName)).toEqual(['createDraftsModule']);
     expect(calls.some((call) => call.functionName === 'enableModule')).toBe(false);
     expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
     expect(state.slotGuard).toBeNull();
     expect(state.enabled).toEqual([]);
-    // Every self-call the owners must propose, in order, then the guard.
-    expect(result.safeTxs?.map((call) => call.to)).toEqual([SAFE, SAFE, SAFE]);
+    // One self-call to propose: the enable of the drafts module.
+    expect(result.safeTxs?.map((call) => call.to)).toEqual([SAFE]);
     expect(result.safeTx?.to).toBe(SAFE);
-    expect(result.safeTx?.data).toBe(result.safeTxs?.[2]?.data);
+    expect(result.safeTx?.data).toBe(result.safeTxs?.[0]?.data);
     expect(result.note).toContain('2-of-2');
   });
 
@@ -881,7 +869,7 @@ describe('installAuthorContracts', () => {
     expect(calls.some((call) => call.functionName === 'enableModule')).toBe(false);
     expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
     expect(result.safeTx?.to).toBe(SAFE);
-    expect(result.safeTxs).toHaveLength(3);
+    expect(result.safeTxs).toHaveLength(1);
   });
 
   it('skips without a bundler, naming the env vars, and never throws', async () => {
@@ -915,9 +903,9 @@ describe('installAuthorContracts', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('is `pending-safe` when the modules exist but the guard is not bound yet', async () => {
-    // The create's index has not caught up: `guardFor` yields nothing, so the
-    // guard is not on the Safe. That is not `installed` — it is not usable yet.
+  it('reports an enabled history module with no provable guard, and stays `already`', async () => {
+    // The history module is enabled, but no guard in the slot names it: that is
+    // a report of what the Safe carries, not a reason to install anything.
     const { seam } = fakeChain({
       drafts: [DRAFTS],
       history: [HISTORY],
@@ -927,10 +915,11 @@ describe('installAuthorContracts', () => {
 
     const result = await installAuthorContracts(installArgs(), seam);
 
-    expect(result.state).toBe('pending-safe');
+    expect(result.state).toBe('already');
+    expect(result.ownerHistory).toBe(HISTORY);
+    expect(result.guard).toBeNull();
     expect(result.txs).toEqual([]);
-    expect(result.safeTx).toBeUndefined();
-    expect(result.note).toContain('run again to install the guard');
+    expect(result.note).toBeUndefined();
   });
 
   it('is `pending-safe` when a create userOp left the index unchanged', async () => {
@@ -1080,7 +1069,7 @@ describe('migrateAuthorContracts', () => {
   it('finishes a half-done migration: the guard is already the new one', async () => {
     // A previous run moved the guard and stopped. The modules and the leftover
     // old drafts module are still to do, and nothing is copied twice.
-    const { seam, calls, state } = oldInstall({ slotGuard: NEW_GUARD, enabled: [DRAFTS] });
+    const { seam, calls, state } = oldInstall({ slotGuard: NEW_GUARD, enabled: [DRAFTS, HISTORY] });
 
     const result = await migrateAuthorContracts(installArgs(), seam);
 
@@ -1093,9 +1082,35 @@ describe('migrateAuthorContracts', () => {
       'enableModule',
       'enableModule',
       'disableModule',
+      'disableModule',
     ]);
     expect(calls[4]?.args).toEqual(['0x0000000000000000000000000000000000000001', DRAFTS]);
+    expect(calls[5]?.args).toEqual(['0x0000000000000000000000000000000000000001', HISTORY]);
     expect(state.enabled).toEqual([NEW_DRAFTS, NEW_HISTORY]);
+  });
+
+  it('migrates the drafts module only when the Safe carries no history module', async () => {
+    const { seam, calls, state } = oldInstall({
+      drafts: [DRAFTS],
+      history: [],
+      enabled: [DRAFTS],
+      slotGuard: null,
+      draftsCounts: {},
+    });
+
+    const result = await migrateAuthorContracts(installArgs(), seam);
+
+    expect(result.state).toBe('installed');
+    // No owner-history module is predicted into existence and no guard is set.
+    expect(calls.map((call) => call.functionName)).toEqual([
+      'createDraftsModule',
+      'enableModule',
+      'disableModule',
+    ]);
+    expect(calls.some((call) => call.functionName === 'createOwnerHistoryModule')).toBe(false);
+    expect(calls.some((call) => call.functionName === 'setGuard')).toBe(false);
+    expect(state.slotGuard).toBeNull();
+    expect(state.enabled).toEqual([NEW_DRAFTS]);
   });
 
   it('stops at the multisig gate and hands over every call, in order', async () => {

@@ -5,51 +5,50 @@
 // and the records implementation, and `AuthorFactory` on Base. Nothing
 // installs them per author: this module does, for the Safe it is given.
 //
-// The install is four steps:
+// A new install carries the drafts module only. The owner-history module and
+// its guard are NOT installed and NOT set: a Safe that already carries them
+// (an install by an older version of this CLI) keeps them, and they are
+// reported; `s2s signer history` still reads them. A fresh Safe ends with an
+// enabled drafts module and a null `ownerHistory` / `guard`.
+//
+// The install is three steps:
 //
 //   1. drafts         factory.createDraftsModule(safe)          — permissionless
-//   2. owner history  factory.createOwnerHistoryModule(safe)    — permissionless
-//                     (mints the module AND its guard, bound to the module)
-//   3. both modules   the Safe's own enableModule(drafts) and
-//                     enableModule(ownerHistory) — `onlySelf`, so the Safe must
-//                     be both sender and target of those userOps
-//   4. the guard      the Safe's own setGuard(guard) — `onlySelf` too
-//   5. records        the author records factory's createRecordsModule(safe),
+//   2. the drafts     the Safe's own enableModule(drafts) — `onlySelf`, so the
+//                     Safe must be both sender and target of that userOp
+//   3. records        the author records factory's createRecordsModule(safe),
 //                     then the Safe's enableModule(records) (see
 //                     `author-records.ts`). Its own step, its own report: a
-//                     records failure never changes the state the four steps
-//                     above reached.
+//                     records failure never changes the state above.
 //
-// Why the modules are enabled: an enabled module is how a gate discovers a role.
-// The publication's `canPublish`/`hasAgreement` gates read the author Safe's enabled
-// modules and ask each one which role it answers (ERC-165); a module that is
-// deployed but not enabled is invisible to them, so an author with no enabled
-// drafts module cannot be discovered as an author at all.
+// Why the drafts module is enabled: an enabled module is how a gate discovers a
+// role. The publication's `canPublish`/`hasAgreement` gates read the author
+// Safe's enabled modules and ask each one which role it answers (ERC-165); a
+// module that is deployed but not enabled is invisible to them, so an author
+// with no enabled drafts module cannot be discovered as an author at all.
 //
 // Why enabling costs no authority: `enableModule` only grants a module the right
 // to call `execTransactionFromModule`, i.e. to execute anything as the Safe.
-// Neither of these contracts does. The drafts module is written by the Safe
-// itself (`append` is `onlySafe`), the owner-history module's `sync()` is
-// permissionless, and every other entry point on both is a `view` call. So an
-// enabled module here is a name in a list, not a power.
+// The drafts module does not (`append` is `onlySafe`, and every other entry
+// point is a `view` call), so an enabled module here is a name in a list, not a
+// power.
 //
 // Two consequences decide the shape of this file:
 //
 //   - **The factory index is forgeable.** `createDraftsModule(victimSafe)` from
 //     any account pushes an entry into `getDraftsModulesForSafe(victimSafe)`
-//     (SPEC-author-drafts). The index is read as "what should be installed",
-//     never as proof of use. What the Safe *carries* is proved from the guard in
-//     its own guard slot, from the guard's own immutables: `G.module()` → `M`,
-//     `G.safe() == safe`, `M.safe() == safe`. Nobody can forge those, no factory
-//     has to agree, and a griefer's extra index entry cannot turn a healthy
-//     author into `pending-safe`. What is *reported* as installed is read from
-//     the Safe's enabled-module list, classified by ERC-165 — the same list a
-//     gate reads.
-//   - **A foreign guard is never overwritten.** A Safe may carry a guard this
-//     package did not install (a policy guard, another product's). Replacing it
-//     silently would change the Safe's transaction semantics behind its owners'
-//     back, so a non-zero guard that cannot be proved ours is reported as
-//     `pending-safe`, left alone, and no `safeTx` is offered for it.
+//     (SPEC-author-drafts). The index is read as "what should be created",
+//     never as proof of use. What the Safe *carries* is read from its own
+//     enabled-module list, classified by ERC-165 — the same list a gate reads —
+//     and, for the guard, from the guard slot plus the guard's own immutables:
+//     `G.module()` → `M`, `G.safe() == safe`, `M.safe() == safe`. A griefer's
+//     extra index entry cannot turn a healthy author into `pending-safe`.
+//   - **A guard is never installed here, and a foreign one is never touched.**
+//     A Safe may carry a guard this package did not install (a policy guard,
+//     another product's). This install leaves the slot alone and reports
+//     `guard: null`; it does not stop, and it offers no call to remove it.
+//     `migrateAuthorContracts` is the only path that swaps a guard, and only for
+//     this package's own.
 //
 // A userOp hash is not proof of an install: `genericTx` resolves with the hash of
 // a transaction that may have reverted. Every send is therefore followed by a
@@ -58,9 +57,10 @@
 //
 // `migrateAuthorContracts` is the second half: an author who keeps the Safe
 // address but adopts the modules a newer factory version predicts. It absorbs
-// the old drafts log into the new module in pages, swaps the guard, enables the
-// new modules and disables the old ones — the old modules stay on chain and
-// abandoned, never upgraded.
+// the old drafts log into the new module in pages, moves the guard when the Safe
+// already carries the history modules, enables the new modules and disables the
+// old ones — the old modules stay on chain and abandoned, never upgraded. A
+// Safe with no history module migrates its drafts only.
 //
 // Nothing here throws for a missing bundler, a dead RPC or a multisig Safe:
 // `s2s author new` calls `installAuthorContracts` after it has filed the key,
@@ -214,16 +214,18 @@ export interface AuthorContracts {
 }
 
 /**
- * 'installed' = the modules are enabled and the guard is on the Safe, and this
- * run sent the txs;
- * 'already' = the same, and nothing was to do;
- * 'pending-safe' = that state is not reached yet (owner signatures needed, a
- * submitted tx not visible, one that may have reverted, or a guard this package
- * will not replace);
+ * 'installed' = the drafts module is enabled on the Safe and this run sent the
+ * enable;
+ * 'already' = the drafts module is already enabled and nothing was to do for it
+ * (a records write this run sent does not change this);
+ * 'pending-safe' = the drafts module is not enabled yet (owner signatures still
+ * to propose, a submitted tx not visible, one that may have reverted);
  * 'skipped' = no chain reachable/configured, or the Safe is not deployed.
  *
- * `installed` and `already` always mean the modules and the guard were read back
- * from the Safe.
+ * `installed` and `already` always mean the drafts module was read back from the
+ * Safe's enabled list. `ownerHistory` and `guard` are reported only when the
+ * Safe already carries this package's module and guard; they are null on a
+ * fresh install and are never installed by this function.
  */
 export type InstallState = 'installed' | 'already' | 'pending-safe' | 'skipped';
 
@@ -240,16 +242,16 @@ export interface InstallResult extends AuthorContracts {
   /** one human line explaining 'pending-safe' / 'skipped'. */
   note?: string;
   /**
-   * when 'pending-safe': the `setGuard` self-call the owners must propose. It is
-   * the last entry of `safeTxs`; absent whenever no call is safe to hand over —
-   * a foreign guard in the slot, a submitted userOp not yet visible, or one that
-   * may have reverted.
+   * when 'pending-safe': the last Safe self-call the owners must propose — the
+   * records enable when the drafts module is already enabled, else the drafts
+   * enable. Absent when a submitted userOp is not yet visible or may have
+   * reverted, so there is no call to hand over.
    */
   safeTx?: SafeCall;
   /**
    * when 'pending-safe': every self-call the owners must propose, in send order
-   * (`enableModule` for each module, then `setGuard`, then the records calls).
-   * `safeTx` is the last one.
+   * (`enableModule(drafts)`, then the records calls). `safeTx` is the last one.
+   * No guard call is ever proposed: this install does not set one.
    */
   safeTxs?: SafeCall[];
   /**
@@ -1113,9 +1115,11 @@ export interface InstallAuthorContractsOptions {
 }
 
 /**
- * Idempotent install of the author contracts on `safe`. Deploys the Safe first
- * if needed. Never throws for a missing bundler or a multisig Safe — it reports
- * (see `InstallState`), because the caller has already filed a key.
+ * Idempotent install of the drafts module (and the records module) on `safe`.
+ * Deploys the Safe first if needed. Never installs the owner-history module or
+ * a guard: a Safe that already carries them is reported, not changed. Never
+ * throws for a missing bundler or a multisig Safe — it reports (see
+ * `InstallState`), because the caller has already filed a key.
  */
 export async function installAuthorContracts(
   opts: InstallAuthorContractsOptions,
@@ -1138,17 +1142,38 @@ export async function installAuthorContracts(
     ...(current ?? {}),
   });
 
-  // No bundler: nothing can be sent. Still read what is installed — a read is a
-  // plain RPC call and the caller deserves to know what it already has.
+  // No bundler: nothing can be sent. Still read what the Safe carries — a read
+  // is a plain RPC call and the caller deserves to know what is already there.
+  // The factory index supplies the drafts address; the history module and the
+  // guard are adopted from the Safe itself, as they are on every path.
   if (!bundlerEndpoints(config, base.id)) {
-    let current: AuthorContracts | undefined;
+    let current: AuthorContracts = empty();
     try {
-      current = await seam.readContracts({ factory, safe, rpcUrl });
+      const index = await seam.readContracts({ factory, safe, rpcUrl });
+      const enabled = await seam.readEnabled({ safe, rpcUrl });
+      const slotGuard = await seam.readGuard({ safe, rpcUrl });
+      const ownerHistory = enabled.ownerHistory;
+      const proof =
+        slotGuard === null || ownerHistory === null
+          ? null
+          : await proveInstalledGuard({ safe, guard: slotGuard, rpcUrl }, seam);
+      current = {
+        factory,
+        drafts: index.drafts,
+        ownerHistory,
+        guard:
+          slotGuard !== null &&
+          proof !== null &&
+          ownerHistory !== null &&
+          sameAddress(proof.module, ownerHistory)
+            ? slotGuard
+            : null,
+      };
     } catch {
       // A dead RPC as well: report the state we know (nothing).
     }
     return {
-      ...empty(current),
+      ...current,
       state: 'skipped',
       txs: [],
       ...recordsNotReached(),
@@ -1192,6 +1217,15 @@ export async function installAuthorContracts(
   };
 
   const txs: string[] = [];
+  /**
+   * What the Safe was seen to carry, as adopted at the top of the try. The
+   * outer catch reports this, never the factory index: the index is forgeable
+   * and says what could be created, not what is installed.
+   */
+  let carried: { ownerHistory: Address | null; guard: Address | null } = {
+    ownerHistory: null,
+    guard: null,
+  };
   /** One userOp; its hash is recorded in send order for the caller's report. */
   const send = async (
     to: `0x${string}`,
@@ -1204,30 +1238,31 @@ export async function installAuthorContracts(
   };
 
   try {
-    // 1. What the Safe carries decides. A guard in the slot whose own immutables
-    //    name a module bound to this Safe IS the install — the index only says
-    //    what could be created, and any address can append to it.
+    // 1. What the Safe already carries is ADOPTED, never installed. The enabled
+    //    list is the one a gate reads, so an enabled module answering the
+    //    owner-history role is the module `s2s signer history` will use. The
+    //    guard slot is read too, but only reported — this install never sets a
+    //    guard. A guard is ours only when its own immutables name that enabled
+    //    module and this Safe; anything else in the slot is left alone and
+    //    reported as absent, not as a reason to stop.
     const slotGuard = await seam.readGuard({ safe, rpcUrl });
+    const ownerHistory = enabled.ownerHistory;
     const proof =
-      slotGuard === null
+      slotGuard === null || ownerHistory === null
         ? null
         : await proveInstalledGuard({ safe, guard: slotGuard, rpcUrl }, seam);
+    const guard: Address | null =
+      slotGuard !== null &&
+      proof !== null &&
+      ownerHistory !== null &&
+      sameAddress(proof.module, ownerHistory)
+        ? slotGuard
+        : null;
+    carried = { ownerHistory, guard };
 
-    if (slotGuard !== null && proof === null) {
-      // Never overwrite: it may be why the Safe behaves the way its owners
-      // expect, and there is no call to offer that would be safe to make.
-      return {
-        ...index,
-        state: 'pending-safe',
-        txs: [],
-        ...recordsNotReached(),
-        note: `the Safe already carries a guard this package did not install (${slotGuard}) — this package never replaces a guard; remove it through the Safe first if the owner-history guard is wanted`,
-      };
-    }
-
-    // 2. Create what the factory index lacks. A re-read after each send is the
-    //    only proof it landed — `genericTx` resolves with the hash of a userOp
-    //    that may have reverted.
+    // 2. Create the drafts module when the factory index lacks it. A re-read
+    //    after the send is the only proof it landed — `genericTx` resolves with
+    //    the hash of a userOp that may have reverted.
     let current: AuthorContracts = index;
 
     let draftsModule: Address | null = current.drafts;
@@ -1239,6 +1274,8 @@ export async function installAuthorContracts(
       if (draftsModule === null) {
         return {
           ...current,
+          ownerHistory,
+          guard,
           state: 'pending-safe',
           txs,
           ...recordsNotReached(),
@@ -1247,49 +1284,11 @@ export async function installAuthorContracts(
       }
     }
 
-    if (proof === null && current.ownerHistory === null) {
-      out.log(`installing the owner-history module for ${safe}…`);
-      await send(factory, JSON.stringify(AuthorFactory), 'createOwnerHistoryModule', [
-        safe,
-      ]);
-      current = await seam.readContracts({ factory, safe, rpcUrl });
-      if (current.ownerHistory === null) {
-        return {
-          ...current,
-          state: 'pending-safe',
-          txs,
-          ...recordsNotReached(),
-          note: 'the owner-history module transaction did not change the factory index — it may have reverted; run again',
-        };
-      }
-    }
-
-    // A proven guard names its own module — that module is installed whatever
-    // the index has accumulated since; without one, the newest index entry is
-    // what a `createOwnerHistoryModule` just minted.
-    const historyModule: Address | null = proof?.module ?? current.ownerHistory;
-    const guard: Address | null = proof?.guard ?? current.guard;
-    if (guard === null || historyModule === null) {
-      // The modules may exist, but nothing is on the Safe yet: `installed` must
-      // always mean the guard is bound, because that is what makes the author
-      // usable.
-      return {
-        ...current,
-        ownerHistory: historyModule,
-        state: 'pending-safe',
-        txs,
-        ...recordsNotReached(),
-        note: 'the modules are submitted; run again to install the guard',
-      };
-    }
-
-    // 3. Enable whatever is not enabled yet. A module the Safe does not have
-    //    enabled is invisible to a gate, whatever the factory index says.
+    // 3. The install is the drafts module being enabled: that is what makes the
+    //    author discoverable to a gate. No other module and no guard is
+    //    installed here; whatever the Safe already carries is reported above.
     enabled = await seam.readEnabled({ safe, rpcUrl });
-    const toEnable: Address[] = [];
-    if (!includesAddress(enabled.modules, draftsModule)) toEnable.push(draftsModule);
-    if (!includesAddress(enabled.modules, historyModule)) toEnable.push(historyModule);
-    const needsGuard = proof === null;
+    const needsDraftsEnable = !includesAddress(enabled.modules, draftsModule);
 
     // Ownership decides whether anything below is a send or a proposal, and the
     // records step needs the same answer — so it is read once, here. A failing
@@ -1305,11 +1304,11 @@ export async function installAuthorContracts(
     }
 
     /**
-     * 5. the records module. Planned before the exits below, so a Safe that is
-     * otherwise finished still gets its records module; written after the
-     * enables and the guard, so the Safe is usable first. Its report is its own:
-     * an undeployed factory, a factory with no records implementation or a
-     * reverted write leaves the drafts/owner-history state as it was.
+     * 4. the records module. Planned before the exits below, so a Safe that is
+     * otherwise finished still gets its records module; written after the drafts
+     * enable, so the Safe is usable first. Its report is its own: an undeployed
+     * factory, a factory with no records implementation or a reverted write
+     * leaves the drafts state as it was.
      */
     const recordsDeps = {
       resolve: (o: { safe: Address; rpcUrl: string }) =>
@@ -1372,46 +1371,30 @@ export async function installAuthorContracts(
       }
     };
 
-    if (toEnable.length === 0 && !needsGuard) {
-      if (sole === true) {
-        // The Safe is finished but its records module may still be missing:
-        // that write is the only thing this run may send. The state is about
-        // the drafts/owner-history install, so it is `already` either way; the
-        // records write is reported by `records` and `recordsNote`.
-        await writeRecordsNow();
-        return {
-          factory,
-          drafts: enabled.drafts,
-          ownerHistory: enabled.ownerHistory,
-          guard,
-          records,
-          ...(recordsNote ? { recordsNote } : {}),
-          state: 'already',
-          txs,
-        };
-      }
-      // Not this key's to send. Fall through only when the owners still have a
-      // records call to propose; otherwise there is nothing left to report.
-      if (sole === null || recordsPlan.calls === undefined) {
-        return {
-          factory,
-          drafts: enabled.drafts,
-          ownerHistory: enabled.ownerHistory,
-          guard,
-          records,
-          ...(recordsNote ? { recordsNote } : {}),
-          state: 'already',
-          txs,
-        };
-      }
+    if (!needsDraftsEnable && (sole === true || sole === null || recordsPlan.calls === undefined)) {
+      // The drafts module is enabled, so the install is settled. A records write
+      // this key can send is the only thing left; a records failure is reported
+      // by `records` / `recordsNote` and never changes the state.
+      if (sole === true) await writeRecordsNow();
+      return {
+        factory,
+        drafts: enabled.drafts,
+        ownerHistory,
+        guard,
+        records,
+        ...(recordsNote ? { recordsNote } : {}),
+        state: 'already',
+        txs,
+      };
     }
 
-    // The ownership read failed and the Safe is not settled: nothing below can
-    // be decided (send or propose), so stop here and say why.
+    // The ownership read failed and the drafts module is not enabled: nothing
+    // below can be decided (send or propose), so stop here and say why.
     if (sole === null || owners === null) {
       return {
         ...current,
-        ownerHistory: historyModule,
+        ownerHistory,
+        guard,
         records: null,
         ...(recordsNote ? { recordsNote } : {}),
         state: txs.length > 0 ? 'pending-safe' : 'skipped',
@@ -1422,27 +1405,23 @@ export async function installAuthorContracts(
 
     // A multisig (or a Safe this key does not solely own) cannot take a self-call
     // from one signer: create what is permissionless (done above), then hand the
-    // owners every call to propose — the enables, the guard if it is still to
-    // do, and the records calls (create, enable), in that order.
+    // owners the calls still to propose — the drafts enable and the records
+    // calls (create, enable), in that order. No guard call: this install never
+    // sets one.
     if (!sole) {
-      const calls: SafeCall[] = toEnable.map((module) => enableModuleSafeTx(safe, module));
-      if (needsGuard) calls.push(guardSafeTx(safe, guard));
+      const calls: SafeCall[] = [];
+      if (needsDraftsEnable) calls.push(enableModuleSafeTx(safe, draftsModule));
       if (recordsPlan.calls) calls.push(...recordsPlan.calls);
-      const what = [
-        toEnable.length > 0 ? 'enable the modules' : null,
-        needsGuard ? 'install the guard' : null,
-      ]
-        .filter((part): part is string => part !== null)
-        .join(' and ');
       const proposal: InstallResult = {
         ...current,
-        ownerHistory: historyModule,
+        ownerHistory,
+        guard,
         records,
         ...(recordsNote ? { recordsNote } : {}),
         state: 'pending-safe',
         txs,
         note: `the Safe needs owner signatures (${String(owners.threshold)}-of-${String(owners.owners.length)}) for ${
-          what || 'the records calls'
+          needsDraftsEnable ? 'the drafts enable' : 'the records calls'
         } — propose the Safe transactions in safeTxs${recordsNote ? `; ${recordsNote}` : ''}`,
       };
       const lastCall = calls[calls.length - 1];
@@ -1453,53 +1432,29 @@ export async function installAuthorContracts(
       return proposal;
     }
 
-    for (const module of toEnable) {
-      out.log(`enabling module ${module} on ${safe}…`);
-      await send(safe, JSON.stringify(safeAbi), 'enableModule', [module]);
-    }
-
-    if (toEnable.length > 0) {
-      // The userOp hash proves nothing: require the module list to show them.
+    if (needsDraftsEnable) {
+      out.log(`enabling module ${draftsModule} on ${safe}…`);
+      await send(safe, JSON.stringify(safeAbi), 'enableModule', [draftsModule]);
+      // The userOp hash proves nothing: require the module list to show it.
       const afterEnable = await seam.readEnabled({ safe, rpcUrl });
-      const stillOff = toEnable.filter((module) => !includesAddress(afterEnable.modules, module));
-      if (stillOff.length > 0) {
+      if (!includesAddress(afterEnable.modules, draftsModule)) {
         const pendingNote = recordsPendingNote();
         return {
           ...current,
-          ownerHistory: historyModule,
+          ownerHistory,
+          guard,
           records,
           ...(pendingNote ? { recordsNote: pendingNote } : {}),
           state: 'pending-safe',
           txs,
-          note: `the enableModule transaction did not enable ${stillOff.join(', ')} on the Safe — it may have reverted; run again`,
+          note: `the enableModule transaction did not enable ${draftsModule} on the Safe — it may have reverted; run again`,
         };
       }
       enabled = afterEnable;
     }
 
-    // 4. the guard. `guardFor(module)` says what the module was MINTED with;
-    //    only the slot can prove what the Safe carries.
-    if (needsGuard) {
-      out.log(`installing the owner-history guard on ${safe}…`);
-      await send(safe, JSON.stringify(safeAbi), 'setGuard', [guard]);
-
-      const installed = await seam.readGuard({ safe, rpcUrl });
-      if (!sameAddress(installed, guard)) {
-        const pendingNote = recordsPendingNote();
-        return {
-          ...current,
-          ownerHistory: historyModule,
-          records,
-          ...(pendingNote ? { recordsNote: pendingNote } : {}),
-          state: 'pending-safe',
-          txs,
-          note: `the setGuard transaction did not install the guard (the Safe's guard slot is ${installed ?? 'empty'}) — it may have reverted; run again`,
-        };
-      }
-    }
-
-    // 5. the records module, now that the Safe is usable. Its own note, never a
-    //    new state: the drafts/owner-history install above already succeeded.
+    // The records module, now that the drafts module is enabled. Its own note,
+    // never a new state: the install itself already succeeded.
     await writeRecordsNow();
 
     // Record what the Safe enabled, not what the index claims: this is the list
@@ -1508,7 +1463,7 @@ export async function installAuthorContracts(
     return {
       factory,
       drafts: finalEnabled.drafts,
-      ownerHistory: finalEnabled.ownerHistory,
+      ownerHistory,
       guard,
       records,
       ...(recordsNote ? { recordsNote } : {}),
@@ -1518,15 +1473,17 @@ export async function installAuthorContracts(
   } catch (err) {
     // A bundler that refused, an encode error, a dead RPC mid-run: report the
     // state reached so far. With no re-read there is no proof of an install.
-    // The records report is whatever the run had already established — an
-    // address resolved before the failure survives, with a note for the rest.
+    // Only what the Safe was seen to carry is reported as installed.
     const stoppedNote =
       recordsNote ??
       (records === null
         ? 'the records module was not installed: the run stopped before the records factory could be read'
         : 'the records module was not confirmed: the run stopped before the records step finished');
     return {
-      ...index,
+      factory,
+      drafts: index.drafts,
+      ownerHistory: carried.ownerHistory,
+      guard: carried.guard,
       state: txs.length > 0 ? 'pending-safe' : 'skipped',
       txs,
       records,
@@ -1546,20 +1503,23 @@ export async function installAuthorContracts(
  *
  * The steps, in order:
  *
- *   1. Resolve the predicted drafts and owner-history addresses from the factory
- *      (`draftsModuleAddress(safe)` / `ownerHistoryModuleAddress(safe)`), and
- *      create whichever has no code yet.
+ *   1. Resolve the predicted drafts address from the factory
+ *      (`draftsModuleAddress(safe)`) and create it when it has no code yet.
+ *      The owner-history generation is resolved and created only when the Safe
+ *      already has an enabled history module: a Safe with none has nothing to
+ *      move and gets none.
  *   2. Absorb the old drafts log into the new drafts module, in pages of
  *      `ABSORB_PAGE_SIZE`: `absorb` is `onlySafe`, so every page is a userOp.
- *   3. `setGuard(newGuard)`.
- *   4. `enableModule` for both new modules.
+ *   3. `setGuard(newGuard)` — only when a history generation is being moved.
+ *   4. `enableModule` for the new modules (drafts always, history when moved).
  *   5. Disable the old modules. They stay on chain, abandoned: nothing is
  *      upgraded, nothing is deleted, and their logs remain readable by address.
  *
  * A guard in the slot is replaced only when it is this package's owner-history
  * guard for the old module — `G.safe() == safe`, `G.module() == old module`, and
  * the guard answers `type(Guard).interfaceId`. Any other guard is never replaced:
- * the run stops with a note naming the guard it found.
+ * the run stops with a note naming the guard it found. A Safe with no enabled
+ * history module migrates its drafts and leaves the guard slot untouched.
  *
  * A second run is a no-op: the guard in the slot is then the new one, both new
  * modules are enabled and the old ones are gone from the list.
@@ -1612,7 +1572,12 @@ export async function migrateAuthorContracts(
     guard: null,
   });
 
-  if (predicted.drafts === null || predicted.ownerHistory === null) {
+  // The drafts module is always migrated. The owner-history generation is
+  // migrated only when the Safe already carries one enabled: a fresh install
+  // has none, so there is nothing to move and nothing to create.
+  const migrateHistory = enabled.ownerHistory !== null;
+
+  if (predicted.drafts === null || (migrateHistory && predicted.ownerHistory === null)) {
     return {
       ...nothing({ drafts: enabled.drafts, ownerHistory: enabled.ownerHistory }),
       state: 'pending-safe',
@@ -1623,7 +1588,7 @@ export async function migrateAuthorContracts(
   // The prediction is known good from here on; two plain addresses keep that
   // narrowing, which a nullable object loses inside the closures below.
   const newDrafts: Address = predicted.drafts;
-  const newHistory: Address = predicted.ownerHistory;
+  const newHistory: Address | null = migrateHistory ? predicted.ownerHistory : null;
 
   let runner: Pick<SafeRunnerHandle, 'genericTx'> | undefined;
   const getRunner = async (): Promise<Pick<SafeRunnerHandle, 'genericTx'>> => {
@@ -1642,12 +1607,12 @@ export async function migrateAuthorContracts(
   };
 
   try {
-    // The slot guard is read and proved before any write: a foreign guard means
-    // the run touches nothing at all. The proof is also the only place the old
-    // history module's address comes from.
-    const slotGuard = await seam.readGuard({ safe, rpcUrl });
+    // The slot guard is read and proved before any write, when there is a
+    // history generation to move: a foreign guard means the run touches nothing
+    // at all. Without one, the guard slot is not this run's business.
+    const slotGuard = migrateHistory ? await seam.readGuard({ safe, rpcUrl }) : null;
     let oldOwnerHistory: Address | null = null;
-    if (slotGuard !== null) {
+    if (migrateHistory && slotGuard !== null) {
       // Replacing a guard is allowed only for this package's own guard of the
       // old module. Anything else stays, and the run says which guard it found.
       const proof = await proveInstalledGuard({ safe, guard: slotGuard, rpcUrl }, seam);
@@ -1662,13 +1627,15 @@ export async function migrateAuthorContracts(
       oldOwnerHistory = proof.module;
     }
 
-    // Create whichever predicted module has no code. The read-back is the code
-    // itself: a create is permissionless and CREATE2, so the address is known
-    // before the transaction and unchanged by it.
-    for (const [address, method] of [
+    // Create the predicted modules that have no code — the drafts module
+    // always, the owner-history module only when the Safe already carries one.
+    // The read-back is the code itself: a create is permissionless and CREATE2,
+    // so the address is known before the transaction and unchanged by it.
+    const creates: [Address, 'createDraftsModule' | 'createOwnerHistoryModule'][] = [
       [newDrafts, 'createDraftsModule'],
-      [newHistory, 'createOwnerHistoryModule'],
-    ] as const) {
+    ];
+    if (newHistory !== null) creates.push([newHistory, 'createOwnerHistoryModule']);
+    for (const [address, method] of creates) {
       if (await seam.readHasCode({ address, rpcUrl })) continue;
       out.log(`creating ${method} for ${safe}…`);
       await send(factory, JSON.stringify(AuthorFactory), method, [safe]);
@@ -1689,8 +1656,11 @@ export async function migrateAuthorContracts(
     // `createOwnerHistoryModule`, so on a first run the guard does not exist
     // until the loop above has run. A null here is the factory failing to record
     // its own module, not a missing install step.
-    const newGuard = await seam.readGuardFor({ factory, module: newHistory, rpcUrl });
-    if (newGuard === null) {
+    const newGuard =
+      newHistory === null
+        ? null
+        : await seam.readGuardFor({ factory, module: newHistory, rpcUrl });
+    if (newHistory !== null && newGuard === null) {
       return {
         ...nothing({ drafts: enabled.drafts, ownerHistory: enabled.ownerHistory }),
         state: 'pending-safe',
@@ -1699,24 +1669,29 @@ export async function migrateAuthorContracts(
       };
     }
 
-    const guardMove = !sameAddress(slotGuard, newGuard);
+    const guardMove =
+      newHistory !== null && newGuard !== null && !sameAddress(slotGuard, newGuard);
 
     const enabledHas = (module: Address) => includesAddress(enabled.modules, module);
     const toEnable: Address[] = [];
     if (!enabledHas(newDrafts)) toEnable.push(newDrafts);
-    if (!enabledHas(newHistory)) toEnable.push(newHistory);
+    if (newHistory !== null && !enabledHas(newHistory)) toEnable.push(newHistory);
 
     // Every enabled module that answers a role and is not the predicted one is a
     // previous generation: disabled below, never reused, never upgraded.
     const staleDrafts = enabled.byRole.drafts.filter((module) => !sameAddress(module, newDrafts));
-    const staleHistory = enabled.byRole.ownerHistory.filter(
-      (module) => !sameAddress(module, newHistory),
-    );
+    const staleHistory =
+      newHistory === null
+        ? []
+        : enabled.byRole.ownerHistory.filter((module) => !sameAddress(module, newHistory));
     const replacements = [...staleDrafts, ...staleHistory];
-    // The absorb source: the newest old drafts module, and only on the run that
-    // moves the guard — a repeat must not copy the log twice.
-    const absorbFrom = guardMove ? (staleDrafts[staleDrafts.length - 1] ?? null) : null;
-    if (oldOwnerHistory === null) {
+    // The absorb source: the newest old drafts module, and only on the first
+    // run — a repeat must not copy the log twice. With a history generation the
+    // guard move marks that first run; without one, the new drafts module not
+    // being enabled yet does.
+    const firstDraftsRun = newHistory !== null ? guardMove : !enabledHas(newDrafts);
+    const absorbFrom = firstDraftsRun ? (staleDrafts[staleDrafts.length - 1] ?? null) : null;
+    if (newHistory !== null && oldOwnerHistory === null) {
       oldOwnerHistory = staleHistory[staleHistory.length - 1] ?? null;
     }
 
@@ -1752,7 +1727,7 @@ export async function migrateAuthorContracts(
         for (const page of pages)
           calls.push(absorbSafeTx(newDrafts, absorbFrom, page.offset, page.limit));
       }
-      if (guardMove) calls.push(guardSafeTx(safe, newGuard));
+      if (guardMove && newGuard !== null) calls.push(guardSafeTx(safe, newGuard));
       for (const module of toEnable) calls.push(enableModuleSafeTx(safe, module));
       for (const pair of disablePairs(enabled.modules, replacements)) {
         calls.push(disableModuleSafeTx(safe, pair.prev, pair.module));
@@ -1800,7 +1775,7 @@ export async function migrateAuthorContracts(
       }
     }
 
-    if (guardMove) {
+    if (guardMove && newGuard !== null) {
       out.log(`replacing the guard on ${safe} with ${newGuard}…`);
       await send(safe, JSON.stringify(safeAbi), 'setGuard', [newGuard]);
       const installed = await seam.readGuard({ safe, rpcUrl });

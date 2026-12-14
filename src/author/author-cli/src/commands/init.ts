@@ -2,8 +2,10 @@
 // s2s author init — deploy the author Safe and install the author contracts.
 //
 // 0xobsidian's `newAuthor` deploys the author Safe on Base on first use, then
-// installs the modules the author needs (drafts, owner history, guard, and the
-// protocol's records module, which holds the bio only).
+// installs the modules the author needs (the drafts module and the protocol's
+// records module, which holds the bio only). It does not install the
+// owner-history module or its guard: a Safe that already carries them keeps
+// them and this command reports them.
 // Headless, that is an explicit step: predict (author address), initialize,
 // install. Idempotent — running it again on a live Safe with the contracts
 // already on it reports and exits.
@@ -135,10 +137,10 @@ async function installContracts(
       );
     } else {
       // `pending-safe` is not "undeployed": core returns it for a Safe the key
-      // does not solely own, one already carrying a guard that is not ours, or a
-      // transaction that may have reverted. The note says which, and it must be
-      // the thing we print. Only the multisig case carries a call to propose.
-      const note = result.note ?? 'the Safe owners must install the guard';
+      // does not solely own, or a self-call that may have reverted. The note
+      // says which, and it must be the thing we print. Only the multisig case
+      // carries a call to propose.
+      const note = result.note ?? 'the Safe owners must enable the drafts module';
       const calls = result.safeTxs?.length ?? (result.safeTx ? 1 : 0);
       out.log(calls > 0 ? `${note} — the calls to propose are below` : note);
     }
@@ -222,7 +224,7 @@ export function initContractsLines(report: ContractsReport): string[] {
       : report.state === 'already'
         ? 'already installed'
         : report.state === 'pending-safe'
-          ? `pending — ${report.note ?? 'the Safe owners must install the guard'}`
+          ? `pending — ${report.note ?? 'the Safe owners must enable the drafts module'}`
           : 'skipped (re-run `s2s author init` once the cause is fixed)';
   const lines = [`contracts   : ${state}`];
   if (report.state === 'skipped') return lines;
