@@ -165,13 +165,13 @@ absent from the public docs.
 ## The name a listing shows
 
 A v2 manuscript may carry `label`, a short name its author wrote that sits outside the digest
-(ADR-003). `toBody` carries it into template data through `publicLabel(specVersion, label)`: v2
-only, a non-blank string, trimmed, and no key at all when there is none. That gives a template a
-name for an item whose title is inside the ciphertext; a plaintext item carries both, its `label`
-and its real `title`. A v1 public part yields no label, because those bytes are frozen. The press
-does not substitute a genesis id for a missing label — the template data always has `id`, and a
-displayer that wants the fallback resolves `label ?? genesis` itself. No press decision may key on
-a label: it is unsigned, so any relayer can rewrite it.
+(ADR-003). It names the manuscript in the author's drafts list and the publication's offer
+rows, which read it from their own records. It is never given to a render: `toBody` and
+`mergeDecrypted` carry no label, so a template has no label to show, and a collection filter
+naming `label` is a `config:` error rather than a filter that matches nothing. The stored item
+and its parsing schema still carry the label. The press does not substitute a genesis id for a
+missing label — displayers that want the fallback resolve `label ?? genesis` themselves. No
+press decision may key on a label: it is unsigned, so any relayer can rewrite it.
 
 ## Gaps without a proposal
 

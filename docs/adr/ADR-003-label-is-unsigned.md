@@ -31,6 +31,10 @@ The writer keeps a trimmed, non-blank string and writes the key only when there 
 blank, a null, a number or an object is no label: the key is absent, and the item still
 verifies. A v1 item never carries one; its bytes are frozen.
 
+The label is never given to a render or a collection filter. `toBody` and `mergeDecrypted`
+carry no label, and a filter naming it fails with the config error rather than matching
+nothing. A publication reads the label from its offer row, the author from the drafts row.
+
 ## Alternatives rejected
 
 - **A signed `title` on the public part.** A different type hash, hence a new struct name, a

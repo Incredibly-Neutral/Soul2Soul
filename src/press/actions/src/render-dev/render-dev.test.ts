@@ -243,6 +243,77 @@ describe('render-dev: collections', () => {
   });
 });
 
+describe('render-dev: the public label never reaches a page', () => {
+  it('strips a label injected on the dev body', async () => {
+    const res = await main({
+      ...baseInput,
+      body: { ...baseInput.body, label: 'Field notes' },
+      templateSource: `<h1>{{label}}</h1>`,
+    });
+    expect(res.ok).toBe(true);
+    expect((res as any).html).toContain('<h1></h1>');
+    expect((res as any).html).not.toContain('Field notes');
+  });
+
+  it('strips a label injected on a pre-built collection item', async () => {
+    const res = await main({
+      ...baseInput,
+      templateConfig: {
+        ...baseInput.templateConfig,
+        collections: [{ slug: 'latest' }],
+      },
+      collections: { latest: [{ id: 'x', title: 'Prebuilt', label: 'Field notes' }] },
+      templateSource: `<ul>{{#each collections.latest}}<li>{{label}}</li>{{/each}}</ul>`,
+    });
+    expect(res.ok).toBe(true);
+    expect((res as any).html).toContain('<li></li>');
+    expect((res as any).html).not.toContain('Field notes');
+  });
+
+  it('strips a label injected on an allDeals item', async () => {
+    const res = await main({
+      ...baseInput,
+      templateConfig: {
+        ...baseInput.templateConfig,
+        collections: [{ slug: 'latest' }],
+      },
+      allDeals: [{ id: 'x', title: 'Deal', label: 'Field notes' }],
+      templateSource: `<ul>{{#each collections.latest}}<li>{{label}}</li>{{/each}}</ul>`,
+    });
+    expect(res.ok).toBe(true);
+    expect((res as any).html).toContain('<li></li>');
+    expect((res as any).html).not.toContain('Field notes');
+  });
+
+  it('refuses a label filter over injected pre-built collections', async () => {
+    const res = await main({
+      ...baseInput,
+      templateConfig: {
+        ...baseInput.templateConfig,
+        collections: [{ slug: 'latest', filters: [{ label: 'Field notes' }] }],
+      },
+      collections: { latest: [{ id: 'x', title: 'Prebuilt' }] },
+      templateSource: `<ul>{{#each collections.latest}}<li>{{title}}</li>{{/each}}</ul>`,
+    });
+    expect(res.ok).toBe(false);
+    expect((res as any).error).toMatch(/config: collection "latest" filters on "label"/);
+  });
+
+  it('refuses a label filter over injected allDeals', async () => {
+    const res = await main({
+      ...baseInput,
+      templateConfig: {
+        ...baseInput.templateConfig,
+        collections: [{ slug: 'latest', filters: [{ label: 'Field notes' }] }],
+      },
+      allDeals: [{ id: 'x', title: 'Prebuilt' }],
+      templateSource: `<ul>{{#each collections.latest}}<li>{{title}}</li>{{/each}}</ul>`,
+    });
+    expect(res.ok).toBe(false);
+    expect((res as any).error).toMatch(/config: collection "latest" filters on "label"/);
+  });
+});
+
 describe('render-dev: output shape', () => {
   it('returns ActionResult-shaped { ok, action, html, trace } with no CIDs/signature', async () => {
     const res = await main(baseInput);
@@ -257,21 +328,5 @@ describe('render-dev: output shape', () => {
     expect(r.data).toBeUndefined();
     expect(r.cid).toBeUndefined();
     expect(r.signature).toBeUndefined();
-  });
-});
-
-describe('render-dev: the public label', () => {
-  it('passes an injected public label through to the template unchanged', async () => {
-    // The dev input schema is a passthrough over the dev-shaped body, so a label
-    // an editor carries (a listing name for an encrypted manuscript, whose title
-    // is inside the ciphertext) is not stripped on the preview path. Blank is no
-    // label; these fixtures are well-formed, so the value arrives verbatim.
-    const res = await main({
-      ...baseInput,
-      body: { ...baseInput.body, label: 'Field notes', title: undefined },
-      templateSource: `<h1>{{label}}</h1>`,
-    });
-    expect(res.ok).toBe(true);
-    expect((res as any).html).toContain('<h1>Field notes</h1>');
   });
 });

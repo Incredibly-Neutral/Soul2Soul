@@ -5,7 +5,6 @@ import {
   fetchByPublicationDetailed,
   getAgreements,
   getLatestEntry,
-  publicLabel,
   toBody,
   verifyDecryptedBody,
   type Entry,
@@ -63,26 +62,8 @@ export interface S2SBodyIdentity {
   mediaType?: string;
 }
 
-/**
- * The public, UNSIGNED label a manuscript carries (see S2SPublicContentV2).
- *
- * Declared LOCALLY for the same reason as {@link S2SBodyIdentity}: the shared
- * body types are out of scope here. It is NOT identity — it is absent from the
- * EIP-712 struct, so it never changes an item's objectId — but it does belong
- * to the item's public part, which is the only place the
- * name of an encrypted manuscript can be read before decryption. Absent means
- * the genesis id, resolved by whoever displays it.
- *
- * The VALUE is normalised in one place, module.factory's `publicLabel` — v2
- * envelope, non-blank, trimmed — so `mergeDecrypted` below re-applies the rule
- * `toBody` used instead of trusting a hand-built body.
- */
-export interface S2SBodyLabel {
-  label?: string;
-}
-
-export type S2SBodyPlainWithIdentity = S2SBodyPlain & S2SBodyIdentity & S2SBodyLabel;
-export type S2SBodyEncryptedWithIdentity = S2SBodyEncrypted & S2SBodyIdentity & S2SBodyLabel;
+export type S2SBodyPlainWithIdentity = S2SBodyPlain & S2SBodyIdentity;
+export type S2SBodyEncryptedWithIdentity = S2SBodyEncrypted & S2SBodyIdentity;
 
 /** Copy only the identity fields that are actually present (never fabricate). */
 const copyIdentity = (body: S2SBodyIdentity): S2SBodyIdentity => {
@@ -99,11 +80,6 @@ export const mergeDecrypted = (
   body: S2SBodyEncryptedWithIdentity,
   decrypted: any,
 ): S2SBodyPlainWithIdentity => {
-  // Carried over from the encrypted body, never from the plaintext: the label is
-  // public metadata, and the body map that decrypts into `title` knows nothing
-  // about it. Public wins if the decrypted object claims one too. Exactly the
-  // rule toBody applied (publicLabel), so the value cannot change form here.
-  const label = publicLabel(body.specVersion, body.label);
   return {
     id: body.id,
     author: body.author,
@@ -117,7 +93,6 @@ export const mergeDecrypted = (
     attributes: body.attributes,
     publication: body.publication,
     ...copyIdentity(body),
-    ...(label !== undefined ? { label } : {}),
     // A folder bundle opens into its members here: the plaintext's collection
     // document rides onto the flat body so the render path can expand it. A
     // page has no collection, and then no key is emitted.
@@ -270,8 +245,14 @@ export const buildTemplateData = (
 ) => {
   const path = createPath(body, templateConfig, localePaths);
 
+  // A public label is a drafts/offer-row name, never page content. `toBody`
+  // emits none, but a dev caller can inject a body that carries one; strip it
+  // here so no template data ever has a label key.
+  const renderBody = { ...body };
+  delete renderBody.label;
+
   return {
-    ...body,
+    ...renderBody,
     gateway: protocolInfo?.gateway,
     path,
     custom: body.custom || {},
@@ -381,6 +362,27 @@ export const initTemplateData = async (
 };
 
 /**
+ * Refuse a collection filter that names `label`, before any item is examined.
+ *
+ * `label` is public but unsigned, and it is deliberately absent from every
+ * rendered body: a drafts listing and a publication's offer rows read it from
+ * their own records. A filter on it compares undefined against a value and
+ * drops every item, so it is a config error, not an empty collection. Every
+ * path that reads `filters` calls this first, including one that injects
+ * pre-built collections and never runs the filter itself.
+ */
+export const assertNoLabelFilter = (collection: any): void => {
+  if (collection?.filters === undefined) return;
+  for (const filter of collection.filters) {
+    if (Object.prototype.hasOwnProperty.call(filter, 'label')) {
+      throw new Error(
+        `config: collection "${String(collection.slug ?? '')}" filters on "label", which no rendered body carries`,
+      );
+    }
+  }
+};
+
+/**
  * PURE collection filter: applies one collection's `filters` to an injected
  * `allDeals[]` array. No chain, no fetch. Shared by production
  * `fetchCollections` and the dev render action (which injects `allDeals[]` or
@@ -388,6 +390,8 @@ export const initTemplateData = async (
  */
 export const filterCollection = (allDeals: any[], collection: any): any[] => {
   let results = allDeals;
+
+  assertNoLabelFilter(collection);
 
   if (collection.filters !== undefined) {
     results = results.filter((item: any) =>
@@ -421,7 +425,6 @@ const PUBLIC_BODY_KEYS = new Set([
   'tags',
   'attributes',
   'publication',
-  'label',
 ]);
 
 /**
@@ -778,6 +781,11 @@ export const fetchCollections = async (
   drift: CollectionsDrift | null;
   skips: CollectionSkip[];
 }> => {
+  // Refuse a label filter before any chain read, decrypt or item inspection:
+  // the encrypted path used to defer it (passesPublicFilters treated label as
+  // a private key) and the injected-collections dev path never ran a filter.
+  for (const collection of templateConfig.collections || []) assertNoLabelFilter(collection);
+
   const collections: any = {};
   let drift: CollectionsDrift | null = null;
   let skips: CollectionSkip[] = [];

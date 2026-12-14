@@ -1105,7 +1105,6 @@ describe('fetchCollections: encrypted items and private-field filters', () => {
     tags: ['news'],
     attributes: {},
     publication: 'pub',
-    label: 'Cipher',
     encryption: true,
     content: 'ciphertext',
     ...overrides,
@@ -1150,6 +1149,37 @@ describe('fetchCollections: encrypted items and private-field filters', () => {
       [{ slug: 'posts', filters: [{ title: 'Secret Title' }] }],
     );
     expect(result.collections.posts.map((i: any) => i.id)).toEqual(['g-match']);
+  });
+});
+
+// ============================================================================
+// fetchCollections: a label filter is a config error, not an empty list.
+//
+// `label` is absent from every rendered body, so the refusal must happen before
+// the chain read, the decrypt and the per-item filter. In particular the
+// encrypted branch's passesPublicFilters treats it as deferred, which used to
+// let the error surface only after decryption.
+// ============================================================================
+
+describe('fetchCollections: a label filter is refused before any read', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('throws the config error before fetching or decrypting anything', async () => {
+    await expect(
+      fetchCollections(
+        { collections: [{ slug: 'posts', filters: [{ label: 'Field notes' }] }] } as any,
+        'module',
+        ['rpc'],
+        'gateway',
+        undefined,
+      ),
+    ).rejects.toThrow(/config: collection "posts" filters on "label"/);
+
+    expect(fetchByPublicationDetailed).not.toHaveBeenCalled();
+    expect(fetchByPublicationWithSkips).not.toHaveBeenCalled();
+    expect(catFile).not.toHaveBeenCalled();
   });
 });
 
