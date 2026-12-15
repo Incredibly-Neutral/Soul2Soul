@@ -26,21 +26,21 @@ flowchart TD
   job(["job: genesis, path, template config"])
   manifest["read the manifest"]
   discover["discover the publication module"]
-  mode{"preview?"}
-  offered{"isOffered?"}
-  ownDraft{"isCallerAuthor()?"}
+  mode{"preview"}
+  offered{"isOffered"}
+  ownDraft{"isCallerAuthor()"}
   previewGate{"canPreview"}
   publishGate{"canPublish"}
-  outOfForce{"hasAgreement?"}
-  callerAuthor{"isCallerAuthor()?"}
+  outOfForce{"hasAgreement"}
+  callerAuthor{"isCallerAuthor()"}
   refuse(["render refused<br/>no page, path untouched"])
   fetch["fetch the item by CID"]
   config["read the config<br/>record or named CID"]
-  itemGate{"item readable?<br/>hasAgreement, or canPreview for an offer"}
+  itemGate{"item readable<br/>hasAgreement, or canPreview for an offer"}
   decrypt["decrypt through Lit<br/>when the body is sealed"]
   hash{"plaintext matches<br/>the item's hash"}
   fail(["page fails<br/>no page stored"])
-  revoked{"offer ended?<br/>publish hasAgreement, preview canRead"}
+  revoked{"offer ended<br/>publish hasAgreement, preview canRead"}
   remove(["path returned for removal"])
   layout["lay out the page<br/>template and config"]
   colophon["insert the colophon<br/>sign under the PKP"]
