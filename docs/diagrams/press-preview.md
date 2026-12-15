@@ -10,9 +10,11 @@ flowchart TD
   ownDraft{"isCallerAuthor()"}
   refuse(["render refused<br/>no page, path untouched"])
   fetch["fetch the body by CID"]
+  config["read the config<br/>record or named CID"]
+  sealed{"body sealed"}
+  decryptBody["decrypt through Lit"]
   bodyHash{"body hashes to<br/>its plaintextHash"}
   fail(["page fails<br/>no page stored"])
-  config["read the config<br/>record or named CID"]
   revoked{"isOffered"}
   remove(["path returned for removal"])
   layout["lay out the page<br/>template and config"]
@@ -36,9 +38,11 @@ flowchart TD
   previewGate -->|"no"| refuse
   ownDraft -->|"yes"| fetch
   ownDraft -->|"no"| refuse
-  fetch --> bodyHash
+  fetch --> config --> sealed
+  sealed -->|"yes"| decryptBody --> bodyHash
+  sealed -->|"no"| bodyHash
   bodyHash -->|"no"| fail
-  bodyHash -->|"yes"| config --> revoked
+  bodyHash -->|"yes"| revoked
   revoked -->|"no"| remove
   revoked -->|"yes"| fetchItem
   fetchItem --> agreement
