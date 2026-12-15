@@ -28,14 +28,22 @@ Off chain:
 
 ## The gates
 
-- `canPublish` — the module's `canPublish`.
-- `canAuthor` — the Safe's modules, the drafts `authorOf` naming that Safe, the drafts `blocksOf` for the block, the proof verified. `isCallerAuthor` is the same answer as a yes or no; `canAuthorVerdict` keeps the block and the modules with it.
-- `canRead` — the module's `canRead`, then `canAuthor`, then the reader's own proof.
-- `canReview` — the module's `canReview`, then the reviewer's own proof.
+Five gates and the author question, as [the gates](../prototype/gates.md) describes them:
+
+- `canPublish` — the module's `canPublish`, and the author Safe's proof, both required.
+- `canAuthor` — the Safe's modules, the drafts `authorOf` naming that Safe, the drafts `blocksOf` for the block, the proof verified. `isCallerAuthor` is this question answered yes or no; `canAuthorVerdict` keeps the block and the modules with it.
+- `canRead` — the module's `canRead`, then `canAuthor` for the author path, then the reader's own proof.
+- `canReview` — the module's `canReview` for a bare address, no proof, because a reviewer is admitted by the publication itself.
 - `canPreview` — `canReview`, `hasAgreement` and `hasOffer` together, then the author path from `authorOf`, `safe` and `canAuthor`, then the publication Safe's proof.
-- `isOffered` — `safe()`, then `canRead(genesis, that Safe)`.
-- `isOutOfForce` — `hasAgreement` false.
 - `canReset` — the publication Safe's proof, no chain read.
+
+## Checks the press makes
+
+These are not gates. Each asks one block, or asks a gate about a page rather than about a caller.
+
+- `isOffered` — `safe()`, then `canRead(genesis, that Safe)`, so an agreement or an open offer.
+- `isOutOfForce` — `hasAgreement` false.
+- `isCallerAuthor` — `canAuthor`, asked for one manuscript by the press, answered yes or no.
 - `verifyProvenance` — `ecrecover` over the page hash, no chain read.
 - `verifyPathAvailable` — `hasAgreement` of the page already at the path.
 - `verifyRevocable` — `hasAgreement` of the page being removed.
