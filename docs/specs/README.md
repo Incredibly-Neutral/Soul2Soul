@@ -93,8 +93,9 @@ own area.
 - `system/SPEC-shared.md` — types, validation, the render orchestration, `cid-view`
 - `SUMMARY.md` — the protocol and the pipeline end to end, enough to write a proposal without
   re-reading everything
-- `../diagrams/press-gates.md` — render and update followed step by step, from job to page,
-  from job list to the name, with each gate where it runs
+- `../diagrams/press-gates.md` — the press flow index, and what the runs share
+- `../diagrams/press-publish.md`, `press-preview.md`, `press-update.md` — each run followed step by
+  step, from job to result, with each gate where it runs
 - `author/` — nine invariants, ADR-001..003, RFC-001..002, RFC-003, RFC-004; branches:
   `identity`, `publishing`, `shared`, `hosts`, `cli`, `nvim`, `vscode`, `drafts`
 - `publication/` — thirteen invariants, two additions, five gaps; branches: `account`,
