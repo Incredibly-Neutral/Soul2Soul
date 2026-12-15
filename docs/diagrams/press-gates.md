@@ -6,6 +6,7 @@ the name, or a refusal. The gates sit where they run.
 - [publish](press-publish.md) — one manuscript into one page, against an agreement.
 - [preview](press-preview.md) — one manuscript shown to one caller, nothing written.
 - [update](press-update.md) — a job list into a site, and the name moved.
+- [gates to methods](press-gate-map.md) — every gate and the contract methods it reads, in order.
 
 ## What the runs share
 
