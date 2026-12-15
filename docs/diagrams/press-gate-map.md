@@ -26,7 +26,7 @@ Off chain:
 
 - `ecrecover` over `authDigest()`
 
-## The four gates
+## Identity gates
 
 The paper opens a manuscript in four places: to its author, to a publication's reviewers, to the
 renderer, and to a reader behind monetization. Eight guarantees (GATES-1 to GATES-8) say what must
@@ -39,19 +39,22 @@ hold around them; they are not gates.
 
 `canReset` is this implementation's addition: the publication Safe's proof, no chain read.
 
-## The deal reads
+## Status gates
 
-These say what state the deal is in, not who the caller is.
+These ask what state a manuscript is in, not who the caller is.
 
 - `hasAgreement(genesis)`, `hasOffer(genesis)` on the module.
-- `isOffered` — `safe()`, then `canRead(genesis, that Safe)`.
+- `isOffered` — `safe()`, then `canRead(genesis, that Safe)`, so an agreement or an open offer.
+- `isOutOfForce` — `hasAgreement` false, the same read with the other answer.
 
-## The checks the press makes
+## Page checks
 
-- `isOutOfForce` — `hasAgreement` false.
-- `verifyProvenance` — `ecrecover` over the page hash, no chain read.
-- `verifyPathAvailable` — `hasAgreement` of the page already at the path.
-- `verifyRevocable` — `hasAgreement` of the page being removed.
+The press's own questions about the tree. They name no right and admit no caller: a page either
+verifies or it does not, a path either is free or it is not.
+
+- `verifyProvenance` — the page's schema signature recovers to the press's PKP over a JCS payload, the HTML body hashes to `encoding.sha256`, and `identifier` is the genesis the job named. No chain read.
+- `verifyPathAvailable` — the page already at the path carries no agreement, or belongs to the same genesis.
+- `verifyRevocable` — the page being removed carries no agreement, so removing it repairs the site rather than taking a live manuscript down.
 
 The module is `src/publication/contracts/src/S2SPublicationModuleV0_1.sol`, the drafts log
 `src/author/contracts/src/DraftsModuleV2.sol`, and the gates `src/shared/src/gates/`.
