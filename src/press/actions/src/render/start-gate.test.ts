@@ -202,20 +202,40 @@ describe('render start gate — publish', () => {
 });
 
 describe('render start gate — preview', () => {
-  it('refuses an id the publication was never offered, without asking canPreview', async () => {
-    // A genesis the publication was once offered and no longer is (retracted or
-    // rejected) has nothing to preview. isOffered refuses it before any
-    // canPreview module read.
+  it('admits an id the publication was never offered when it is the caller\'s own draft', async () => {
+    // An author previews a manuscript before offering it. The publication has
+    // nothing to say, so the drafts log answers: authorOf(genesis) must name the
+    // caller's Safe and the proof must be that Safe's.
+    vi.mocked(isOffered).mockResolvedValue(false);
+    vi.mocked(canAuthorVerdict).mockResolvedValue({ ok: true } as any);
+
+    await result(true);
+
+    expect(vi.mocked(isOffered)).toHaveBeenCalledWith(GENESIS, PUBLICATION_MODULE, [
+      'https://rpc.l2',
+    ]);
+    expect(vi.mocked(canPreview)).not.toHaveBeenCalled();
+    expect(vi.mocked(canAuthorVerdict)).toHaveBeenCalledWith(
+      GENESIS,
+      expect.anything(),
+      expect.anything(),
+      DIGEST,
+      expect.any(Function),
+    );
+    expect(vi.mocked(fetchById)).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an id the publication was never offered and the caller did not author', async () => {
+    // A retracted or rejected offer leaves nothing to preview, and another
+    // author's genesis is not in the caller's drafts log.
     vi.mocked(isOffered).mockResolvedValue(false);
     vi.mocked(canPreview).mockResolvedValue(true);
+    vi.mocked(canAuthorVerdict).mockResolvedValue({ ok: false } as any);
 
     const out = await result(true);
 
     expect(out.ok).toBe(false);
     expect(out.error).toBe(REFUSAL);
-    expect(vi.mocked(isOffered)).toHaveBeenCalledWith(GENESIS, PUBLICATION_MODULE, [
-      'https://rpc.l2',
-    ]);
     expect(vi.mocked(canPreview)).not.toHaveBeenCalled();
     expect(vi.mocked(fetchById)).not.toHaveBeenCalled();
   });

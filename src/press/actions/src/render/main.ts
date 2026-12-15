@@ -285,11 +285,13 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
     // serves the author of content the site has carried, so out-of-force +
     // authored admits them.
     //
-    // A preview asks isOffered first: a genesis the publication was never
-    // offered, or whose offer has ended by retraction or rejection, has nothing
-    // to preview. Only an offered genesis (open offer or agreement) reaches
-    // canPreview, which then judges the caller. isOffered is one read pair and
-    // costs no canPreview module reads, so the refusal is the cheap path.
+    // A preview asks isOffered first. An offered genesis (open offer or
+    // agreement) goes to canPreview, which judges the caller. A genesis the
+    // publication was never offered is a draft, and only its author may open
+    // it: the caller's own drafts log must name the genesis through
+    // authorOf(genesis) and the proof must be that Safe's. That is the case
+    // where an author previews a manuscript before offering it. An id whose
+    // offer has ended answers neither, and is refused.
     //
     // The individual collection items are not caller-gated again: their decrypt
     // admits an agreed genesis for everyone (GATES-3), and a preview item under
@@ -298,9 +300,9 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
     let admitted: boolean;
     if (preview) {
       const offered = await isOffered(toBytes32Id(admissionId), publicationModule, rpcs?.L2);
-      admitted =
-        offered &&
-        (await canPreview(admissionId, publicationModule, proof, digest, verifyProof, rpcs?.L2));
+      admitted = offered
+        ? await canPreview(admissionId, publicationModule, proof, digest, verifyProof, rpcs?.L2)
+        : (await canAuthorVerdict(admissionId, authorSafeAddress, proof, digest, verifyProof)).ok;
     } else {
       admitted = await canPublish(
         authorSafeAddress,

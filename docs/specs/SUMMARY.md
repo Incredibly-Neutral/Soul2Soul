@@ -160,9 +160,9 @@ revoked. The manifest advertises `capabilities.offerPreview` beside `unsignedRen
 ignores it and the safe-app requires it for an offer row.
 
 **Decrypt gate.** A publish decrypts through `hasAgreement(genesis)`, the renderer's GATES-3. A
-preview admits its caller once against the id it was asked to render: `isOffered` first, and an id
-it was never offered is refused, as is one whose offer has ended, while an offered one needs
-`canPreview`. It then decrypts each item through `hasAgreement`, so an agreed item is public to
+preview admits its caller once against the id it was asked to render: `isOffered` first, where an
+offered id needs `canPreview`, an id never offered is admitted only for its own author from the
+drafts log, and an id whose offer has ended is refused. It then decrypts each item through `hasAgreement`, so an agreed item is public to
 every author, and falls through to `canPreview` for an offer. `canPreview` requires the genesis to sit under an
 agreement or an offer on every path: a
 listed reviewer; the publication Safe itself; or the manuscript's author, whom the module's

@@ -10,9 +10,10 @@ Read with [gates](../specs/gates/SPEC-gates.md) and [press](../specs/press/SPEC-
 
 The job names a manuscript by genesis, the path it belongs at, and the template config to use.
 Render reads the manifest first, then the module the publication's name resolves to. A preview
-asks `isOffered`, and a no refuses the run, while a yes goes to `canPreview`; a publish asks
-`canPublish` and, when that refuses, admits the author only if the genesis is out of force and
-`canAuthorVerdict` names that Safe. A refusal ends the run with no page.
+asks `isOffered`: an offered manuscript goes to `canPreview`, and one it was never offered goes to
+`canAuthorVerdict`, which admits the author of the caller's own draft and refuses anything else; a
+publish asks `canPublish` and, when that refuses, admits the author only if the genesis is out of
+force and `canAuthorVerdict` names that Safe. A refusal ends the run with no page.
 
 ```mermaid
 flowchart TD
@@ -21,6 +22,7 @@ flowchart TD
   discover["discover the publication module"]
   mode{"preview?"}
   offered{"isOffered?"}
+  ownDraft{"the caller's own draft?<br/>authorOf(genesis) names its Safe"}
   previewGate{"canPreview"}
   publishGate{"canPublish"}
   fallback{"out of force,<br/>and canAuthorVerdict names the Safe"}
@@ -42,7 +44,9 @@ flowchart TD
   mode -->|"yes"| offered
   mode -->|"no"| publishGate
   offered -->|"yes"| previewGate
-  offered -->|"no"| refuse
+  offered -->|"no"| ownDraft
+  ownDraft -->|"yes"| fetch
+  ownDraft -->|"no"| refuse
   previewGate -->|"yes"| fetch
   previewGate -->|"no"| refuse
   publishGate -->|"yes"| fetch
@@ -63,6 +67,7 @@ flowchart TD
 | job → read the manifest | `src/press/actions/src/render/main.ts:214` |
 | → discover the publication module | `src/press/actions/src/render/main.ts:261`, `src/press/actions/src/libs/module.factory.ts` |
 | preview: isOffered | `src/press/actions/src/render/main.ts:303`, `src/press/actions/src/libs/gates.ts:201-211` |
+| preview: the caller's own draft | `src/press/actions/src/render/main.ts:306`, `src/shared/src/gates/index.ts:358` |
 | preview: canPreview | `src/press/actions/src/render/main.ts:306`, `src/shared/src/gates/index.ts:559` |
 | publish: canPublish | `src/press/actions/src/render/main.ts:308`, `src/shared/src/gates/index.ts:219` |
 | publish: out of force, canAuthorVerdict | `src/press/actions/src/render/main.ts:317`, `:325`, `src/shared/src/gates/index.ts:384` |
@@ -103,7 +108,7 @@ flowchart TD
   pathGate{"verifyPathAvailable:<br/>same genesis, or no agreement<br/>on the occupying one"}
   cp["copy the page into the tree"]
   skip["leave the path as it is"]
-  removals["for each path to remove:<br/>accept a replacedBy genesis<br/>in the job set, else verifyRevocable"]
+  removals["for each path to remove:<br/>a replacedBy genesis in the job set,<br/>else verifyRevocable"]
   revoke["the path is left out<br/>of the new tree"]
   kept["the path stays:<br/>an agreement is active"]
   tree["copy the previous root,<br/>assets and root txt files"]
