@@ -47,10 +47,11 @@ These ask what state a manuscript is in, not who the caller is.
 - `isOffered` — `safe()`, then `canRead(genesis, that Safe)`, so an agreement or an open offer.
 - `isOutOfForce` — `hasAgreement` false, the same read with the other answer.
 
-## Page checks
+## Tree checks
 
-The press's own questions about the tree. They name no right and admit no caller: a page either
-verifies or it does not, a path either is free or it is not.
+The press's own questions about the site: a filesystem of paths over a Merkle root, which is also
+the sitemap. They name no right and admit no caller. A page either verifies or it does not, a path
+either is free or it is not.
 
 - `verifyProvenance` — the page's schema signature recovers to the press's PKP over a JCS payload, the HTML body hashes to `encoding.sha256`, and `identifier` is the genesis the job named. No chain read.
 - `verifyPathAvailable` — the page already at the path carries no agreement, or belongs to the same genesis.
