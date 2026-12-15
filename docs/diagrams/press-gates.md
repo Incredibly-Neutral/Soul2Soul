@@ -12,13 +12,14 @@ The job names a manuscript by genesis, the path it belongs at, and the template 
 Render reads the manifest first, then the module the publication's name resolves to. A preview asks
 `isOffered`: an offered manuscript goes to `canPreview`, and one it was never offered goes to
 `isCallerAuthor`, which admits the caller's own draft and refuses anything else. A publish asks
-`canPublish`; when that refuses, the caller is admitted only if no agreement covers the manuscript
-and `isCallerAuthor` holds. A refusal ends the run with no page.
+`canPublish`; when that refuses, the caller is admitted only if `hasAgreement` reads false and
+`isCallerAuthor` holds. A refusal ends the run with no page.
 
 `isCallerAuthor` is the caller's own drafts log recording the genesis as theirs, and the caller's
 proof verifying. It is not `isOffered`: that asks whether the manuscript was offered at all, an
-open offer or an agreement, while this fallback asks only whether an agreement has ended, so an
-offer alone still admits the author.
+open offer or an agreement, while this fallback asks only whether an agreement covers it, so an
+offer alone still admits the author. The read is `isOutOfForce`, which is `hasAgreement` false and
+false on a failed read, so a transport error never admits.
 
 ```mermaid
 flowchart TD
@@ -30,7 +31,7 @@ flowchart TD
   ownDraft{"isCallerAuthor()?"}
   previewGate{"canPreview"}
   publishGate{"canPublish"}
-  outOfForce{"no agreement?<br/>hasAgreement false"}
+  outOfForce{"hasAgreement?"}
   callerAuthor{"isCallerAuthor()?"}
   refuse(["render refused<br/>no page, path untouched"])
   fetch["fetch the item by CID"]
@@ -57,8 +58,8 @@ flowchart TD
   previewGate -->|"no"| refuse
   publishGate -->|"yes"| fetch
   publishGate -->|"no"| outOfForce
-  outOfForce -->|"no"| refuse
-  outOfForce -->|"yes"| callerAuthor
+  outOfForce -->|"yes"| refuse
+  outOfForce -->|"no"| callerAuthor
   callerAuthor -->|"yes"| fetch
   callerAuthor -->|"no"| refuse
   fetch --> config --> itemGate
@@ -78,7 +79,7 @@ flowchart TD
 | preview: isCallerAuthor | `src/press/actions/src/render/main.ts:306`, `src/shared/src/gates/index.ts:358-377` |
 | preview: canPreview | `src/press/actions/src/render/main.ts:306`, `src/shared/src/gates/index.ts:559` |
 | publish: canPublish | `src/press/actions/src/render/main.ts:308`, `src/shared/src/gates/index.ts:219` |
-| publish: no agreement | `src/shared/src/gates/index.ts:681-690` |
+| publish: hasAgreement false | `src/shared/src/gates/index.ts:681-690` |
 | publish: isCallerAuthor | `src/shared/src/gates/index.ts:358-377`, `src/press/actions/src/render/main.ts:325` |
 | refusal | `src/press/actions/src/render/main.ts:336` |
 | fetch the item | `src/press/actions/src/render/main.ts:338` |
