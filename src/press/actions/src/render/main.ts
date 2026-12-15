@@ -282,14 +282,14 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
     // canPublish, which admits the author Safe and the publication's holders
     // and delegates. A revoked genesis retracts first, so canPublish is false
     // for its author once the publication has unlisted them; GATES-4 still
-    // serves the author of content the site has carried, so out-of-force +
-    // authored admits them.
+    // serves the author of content the site has carried, so out-of-force plus
+    // the author's own proof admits them.
     //
     // A preview asks isOffered first. An offered genesis (open offer or
     // agreement) goes to canPreview, which judges the caller. A genesis the
     // publication was never offered is a draft, and only its author may open
-    // it: the caller's own drafts log must name the genesis through
-    // authorOf(genesis) and the proof must be that Safe's. That is the case
+    // it: the caller's own drafts log must record the genesis as theirs through
+    // authorOf(genesis), and the proof must be the author's. That is the case
     // where an author previews a manuscript before offering it. An id whose
     // offer has ended answers neither, and is refused.
     //

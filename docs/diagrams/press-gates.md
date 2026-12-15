@@ -22,7 +22,7 @@ flowchart TD
   discover["discover the publication module"]
   mode{"preview?"}
   offered{"isOffered?"}
-  ownDraft{"the caller's own draft?<br/>authorOf(genesis) names its Safe"}
+  ownDraft{"the caller's own draft?<br/>authorOf(genesis) records the caller"}
   previewGate{"canPreview"}
   publishGate{"canPublish"}
   fallback{"out of force,<br/>and canAuthorVerdict names the Safe"}

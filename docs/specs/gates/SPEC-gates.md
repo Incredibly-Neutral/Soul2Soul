@@ -188,7 +188,7 @@ ledger.
 A preview admits its caller against the id it was asked to render, the first of
 `renderedContentIds`, falling back to the body id. It asks `isOffered` on that id first. A genesis
 the publication was never offered is a draft: only its author may open it, and `canAuthorVerdict`
-answers that from the caller's own drafts log and the proof of that Safe. An id whose offer has
+answers that from the caller's own drafts log and the author's proof. An id whose offer has
 ended by retraction or rejection is refused before the body is fetched: there is nothing to
 preview. An offered genesis, under an agreement or an open offer, needs `canPreview`. A note the
 publication has never seen reaches the render only as a direct job, since prep cannot fetch a

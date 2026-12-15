@@ -47,11 +47,11 @@ Two questions, in order:
 | 1 | `publicationModule.canRead(genesis, proof.signer)` | the module admits this identity, agreement or offer |
 | 2 | `canAuthor` over the proof, then `verifyProof` | the drafts log names the signer and the proof verifies, or the signer proves itself |
 
-Term 2 first resolves the author Safe's modules and asks the drafts log for the genesis. When the
-log names `proof.signer` and the proof verifies, the item is that Safe's and is admitted. When the
-log names that Safe but the proof does not verify, it is refused: a named author does not fall
-through to a generic proof. Otherwise the proof stands alone — a reviewer and the publication Safe
-sign for themselves, and term 1 already admitted the identity it named.
+Term 2 first resolves the author's modules and asks the drafts log for the genesis. When the log
+names `proof.signer` and the proof verifies, the item is the author's and is admitted. When the log
+names that signer but the proof does not verify, it is refused: a named author does not fall
+through to a generic proof. Otherwise the proof stands alone: a reviewer and the publication sign
+for themselves, and term 1 already admitted the identity it named.
 
 **What the module answers.** The module exposes the per-genesis gates: `canRead(bytes32 genesis, address
 reader)` and `canReview(bytes32 genesis, address who)`
@@ -68,8 +68,8 @@ composition exists at all.
 **What the press runs for a preview.** `canPreview(contentId, publicationModule, proof, digest, verifyProof, rpcs?)` in
 `src/press/actions/src/libs/gates.ts` binds the shared `canPreview`. `render/main.ts` asks
 `isOffered` on the requested id once, before the fetch: an offered one then asks `canPreview`, and
-one it was never offered is admitted only for its own author, through the drafts log and that
-Safe's proof; a genesis whose offer has ended is refused. Each item decrypts through `hasAgreement`, which
+one it was never offered is admitted only for its own author, through the drafts log and the
+author's proof; a genesis whose offer has ended is refused. Each item decrypts through `hasAgreement`, which
 admits an agreed item for every author, and falls through to `canPreview` for an offer. Three
 paths, each behind one condition: `hasAgreement` or `hasOffer` must hold before any author or Safe
 read. `canReview` is asked alongside them, and its yes admits alone.
@@ -77,7 +77,7 @@ read. `canReview` is asked alongside them, and its yes admits alone.
 | path | call | means |
 |---|---|---|
 | reviewer | `publicationModule.canReview(genesis, proof.signer)`, then `verifyProof` | the signer is in the reviewer set and the genesis is offered or agreed; the reviewer's own proof must verify, and a yes is the admission |
-| author | `publicationModule.authorOf(genesis)`, then `canAuthor` | the drafts log names the Safe the publication records as the genesis author, and the proof verifies for that Safe; the append block is reported as provenance |
+| author | `publicationModule.authorOf(genesis)`, then `canAuthor` | the drafts log records the same author the publication records as the genesis author, and that author's proof verifies; the append block is reported as provenance |
 | publication Safe | `publicationModule.safe()`, then `provesIdentity` | read only when the reviewer answer and the author path both refuse: the proof's signer is the publication Safe and verifies |
 
 `canPublish` is not asked, so a pending offer and an identity the publication knows both reach a
