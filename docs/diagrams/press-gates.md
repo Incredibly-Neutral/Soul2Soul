@@ -15,6 +15,12 @@ Render reads the manifest first, then the module the publication's name resolves
 `canPublish`; when that refuses, the caller is admitted only if `hasAgreement` reads false and
 `isCallerAuthor` holds. A refusal ends the run with no page.
 
+The second half of the diagram is the page's collection items, not the job's own manuscript. The
+job's body is admitted once, by the run gate above. Each item a page lists is a genesis of its own,
+and its text is released only when an agreement covers it, or when a preview's caller holds the
+preview right for that offer. An item that fails that gate, a decrypt, or its hash check is left off
+the page, while the page itself still renders.
+
 `isCallerAuthor` is the caller's own drafts log recording the genesis as theirs, and the caller's
 proof verifying. It is not `isOffered`: that asks whether the manuscript was offered at all, an
 open offer or an agreement, while this fallback asks only whether an agreement covers it, so an
@@ -36,12 +42,14 @@ flowchart TD
   refuse(["render refused<br/>no page, path untouched"])
   fetch["fetch the item by CID"]
   config["read the config<br/>record or named CID"]
-  itemGate{"item readable<br/>hasAgreement, or canPreview for an offer"}
-  decrypt["decrypt through Lit<br/>when the body is sealed"]
-  hash{"plaintext matches<br/>the item's hash"}
-  fail(["page fails<br/>no page stored"])
   revoked{"offer ended<br/>publish hasAgreement, preview canRead"}
   remove(["path returned for removal"])
+  collections["collect the items the page lists"]
+  agreement{"hasAgreement<br/>on the item's genesis"}
+  offer{"canPreview<br/>preview only"}
+  decrypt["decrypt through Lit"]
+  hash{"plaintext matches<br/>the item's hash"}
+  omit(["item left off the page"])
   layout["lay out the page<br/>template and config"]
   colophon["insert the colophon<br/>sign under the PKP"]
   store["store the page by CID"]
@@ -62,13 +70,19 @@ flowchart TD
   outOfForce -->|"no"| callerAuthor
   callerAuthor -->|"yes"| fetch
   callerAuthor -->|"no"| refuse
-  fetch --> config --> itemGate
-  itemGate -->|"no"| fail
-  itemGate -->|"yes"| decrypt --> hash
-  hash -->|"no"| fail
-  hash -->|"yes"| revoked
+  fetch --> config --> revoked
   revoked -->|"yes"| remove
-  revoked -->|"no"| layout --> colophon --> store --> page
+  revoked -->|"no"| collections
+  collections -->|"each listed item"| agreement
+  agreement -->|"yes"| decrypt
+  agreement -->|"no"| offer
+  offer -->|"yes"| decrypt
+  offer -->|"no"| omit
+  decrypt --> hash
+  hash -->|"no"| omit
+  hash -->|"yes"| layout
+  omit --> layout
+  layout --> colophon --> store --> page
 ```
 
 | step | code path |
@@ -84,9 +98,12 @@ flowchart TD
 | refusal | `src/press/actions/src/render/main.ts:336` |
 | fetch the item | `src/press/actions/src/render/main.ts:338` |
 | read the config | `src/press/actions/src/render/main.ts:349` |
-| item gate: hasAgreement or canPreview | `src/press/actions/src/libs/decrypt.ts:70`, `:109` |
-| decrypt through Lit | `src/press/actions/src/render/main.ts:478`, `src/press/actions/src/libs/decrypt.ts:118` |
-| plaintext hash | `src/press/actions/src/render/main.ts:546` |
+| collect the page's items | `src/press/actions/src/render/main.ts:435` |
+| item: hasAgreement | `src/press/actions/src/libs/decrypt.ts:70` |
+| item: canPreview, preview only | `src/press/actions/src/libs/decrypt.ts:103-109` |
+| item: decrypt | `src/press/actions/src/libs/decrypt.ts:118` |
+| item: plaintext hash | `src/press/actions/src/render/main.ts:501-510` |
+| item left off the page | `src/press/actions/src/render/main.ts:485-497` |
 | revoke check | `src/press/actions/src/render/main.ts:412`, `src/press/actions/src/libs/gates.ts:171-177`, preview `src/press/actions/src/render/main.ts:99-115` |
 | lay out the page | `src/press/actions/src/render/main.ts:604` |
 | colophon and signature | `src/press/actions/src/render/main.ts:680`, `src/press/actions/src/render/metadata.ts:232` |
