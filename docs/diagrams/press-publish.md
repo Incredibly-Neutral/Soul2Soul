@@ -9,7 +9,7 @@ flowchart TD
   outOfForce{"hasAgreement"}
   callerAuthor{"isCallerAuthor()"}
   refuse(["render refused<br/>no page, path untouched"])
-  fetch["fetch the body by CID<br/>plaintext, stored already decrypted"]
+  fetch["fetch the body by CID"]
   bodyHash{"body hashes to<br/>its plaintextHash"}
   fail(["page fails<br/>no page stored"])
   config["read the config<br/>record or named CID"]
@@ -20,7 +20,7 @@ flowchart TD
   store["store the page by CID"]
   page(["page CID at the path"])
   subgraph items["for each item the page lists, in parallel"]
-    fetchItem["fetch the item by CID<br/>ciphertext"]
+    fetchItem["fetch the item by CID<br/>the body is sealed"]
     agreement{"hasAgreement<br/>on the item's genesis"}
     decrypt["decrypt through Lit"]
     hash{"plaintext matches<br/>the item's hash"}
