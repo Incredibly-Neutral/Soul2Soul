@@ -35,7 +35,7 @@ import {
   canPreview,
   isOffered,
   isOutOfForce,
-  canAuthorVerdict,
+  isCallerAuthor,
 } from '../libs/gates';
 import { requireFields, setRpcAuth } from '../libs/helpers';
 import { toBytes32Id } from '@s2s/soul2soul-shared/lit-actions';
@@ -287,11 +287,11 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
     //
     // A preview asks isOffered first. An offered genesis (open offer or
     // agreement) goes to canPreview, which judges the caller. A genesis the
-    // publication was never offered is a draft, and only its author may open
-    // it: the caller's own drafts log must record the genesis as theirs through
-    // authorOf(genesis), and the proof must be the author's. That is the case
-    // where an author previews a manuscript before offering it. An id whose
-    // offer has ended answers neither, and is refused.
+    // publication was never offered is a draft, and isCallerAuthor decides it:
+    // the caller's own drafts log must record the genesis as theirs, and the
+    // proof must be the author's. That is the case where an author previews a
+    // manuscript before offering it. An id whose offer has ended answers
+    // neither, and is refused.
     //
     // The individual collection items are not caller-gated again: their decrypt
     // admits an agreed genesis for everyone (GATES-3), and a preview item under
@@ -302,7 +302,14 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
       const offered = await isOffered(toBytes32Id(admissionId), publicationModule, rpcs?.L2);
       admitted = offered
         ? await canPreview(admissionId, publicationModule, proof, digest, verifyProof, rpcs?.L2)
-        : (await canAuthorVerdict(admissionId, authorSafeAddress, proof, digest, verifyProof)).ok;
+        : await isCallerAuthor(
+            admissionId,
+            authorSafeAddress,
+            proof,
+            digest,
+            verifyProof,
+            rpcs?.L2,
+          );
     } else {
       admitted = await canPublish(
         authorSafeAddress,
@@ -321,7 +328,7 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
         admitted =
           outOfForce &&
           (
-            await canAuthorVerdict(
+            await isCallerAuthor(
               admissionId,
               authorSafeAddress,
               proof,
@@ -329,7 +336,7 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
               verifyProof,
               rpcs?.L2,
             )
-          ).ok;
+          );
       }
     }
     if (!admitted) throw 'render refused: signer may neither publish nor preview this content';

@@ -253,3 +253,32 @@ export const canAuthorVerdict = (
         verifyProof,
         options,
     );
+
+/**
+ * Is this caller the author of this genesis? The caller's own drafts log must
+ * record the genesis and the proof must verify for the caller.
+ *
+ * The render asks this twice: for a preview of a manuscript no publication was
+ * offered, and for a publish whose canPublish refuses but whose page the site
+ * has carried. It is `canAuthorVerdict` where the caller only needs the yes.
+ */
+export const isCallerAuthor = async (
+    genesis: string,
+    authorSafe: string,
+    proof: GateProof,
+    digest: string,
+    verifyProof: ProofVerifier,
+    rpcs?: string[],
+    options?: CanAuthorOptions,
+): Promise<boolean> =>
+    (
+        await canAuthorVerdict(
+            genesis,
+            authorSafe,
+            proof,
+            digest,
+            verifyProof,
+            rpcs,
+            options,
+        )
+    ).ok;

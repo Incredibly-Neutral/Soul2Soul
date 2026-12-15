@@ -174,7 +174,7 @@ not, because an older render action would ignore `unsigned` and sign the page. T
 advertises `capabilities.offerPreview` beside it: its render action admits a preview's caller against
 the requested id: an offered one needs `canPreview`, which requires an offer or an agreement and
 admits a listed reviewer, the manuscript's author, or the publication itself, each proving its
-identity by signature; an id never offered needs the caller's own drafts log to name it; an id
+identity by signature; an id never offered needs `isCallerAuthor`; an id
 whose offer has ended is refused. Each item then decrypts through
 `hasAgreement` for everyone, or `canPreview` for an offer, so an offer can be previewed before it is
 accepted. The safe-app

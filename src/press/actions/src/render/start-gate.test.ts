@@ -43,6 +43,7 @@ vi.mock('../libs/gates', () => ({
   isOffered: vi.fn(),
   isOutOfForce: vi.fn(),
   canAuthorVerdict: vi.fn(),
+  isCallerAuthor: vi.fn(),
 }));
 vi.mock('../libs/helpers', () => ({
   requireFields: vi.fn(),
@@ -73,6 +74,7 @@ import {
   isOffered,
   isOutOfForce,
   canAuthorVerdict,
+  isCallerAuthor,
 } from '../libs/gates';
 import { getConfig } from './config.ctrl';
 import { initTemplateData, fetchCollections } from './data.ctrlr';
@@ -162,7 +164,7 @@ describe('render start gate — publish', () => {
       PUBLICATION_MODULE,
       ['https://rpc.l2'],
     );
-    expect(vi.mocked(canAuthorVerdict)).not.toHaveBeenCalled();
+    expect(vi.mocked(isCallerAuthor)).not.toHaveBeenCalled();
     expect(vi.mocked(fetchById)).not.toHaveBeenCalled();
     expect(vi.mocked(getConfig)).not.toHaveBeenCalled();
     expect(vi.mocked(decryptRaw)).not.toHaveBeenCalled();
@@ -172,11 +174,11 @@ describe('render start gate — publish', () => {
   it('admits an out-of-force author the site has carried', async () => {
     vi.mocked(canPublish).mockResolvedValue(false);
     vi.mocked(isOutOfForce).mockResolvedValue(true);
-    vi.mocked(canAuthorVerdict).mockResolvedValue({ ok: true } as any);
+    vi.mocked(isCallerAuthor).mockResolvedValue(true);
 
     await result(false);
 
-    expect(vi.mocked(canAuthorVerdict)).toHaveBeenCalledWith(
+    expect(vi.mocked(isCallerAuthor)).toHaveBeenCalledWith(
       GENESIS,
       AUTHOR_SAFE,
       expect.objectContaining({ signer: AUTHOR_SAFE, scheme: 'eoa', chainId: 8453 }),
@@ -190,7 +192,7 @@ describe('render start gate — publish', () => {
   it('refuses before fetchById when out of force but the signer is not the author', async () => {
     vi.mocked(canPublish).mockResolvedValue(false);
     vi.mocked(isOutOfForce).mockResolvedValue(true);
-    vi.mocked(canAuthorVerdict).mockResolvedValue({ ok: false } as any);
+    vi.mocked(isCallerAuthor).mockResolvedValue(false);
 
     const out = await result(false);
 
@@ -204,10 +206,10 @@ describe('render start gate — publish', () => {
 describe('render start gate — preview', () => {
   it('admits an id the publication was never offered when it is the caller\'s own draft', async () => {
     // An author previews a manuscript before offering it. The publication has
-    // nothing to say, so the drafts log answers: authorOf(genesis) must name the
-    // caller's Safe and the proof must be that Safe's.
+    // nothing to say, so the drafts log answers: it must record the caller as
+    // the genesis author, and the caller's proof must verify.
     vi.mocked(isOffered).mockResolvedValue(false);
-    vi.mocked(canAuthorVerdict).mockResolvedValue({ ok: true } as any);
+    vi.mocked(isCallerAuthor).mockResolvedValue(true);
 
     await result(true);
 
@@ -215,12 +217,13 @@ describe('render start gate — preview', () => {
       'https://rpc.l2',
     ]);
     expect(vi.mocked(canPreview)).not.toHaveBeenCalled();
-    expect(vi.mocked(canAuthorVerdict)).toHaveBeenCalledWith(
+    expect(vi.mocked(isCallerAuthor)).toHaveBeenCalledWith(
       GENESIS,
       expect.anything(),
       expect.anything(),
       DIGEST,
       expect.any(Function),
+      ['https://rpc.l2'],
     );
     expect(vi.mocked(fetchById)).toHaveBeenCalledTimes(1);
   });
@@ -230,7 +233,7 @@ describe('render start gate — preview', () => {
     // author's genesis is not in the caller's drafts log.
     vi.mocked(isOffered).mockResolvedValue(false);
     vi.mocked(canPreview).mockResolvedValue(true);
-    vi.mocked(canAuthorVerdict).mockResolvedValue({ ok: false } as any);
+    vi.mocked(isCallerAuthor).mockResolvedValue(false);
 
     const out = await result(true);
 

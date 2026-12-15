@@ -68,8 +68,8 @@ composition exists at all.
 **What the press runs for a preview.** `canPreview(contentId, publicationModule, proof, digest, verifyProof, rpcs?)` in
 `src/press/actions/src/libs/gates.ts` binds the shared `canPreview`. `render/main.ts` asks
 `isOffered` on the requested id once, before the fetch: an offered one then asks `canPreview`, and
-one it was never offered is admitted only for its own author, through the drafts log and the
-author's proof; a genesis whose offer has ended is refused. Each item decrypts through `hasAgreement`, which
+one it was never offered is admitted only for its own author, through `isCallerAuthor`; a genesis
+whose offer has ended is refused. Each item decrypts through `hasAgreement`, which
 admits an agreed item for every author, and falls through to `canPreview` for an offer. Three
 paths, each behind one condition: `hasAgreement` or `hasOffer` must hold before any author or Safe
 read. `canReview` is asked alongside them, and its yes admits alone.

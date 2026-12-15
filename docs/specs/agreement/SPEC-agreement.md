@@ -86,7 +86,7 @@ Read against `src/publication/contracts/src/S2SPublicationModuleV0_1.sol`,
 - **AGREEMENT-5 is the live one, through `hasAgreement` or `canPreview`.** A publish decrypts by the
   module's `hasAgreement(genesis)`, read through the press's adapter: that is GATES-3, the renderer
   opening every item the publication approved. A preview admits its caller once against the trigger:
-  a genesis the publication was offered asks `isOffered` and then `canPreview`, one it was never offered falls to `canAuthorVerdict` for its own author,
+  a genesis the publication was offered asks `isOffered` and then `canPreview`, one it was never offered falls to `isCallerAuthor` for its own author,
   which, while an agreement or an offer holds, admits the module's `canReview`, the publication
   Safe, or the manuscript's author, named by the publication's `authorOf` and proved by the drafts
   log and `canAuthor`. Each item then decrypts through `hasAgreement` for everyone, or

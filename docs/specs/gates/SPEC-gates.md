@@ -180,16 +180,16 @@ The effect on a de-listed author: one request completes the takedown, their own 
 every page listing it refreshed. A render admits its caller once, after the publication's modules
 resolve and before any page's body is fetched: a publish asks `canPublish` first, and only when
 that is false admits the revocation path: `isOutOfForce(genesis)` must be true, meaning no
-agreement or offer holds the manuscript, and `canAuthorVerdict` must be ok, meaning the caller's
-drafts log records the genesis and the proof verifies for that author (GATES-4). A caller
+agreement or offer holds the manuscript, and `isCallerAuthor` must hold, meaning the caller's drafts
+log records the genesis and the proof verifies (GATES-4). A caller
 admitted by neither is refused before the render. Refreshes are unmetered, so a refresh stays open
 to the callers GATES-4 admits, and the output is unchanged because the render is a function of the
 ledger.
 
 A preview admits its caller against the id it was asked to render, the first of
 `renderedContentIds`, falling back to the body id. It asks `isOffered` on that id first. A genesis
-the publication was never offered is a draft: only its author may open it, and `canAuthorVerdict`
-answers that from the caller's own drafts log and the author's proof. An id whose offer has
+the publication was never offered is a draft: only its author may open it, which
+`isCallerAuthor` decides from the caller's own drafts log and the author's proof. An id whose offer has
 ended by retraction or rejection is refused before the body is fetched: there is nothing to
 preview. An offered genesis, under an agreement or an open offer, needs `canPreview`. A note the
 publication has never seen reaches the render only as a direct job, since prep cannot fetch a

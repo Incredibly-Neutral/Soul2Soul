@@ -9,12 +9,15 @@ Read with [gates](../specs/gates/SPEC-gates.md) and [press](../specs/press/SPEC-
 ## Render — one job in, one page out
 
 The job names a manuscript by genesis, the path it belongs at, and the template config to use.
-Render reads the manifest first, then the module the publication's name resolves to. A preview
-asks `isOffered`: an offered manuscript goes to `canPreview`, and one it was never offered goes to
-`canAuthorVerdict`, which admits the author of the caller's own draft and refuses anything else. A
-publish asks `canPublish`; when that refuses, the caller is admitted only if no offer or agreement
-holds the manuscript and the caller's drafts log records the genesis with a proof that verifies. A
-refusal ends the run with no page.
+Render reads the manifest first, then the module the publication's name resolves to. A preview asks
+`isOffered`: an offered manuscript goes to `canPreview`, and one it was never offered goes to
+`isCallerAuthor`, which admits the caller's own draft and refuses anything else. A publish asks
+`canPublish`; when that refuses, the caller is admitted only if nothing is in force and
+`isCallerAuthor` holds. A refusal ends the run with no page.
+
+Two questions are asked twice, so they are named. `isCallerAuthor` is the caller's own drafts log
+recording the genesis as theirs, and the caller's proof verifying. Nothing in force means no
+agreement and no offer holds the manuscript.
 
 ```mermaid
 flowchart TD
@@ -23,10 +26,11 @@ flowchart TD
   discover["discover the publication module"]
   mode{"preview?"}
   offered{"isOffered?"}
-  ownDraft{"the caller's own draft?<br/>authorOf(genesis) records the caller"}
+  ownDraft{"isCallerAuthor()?"}
   previewGate{"canPreview"}
   publishGate{"canPublish"}
-  fallback{"no offer or agreement holds it,<br/>and the drafts log records<br/>this caller as the author"}
+  outOfForce{"nothing in force?<br/>no agreement, no offer"}
+  callerAuthor{"isCallerAuthor()?"}
   refuse(["render refused<br/>no page, path untouched"])
   fetch["fetch the item by CID"]
   config["read the config<br/>record or named CID"]
@@ -51,9 +55,11 @@ flowchart TD
   previewGate -->|"yes"| fetch
   previewGate -->|"no"| refuse
   publishGate -->|"yes"| fetch
-  publishGate -->|"no"| fallback
-  fallback -->|"no"| refuse
-  fallback -->|"yes"| fetch
+  publishGate -->|"no"| outOfForce
+  outOfForce -->|"no"| refuse
+  outOfForce -->|"yes"| callerAuthor
+  callerAuthor -->|"yes"| fetch
+  callerAuthor -->|"no"| refuse
   fetch --> config --> itemGate
   itemGate -->|"no"| fail
   itemGate -->|"yes"| decrypt --> hash
@@ -68,10 +74,11 @@ flowchart TD
 | job → read the manifest | `src/press/actions/src/render/main.ts:214` |
 | → discover the publication module | `src/press/actions/src/render/main.ts:261`, `src/press/actions/src/libs/module.factory.ts` |
 | preview: isOffered | `src/press/actions/src/render/main.ts:303`, `src/press/actions/src/libs/gates.ts:201-211` |
-| preview: the caller's own draft | `src/press/actions/src/render/main.ts:306`, `src/shared/src/gates/index.ts:358` |
+| preview: isCallerAuthor | `src/press/actions/src/render/main.ts:306`, `src/shared/src/gates/index.ts:358-377` |
 | preview: canPreview | `src/press/actions/src/render/main.ts:306`, `src/shared/src/gates/index.ts:559` |
 | publish: canPublish | `src/press/actions/src/render/main.ts:308`, `src/shared/src/gates/index.ts:219` |
-| publish: nothing in force, the caller is the drafts author | `src/press/actions/src/render/main.ts:317`, `:325`, `src/shared/src/gates/index.ts:384` |
+| publish: nothing in force | `src/shared/src/gates/index.ts:681-690` |
+| publish: isCallerAuthor | `src/shared/src/gates/index.ts:358-377`, `src/press/actions/src/render/main.ts:325` |
 | refusal | `src/press/actions/src/render/main.ts:336` |
 | fetch the item | `src/press/actions/src/render/main.ts:338` |
 | read the config | `src/press/actions/src/render/main.ts:349` |
