@@ -249,7 +249,7 @@ location. The `remove` array flows through `renderwithLitActions` unchanged into
 
 ---
 
-### A2 — `render` `main({ job, signature, signatureScheme?, authorSafeAddress, configCid, publication, preview, unsigned, triggeredContentIds?, maintainCache?, endpoints })`
+### A2 — `render` `main({ job, signature, signatureScheme?, authorSafeAddress, configCid, publication, preview, unsigned, renderedContentIds?, maintainCache?, endpoints })`
 
 **Consumes**
 
@@ -263,7 +263,7 @@ location. The `remove` array flows through `renderwithLitActions` unchanged into
 | `publication`       | ENS name                                       | caller      |                                               |
 | `unsigned`          | `boolean?`                                     | caller      | true for `dev` and `preview`; skips only the PKP key read inside `addAndSignMetadata`, so the colophon is embedded with its proof options and no `proofValue`. Absent/false keeps the signing attempt. Read by the render action released in 0.1.4; older actions ignore it. |
 | `preview`           | `boolean?`                                     | caller      | true for `dev` and `preview`, false for `publish`. Every deployed render reads it for the cache-refresh gate; the 0.1.4 render also uses it to choose the run's caller admission (`isOffered` on the requested id, then `canPreview` only when offered; an id never offered has nothing recorded to gate and is admitted), the item gate (`hasAgreement` on a publish, or on a preview `hasAgreement` for everyone then `canPreview` for an offer), and to keep an offer-only genesis live in its revoke guard. The update action reads it to skip the per-page add gate, since a preview writes no publication root. |
-| `triggeredContentIds` | `string[]?`                                  | caller      | the ids the caller rendered; the caller admission judges the first, falling back to the body id |
+| `renderedContentIds` | `string[]?`                                  | caller      | the ids the caller rendered; the caller admission judges the first, falling back to the body id |
 | `maintainCache`     | `boolean?`                                     | caller      | the orchestrator's cache-drift signal            |
 | `endpoints`         | `{ ipfsGateway?, ipfsGatewayAuth?, rpcs }`      | caller      | gateway and RPC lists; required                |
 
@@ -284,7 +284,7 @@ decryption, or when the genesis is out of force for this mode.
    the answer is one JSON document. A missing document, bad JSON, a bad shape or a version that
    disagrees with the one asked for fails here with that reason stated
 3. `getDomainOwnerAndModules(publication, rpcs, protocolInfo.moduleFactory)` → `{ multisig, configModule, publicationModule }` (INV-4). The factory names both kinds and each answer is kept only when code sits at it.
-4. caller admission, once per run: a publish asks `canPublish`, and only when that is false admits the revocation path, which needs `isOutOfForce(genesis)` and an `ok` `canAuthorVerdict` for the genesis author whose page the site has carried. The ids differ: the admission judges the requested id, `triggeredContentIds[0]` (falling back to the body id), not the ripple destination. A preview asks `isOffered` on the requested id first; an id never offered has nothing recorded to gate and is admitted (content whose offer has ended), while an offered one asks `canPreview` on the requested id with the caller's proof. A caller admitted by neither is refused before the body is fetched
+4. caller admission, once per run: a publish asks `canPublish`, and only when that is false admits the revocation path, which needs `isOutOfForce(genesis)` and an `ok` `canAuthorVerdict` for the genesis author whose page the site has carried. The ids differ: the admission judges the requested id, `renderedContentIds[0]` (falling back to the body id), not the ripple destination. A preview asks `isOffered` on the requested id first; an id never offered has nothing recorded to gate and is admitted (content whose offer has ended), while an offered one asks `canPreview` on the requested id with the caller's proof. A caller admitted by neither is refused before the body is fetched
 5. `fetchById(signerId)` → body, where `signerId = job.sourceId ?? job.id`
 6. `getConfig(configCid, configModule)` → config
 7. `initTemplateData(...)` → decrypts body if `body.encryption` (a publish gates on `hasAgreement`

@@ -275,8 +275,8 @@ export const SingleActionInputSchema = z.object({
   // never hasAgreement-checked (a destination pinned via query.genesis may never
   // have been under an agreement; hasAgreement=false there must not
   // revoke-and-remove a live page). Optional for backward compatibility with
-  // direct callers that do not drive a revoke-triggered render.
-  triggeredContentIds: z.array(z.string()).optional(),
+  // direct callers that do not drive a revoke-driven render.
+  renderedContentIds: z.array(z.string()).optional(),
   endpoints: z.object({
     ipfsGateway: z.string().optional(),
     ipfsGatewayAuth: z.string().optional(),

@@ -186,7 +186,7 @@ to the callers GATES-4 admits, and the output is unchanged because the render is
 ledger.
 
 A preview admits its caller against the id it was asked to render, the first of
-`triggeredContentIds`, falling back to the body id. It asks `isOffered` on that id first. A genesis
+`renderedContentIds`, falling back to the body id. It asks `isOffered` on that id first. A genesis
 the publication was never offered has nothing recorded to gate, so the render is admitted; the
 reachable case is content whose offer has ended by retraction or rejection, where the run removes
 the page and re-renders its destinations. A preview of a note the publication has never seen does

@@ -83,7 +83,7 @@ export interface SingleInput {
   // action scopes its on-chain hasAgreement revoke check to these ids ONLY — a
   // cascade/ripple destination (e.g. home) is never hasAgreement-checked, because
   // a destination pinned via query.genesis may never have been under an agreement.
-  triggeredContentIds?: string[];
+  renderedContentIds?: string[];
   endpoints: {
     ipfsGateway?: string;
     ipfsGatewayAuth?: string;

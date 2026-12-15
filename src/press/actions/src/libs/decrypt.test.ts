@@ -51,7 +51,7 @@ describe('decryptRaw — which gate admits the plaintext', () => {
   });
 
   it('decrypts an agreed item in a preview without asking canPreview', async () => {
-    // Agreement is public (GATES-3): the author who triggered the render sees
+    // Agreement is public (GATES-3): the author who asked for the render sees
     // every agreed item in the collection, not only the items they own.
     vi.mocked(hasAgreement).mockResolvedValue(true);
 

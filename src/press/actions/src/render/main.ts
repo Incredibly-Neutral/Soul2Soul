@@ -189,7 +189,7 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
       unsigned,
       endpoints,
       maintainCache,
-      triggeredContentIds,
+      renderedContentIds,
     } = input;
     const gateway = endpoints.ipfsGateway;
     const rpcs = endpoints.rpcs;
@@ -273,10 +273,10 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
     // the job's identity; job.path stays the member path.
     const signerId = job.sourceId ?? job.id;
     // The admission judges what the caller asked to render, not the destination
-    // body. sequence.ts sends the caller's contentIds as triggeredContentIds on
+    // body. sequence.ts sends the caller's contentIds as renderedContentIds on
     // every job call, so a ripple/collection destination is admitted on the
-    // trigger (the manuscript), not on its own home genesis.
-    const admissionId = (triggeredContentIds ?? [])[0] ?? signerId;
+    // requested manuscript, not on its own home genesis.
+    const admissionId = (renderedContentIds ?? [])[0] ?? signerId;
 
     // GATES-4: one caller check governs the whole render. A publish asks
     // canPublish, which admits the author Safe and the publication's holders
@@ -389,8 +389,8 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
     // must only mark GENUINELY-revoked items as revoked, never a live page that
     // merely isn't under an agreement or a transient RPC failure. Three
     // conservative guards:
-    //   a. TRIGGERED-CONTENT SCOPE: the check runs ONLY for the id(s) the
-    //      caller rendered (input.triggeredContentIds, threaded through by the
+    //   a. RENDERED-CONTENT SCOPE: the check runs ONLY for the id(s) the
+    //      caller rendered (input.renderedContentIds, threaded through by the
     //      orchestrator from its contentIds). A cascade/ripple destination
     //      (e.g. home) is re-rendered as a consequence of the render and is
     //      NEVER agreement-checked — a destination pinned via query.genesis
@@ -407,8 +407,8 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
     //      failure must never turn a live page into a revoked-and-removed one;
     //      the orchestrator's runRenderActionWithRetry handles transient RPC
     //      failures.
-    const triggeredIds: string[] = triggeredContentIds ?? [];
-    if (triggeredIds.includes(signerId) && !templateData.revoked && templateData.path) {
+    const renderedIds: string[] = renderedContentIds ?? [];
+    if (renderedIds.includes(signerId) && !templateData.revoked && templateData.path) {
       if (await isRevokedByAgreementState(signerId, publicationModule, rpcs?.L2, preview)) {
         console.log(
           `${preview ? 'canRead' : 'hasAgreement'} false for ${signerId.slice(0, 12)}… — treating as revoked`,

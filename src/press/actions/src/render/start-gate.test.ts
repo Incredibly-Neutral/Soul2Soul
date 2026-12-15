@@ -4,7 +4,7 @@
  * One caller check runs after the publication's modules resolve and before any
  * body is fetched or decrypted. A publish asks `canPublish`, and when that is
  * false admits the author of content the site has carried: out of force AND
- * authored. A preview asks the trigger's deal first: a held genesis needs
+ * authored. A preview asks isOffered first: an offered genesis needs
  * `canPreview`, while an unheld one is content the publication once held and no
  * longer does, with nothing recorded to gate, so it is admitted without it. A
  * refusal is ok:false and
@@ -202,8 +202,8 @@ describe('render start gate — publish', () => {
 });
 
 describe('render start gate — preview', () => {
-  it('admits an unheld (retracted) trigger without asking canPreview', async () => {
-    // A trigger the publication once held and no longer does (retracted or
+  it('admits an id the publication was never offered (retracted) without asking canPreview', async () => {
+    // A genesis the publication was once offered and no longer is (retracted or
     // rejected) has nothing recorded to gate, so the render is admitted. Asking
     // isOffered first keeps this path free of canPreview module reads.
     vi.mocked(isOffered).mockResolvedValue(false);
@@ -218,7 +218,7 @@ describe('render start gate — preview', () => {
     expect(vi.mocked(fetchById)).toHaveBeenCalledTimes(1);
   });
 
-  it('admits a held trigger canPreview allows and reaches fetchById', async () => {
+  it('admits an offered id canPreview allows and reaches fetchById', async () => {
     vi.mocked(isOffered).mockResolvedValue(true);
     vi.mocked(canPreview).mockResolvedValue(true);
 
@@ -242,10 +242,10 @@ describe('render start gate — preview', () => {
     expect(vi.mocked(decryptRaw)).not.toHaveBeenCalled();
   });
 
-  it('admits a ripple preview on the triggered manuscript, not the destination genesis', async () => {
+  it('admits a ripple preview on the requested manuscript, not the destination genesis', async () => {
     // A ripple job has no sourceId: job.id is the destination (home), which the
     // caller did not ask to render. Admission asks isOffered and canPreview
-    // for the manuscript named in triggeredContentIds; the body is still
+    // for the manuscript named in renderedContentIds; the body is still
     // fetched at signerId (the destination). The destination's own collection
     // items then face the decrypt gate: agreed renders, offered is dropped
     // (see decrypt.test.ts).
@@ -261,7 +261,7 @@ describe('render start gate — preview', () => {
 
     const out = (await main({
       ...input(true),
-      triggeredContentIds: [MANUSCRIPT],
+      renderedContentIds: [MANUSCRIPT],
     })) as { ok: boolean; error?: string };
 
     expect(out.ok).toBe(true);
@@ -294,7 +294,7 @@ describe('render start gate — preview', () => {
     expect(vi.mocked(decryptRaw)).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses a held trigger canPreview denies, before fetchById', async () => {
+  it('refuses an offered id canPreview denies, before fetchById', async () => {
     vi.mocked(isOffered).mockResolvedValue(true);
     vi.mocked(canPreview).mockResolvedValue(false);
 

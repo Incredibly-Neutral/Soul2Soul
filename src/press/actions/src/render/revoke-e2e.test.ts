@@ -20,7 +20,7 @@
  *   (c) the update input's jobs EXCLUDE the revoked job (activeJobs filter),
  *   (d) the destination (home) is NEVER marked revoked — it renders ACTIVE
  *     through the real render action even when hasAgreement(home) would be false,
- *     because the hasAgreement check is scoped to the triggered content only,
+ *     because the hasAgreement check is scoped to the rendered content only,
  *   (e) the destination's path NEVER lands in `remove`.
  *
  * Regression that shipped (reviewer C/G): before the fix, the hasAgreement revoke
@@ -197,8 +197,8 @@ describe('renderwithLitActions — revoke propagation (end-to, real render actio
       throw new Error(`unexpected id: ${id}`);
     });
     vi.mocked(getConfig).mockResolvedValue({ localePaths: {} } as any);
-    // hasAgreement=false for BOTH ids — the revoked triggered job AND home. Home is
-    // a ripple destination (not the triggered id), so with the C/G fix the
+    // hasAgreement=false for BOTH ids — the revoked rendered job AND home. Home is
+    // a ripple destination (not the rendered id), so with the C/G fix the
     // hasAgreement check is scoped away from it and it must still render ACTIVE.
     vi.mocked(evmRead).mockResolvedValue(false);
     vi.mocked(renderHTML).mockResolvedValue('<html>home</html>');
@@ -225,9 +225,9 @@ describe('renderwithLitActions — revoke propagation (end-to, real render actio
       }
       if (cid === RENDER_CID) {
         // Run the REAL render action for BOTH jobs:
-        //  - the revoked triggered job → hasAgreement=false → revoked branch;
+        //  - the revoked rendered job → hasAgreement=false → revoked branch;
         //  - the home ripple destination → must render ACTIVE even though
-        //    hasAgreement(home) would be false — home is NOT the triggered id, so
+        //    hasAgreement(home) would be false — home is NOT the rendered id, so
         //    the hasAgreement check is scoped away from it (C/G fix). Pre-fix this
         //    falsely revoked home and put '/' into the remove list.
         return renderMain(inputs as any);
@@ -268,15 +268,15 @@ describe('renderwithLitActions — revoke propagation (end-to, real render actio
     expect(updateJobIds).toContain(HOME_ID);
 
     // (d) the destination (home) is NEVER marked revoked — it is a cascade
-    // consequence, not the triggered id. hasAgreement(home) would be false, but the
-    // hasAgreement check is scoped to the triggered content only, so home renders
+    // consequence, not the rendered id. hasAgreement(home) would be false, but the
+    // hasAgreement check is scoped to the rendered content only, so home renders
     // ACTIVE through the real render action (its template render stubbed).
     const homeUpdateJob = updateInputs.jobs.find((j: any) => j.id === HOME_ID);
     expect(homeUpdateJob).toBeDefined();
     expect(homeUpdateJob.revoked).toBeFalsy();
 
     // (e) the destination's path NEVER lands in remove — only the revoked
-    // triggered path is removed (a publish-path regression would put '/' into
+    // rendered path is removed (a publish-path regression would put '/' into
     // the remove list and delete the homepage).
     expect(updateInputs.remove.map((r: any) => r.path)).not.toContain(HOME_PATH);
 

@@ -11,7 +11,7 @@
  *      re-add the deal, and on an ended genesis it reverts `Ended()` anyway.
  *   2. Re-render the REVOKED contentId itself (B2). Because the agreement is
  *      already retracted, the render action's hasAgreement check — scoped to the
- *      triggered contentIds (the id the caller rendered, threaded through by
+ *      rendered contentIds (the id the caller rendered, threaded through by
  *      the orchestrator) — marks the job `revoked`: it returns ok:true with
  *      empty html and the preserved path, and the orchestrator auto-derives a
  *      remove entry from that path (`revokedRemove` in
@@ -189,7 +189,7 @@ export async function revokeContent(
 
 	// Re-render the REVOKED contentId itself (B2). The on-chain retract already
 	// flipped hasAgreement → false, so the render action's hasAgreement check —
-	// scoped to triggeredContentIds=[genesis] (the id the caller rendered) —
+	// scoped to renderedContentIds=[genesis] (the id the caller rendered) —
 	// marks this job `revoked`: it returns ok:true with empty html and the
 	// preserved path, and the orchestrator auto-derives a remove entry from the
 	// revoked job's path (revokedRemove in shared/src/rendering/sequence.ts) IN
@@ -197,7 +197,7 @@ export async function revokeContent(
 	// the revoked id just as on publish (postType matches a ripple origin → a
 	// cascaded destination job like home); the destination re-renders ACTIVE —
 	// it is never hasAgreement-checked, since the check is scoped to
-	// triggeredContentIds=[genesis] — and its collection drops the revoked
+	// renderedContentIds=[genesis] — and its collection drops the revoked
 	// item. So dependent pages re-render and no longer list the revoked post.
 	// If the postType has NO ripple, the update still processes the lone remove
 	// via the zero-jobs relaxation (jobs.length===0 && remove present).

@@ -351,15 +351,15 @@ export const renderwithLitActions = async (
             preview,
             unsigned,
             maintainCache: index === jobs.length - 1,
-            // The id(s the caller rendered — the render action scopes its on-chain
+            // The id(s) the caller rendered — the render action scopes its on-chain
             // hasAgreement revoke check to these ids ONLY (a revoke is always about
             // the id the caller rendered). A cascade/ripple destination (e.g. home)
-            // is re-rendered as a consequence of the trigger and must NEVER be
+            // is re-rendered as a consequence of the render and must NEVER be
             // hasAgreement-checked: a destination pinned via query.genesis may never
             // have been under an agreement, so hasAgreement=false there would
             // falsely revoke-and-remove a live page (publish-path regression,
             // acceptance 4).
-            triggeredContentIds: contentIds,
+            renderedContentIds: contentIds,
             endpoints,
           });
           const actionResult = await runRenderActionWithRetry(
@@ -441,7 +441,7 @@ export const renderwithLitActions = async (
       return false;
     });
 
-    // Primary job path (first active rendered job = the content the user triggered)
+    // Primary job path (first active rendered job = the content the user asked for)
     primaryPath = activeJobs[0]?.path ?? '';
 
     // ── Render-failure guard ─────────────────────────────────────────────
