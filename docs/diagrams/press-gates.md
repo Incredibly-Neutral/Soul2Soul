@@ -9,49 +9,36 @@ Read with [gates](../specs/gates/SPEC-gates.md) and [press](../specs/press/SPEC-
 ## Render — one job in, one page out
 
 The job names a manuscript by genesis, the path it belongs at, and the template config to use.
-Render reads the manifest first, then the module the publication's name resolves to. A preview asks
-`isOffered`: an offered manuscript goes to `canPreview`, and one it was never offered goes to
-`isCallerAuthor`, which admits the caller's own draft and refuses anything else. A publish asks
-`canPublish`; when that refuses, the caller is admitted only if `hasAgreement` reads false and
-`isCallerAuthor` holds. A refusal ends the run with no page.
+Render reads the manifest first, then the module the publication's name resolves to. Its two modes
+ask different questions at every gate, so they run as two flows: a publish writes a page into a
+site, and a preview shows a page to the caller.
 
-The second half of the diagram is the page's collection items, not the job's own manuscript. The
-job's body is admitted once, by the run gate above. Each item a page lists is a genesis of its own,
-and its text is released only when an agreement covers it, or when a preview's caller holds the
-preview right for that offer. An item that fails that gate, a decrypt, or its hash check is left off
-the page, while the page itself still renders.
+### Publish
 
-`isCallerAuthor` is the caller's own drafts log recording the genesis as theirs, and the caller's
-proof verifying. It is not `isOffered`: that asks whether the manuscript was offered at all, an
-open offer or an agreement, while this fallback asks only whether an agreement covers it, so an
-offer alone still admits the author. The read is `isOutOfForce`, which is `hasAgreement` false and
-false on a failed read, so a transport error never admits.
+A publish asks `canPublish`. When that refuses, the caller is admitted only if `hasAgreement` reads
+false and `isCallerAuthor` holds, so an author whose agreement has ended can still render the page
+the site carries. A refusal ends the run with no page.
 
-The revoke check is two reads for the same reason. A publish asks `hasAgreement`, because a publish
-has no preview right to lose. A preview asks `canRead` for the publication's own Safe, which is
-`isOffered`: an open offer is live in a preview, and `hasAgreement` alone would revoke every offered
-page. A failed read keeps the page live in both cases.
+The page then passes a revoke check of its own: `hasAgreement` on the manuscript being rendered. A
+false sends the path back for removal instead of storing a page. Each item the page lists is
+released only when `hasAgreement` covers that item's genesis; an item that fails, or that fails its
+decrypt or its hash, is left off the page while the page itself still renders.
 
 ```mermaid
 flowchart TD
   job(["job: genesis, path, template config"])
   manifest["read the manifest"]
   discover["discover the publication module"]
-  mode{"preview"}
-  offered{"isOffered"}
-  ownDraft{"isCallerAuthor()"}
-  previewGate{"canPreview"}
   publishGate{"canPublish"}
   outOfForce{"hasAgreement"}
   callerAuthor{"isCallerAuthor()"}
   refuse(["render refused<br/>no page, path untouched"])
   fetch["fetch the item by CID"]
   config["read the config<br/>record or named CID"]
-  revoked{"hasAgreement in a publish<br/>isOffered in a preview"}
+  revoked{"hasAgreement"}
   remove(["path returned for removal"])
   collections["collect the items the page lists"]
   agreement{"hasAgreement<br/>on the item's genesis"}
-  offer{"canPreview<br/>preview only"}
   decrypt["decrypt through Lit"]
   hash{"plaintext matches<br/>the item's hash"}
   omit(["item left off the page"])
@@ -60,15 +47,7 @@ flowchart TD
   store["store the page by CID"]
   page(["page CID at the path"])
 
-  job --> manifest --> discover --> mode
-  mode -->|"yes"| offered
-  mode -->|"no"| publishGate
-  offered -->|"yes"| previewGate
-  offered -->|"no"| ownDraft
-  ownDraft -->|"yes"| fetch
-  ownDraft -->|"no"| refuse
-  previewGate -->|"yes"| fetch
-  previewGate -->|"no"| refuse
+  job --> manifest --> discover --> publishGate
   publishGate -->|"yes"| fetch
   publishGate -->|"no"| outOfForce
   outOfForce -->|"yes"| refuse
@@ -76,8 +55,87 @@ flowchart TD
   callerAuthor -->|"yes"| fetch
   callerAuthor -->|"no"| refuse
   fetch --> config --> revoked
-  revoked -->|"yes"| remove
-  revoked -->|"no"| collections
+  revoked -->|"no"| remove
+  revoked -->|"yes"| collections
+  collections -->|"each listed item"| agreement
+  agreement -->|"no"| omit
+  agreement -->|"yes"| decrypt
+  decrypt --> hash
+  hash -->|"no"| omit
+  hash -->|"yes"| layout
+  omit --> layout
+  layout --> colophon --> store --> page
+```
+
+| step | code path |
+|---|---|
+| job → read the manifest | `src/press/actions/src/render/main.ts:214` |
+| → discover the publication module | `src/press/actions/src/render/main.ts:261`, `src/press/actions/src/libs/module.factory.ts` |
+| canPublish | `src/press/actions/src/render/main.ts:308`, `src/shared/src/gates/index.ts:219` |
+| hasAgreement false | `src/shared/src/gates/index.ts:681-690`, `src/press/actions/src/render/main.ts:317` |
+| isCallerAuthor | `src/press/actions/src/render/main.ts:323`, `src/press/actions/src/libs/gates.ts:265` |
+| refusal | `src/press/actions/src/render/main.ts:336` |
+| fetch the item | `src/press/actions/src/render/main.ts:338` |
+| read the config | `src/press/actions/src/render/main.ts:349` |
+| revoke check | `src/press/actions/src/render/main.ts:63-91` |
+| collect the page's items | `src/press/actions/src/render/main.ts:435` |
+| item: hasAgreement | `src/press/actions/src/libs/decrypt.ts:70` |
+| item: decrypt | `src/press/actions/src/libs/decrypt.ts:118` |
+| item: plaintext hash | `src/press/actions/src/render/main.ts:501-510` |
+| item left off the page | `src/press/actions/src/render/main.ts:485-497` |
+| lay out the page | `src/press/actions/src/render/main.ts:604` |
+| colophon and signature | `src/press/actions/src/render/main.ts:680`, `src/press/actions/src/render/metadata.ts:232` |
+| store the page | `src/press/actions/src/render/main.ts:689` |
+
+### Preview
+
+A preview asks `isOffered` first, because nothing is written and the page may show a manuscript no
+agreement covers yet. An offered manuscript goes to `canPreview`; one the publication was never
+offered is a draft, and `isCallerAuthor` admits it only for the caller whose drafts log records it.
+A genesis whose offer has ended answers neither and is refused.
+
+The revoke check is `isOffered` for the same reason, so an open offer stays live in a preview where
+`hasAgreement` would revoke it. Each item the page lists is released when `hasAgreement` covers it,
+or when the caller holds the preview right for that offer; the rest are left off the page.
+
+A preview signs nothing. The colophon goes in without a proof, and the run writes no chain state,
+so the page it stores is the same shape a publish stores and update refuses it for a publish because
+`verifyProvenance` finds no signature.
+
+```mermaid
+flowchart TD
+  job(["job: genesis, path, template config"])
+  manifest["read the manifest"]
+  discover["discover the publication module"]
+  offered{"isOffered"}
+  previewGate{"canPreview"}
+  ownDraft{"isCallerAuthor()"}
+  refuse(["render refused<br/>no page, path untouched"])
+  fetch["fetch the item by CID"]
+  config["read the config<br/>record or named CID"]
+  revoked{"isOffered"}
+  remove(["path returned for removal"])
+  collections["collect the items the page lists"]
+  agreement{"hasAgreement<br/>on the item's genesis"}
+  offer{"canPreview<br/>on the item's offer"}
+  decrypt["decrypt through Lit"]
+  hash{"plaintext matches<br/>the item's hash"}
+  omit(["item left off the page"])
+  layout["lay out the page<br/>template and config"]
+  colophon["insert the colophon<br/>no signature"]
+  store["store the page by CID"]
+  page(["preview page CID<br/>name untouched"])
+
+  job --> manifest --> discover --> offered
+  offered -->|"yes"| previewGate
+  offered -->|"no"| ownDraft
+  previewGate -->|"yes"| fetch
+  previewGate -->|"no"| refuse
+  ownDraft -->|"yes"| fetch
+  ownDraft -->|"no"| refuse
+  fetch --> config --> revoked
+  revoked -->|"no"| remove
+  revoked -->|"yes"| collections
   collections -->|"each listed item"| agreement
   agreement -->|"yes"| decrypt
   agreement -->|"no"| offer
@@ -92,32 +150,23 @@ flowchart TD
 
 | step | code path |
 |---|---|
-| job → read the manifest | `src/press/actions/src/render/main.ts:214` |
-| → discover the publication module | `src/press/actions/src/render/main.ts:261`, `src/press/actions/src/libs/module.factory.ts` |
-| preview: isOffered | `src/press/actions/src/render/main.ts:303`, `src/press/actions/src/libs/gates.ts:201-211` |
-| preview: isCallerAuthor | `src/press/actions/src/render/main.ts:306`, `src/shared/src/gates/index.ts:358-377` |
-| preview: canPreview | `src/press/actions/src/render/main.ts:306`, `src/shared/src/gates/index.ts:559` |
-| publish: canPublish | `src/press/actions/src/render/main.ts:308`, `src/shared/src/gates/index.ts:219` |
-| publish: hasAgreement false | `src/shared/src/gates/index.ts:681-690` |
-| publish: isCallerAuthor | `src/shared/src/gates/index.ts:358-377`, `src/press/actions/src/render/main.ts:325` |
-| refusal | `src/press/actions/src/render/main.ts:336` |
-| fetch the item | `src/press/actions/src/render/main.ts:338` |
-| read the config | `src/press/actions/src/render/main.ts:349` |
-| collect the page's items | `src/press/actions/src/render/main.ts:435` |
-| item: hasAgreement | `src/press/actions/src/libs/decrypt.ts:70` |
-| item: canPreview, preview only | `src/press/actions/src/libs/decrypt.ts:103-109` |
-| item: decrypt | `src/press/actions/src/libs/decrypt.ts:118` |
-| item: plaintext hash | `src/press/actions/src/render/main.ts:501-510` |
-| item left off the page | `src/press/actions/src/render/main.ts:485-497` |
-| revoke check, publish | `src/press/actions/src/render/main.ts:63-91` |
-| revoke check, preview | `src/press/actions/src/render/main.ts:93-113` |
-| lay out the page | `src/press/actions/src/render/main.ts:604` |
-| colophon and signature | `src/press/actions/src/render/main.ts:680`, `src/press/actions/src/render/metadata.ts:232` |
-| store the page | `src/press/actions/src/render/main.ts:689` |
+| isOffered | `src/press/actions/src/render/main.ts:303`, `src/press/actions/src/libs/gates.ts:201-211` |
+| canPreview | `src/press/actions/src/render/main.ts:305`, `src/shared/src/gates/index.ts:559` |
+| isCallerAuthor | `src/press/actions/src/render/main.ts:305`, `src/press/actions/src/libs/gates.ts:265` |
+| revoke check | `src/press/actions/src/render/main.ts:93-113` |
+| item: canPreview | `src/press/actions/src/libs/decrypt.ts:103-109` |
+| colophon without a proof | `src/press/actions/src/render/main.ts:680` |
 
-A dev or preview run signs nothing: the colophon goes in without a proof and the run writes no
-chain state. The page it stores is the same shape, and update refuses it for a publish because
-`verifyProvenance` finds no signature.
+### The two questions named here
+
+`isCallerAuthor` is the caller's own drafts log recording the genesis as theirs, and the caller's
+proof verifying. It is not `isOffered`: that asks whether the manuscript was offered at all, an open
+offer or an agreement, while the publish fallback asks only whether an agreement covers it, so an
+offer alone still admits the author there.
+
+A failed read never admits and never removes. `isOutOfForce` answers false when `hasAgreement`
+throws, the preview's revoke check keeps the page live when `canRead` throws, and an unreadable
+item is left off the page rather than failing it.
 
 ## Update — a job list in, the name moved
 
