@@ -3,7 +3,7 @@
 Read against: `~/code/polyphony/whitepaper/gates.md` (2026-10-29).
 
 No branch: the gates are small enough to read at `src/shared/src/gates`.
-Picture: [press-gates](../diagrams/press-gates.md) — every press action at its gate, and the ledger method each gate reads.
+Picture: [press-gates](../diagrams/press-gates.md) — each gate where it runs in the render and update runs, and the ledger method it reads.
 
 A gate is a condition fixed in advance. What it reads from the ledger may change — whether an
 agreement is in force, who is a holder — but the gate itself may not. It is checked at the moment
