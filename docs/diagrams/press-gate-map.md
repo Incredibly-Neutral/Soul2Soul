@@ -12,7 +12,7 @@ flowchart LR
     gReview["canReview"]
     gOffered["isOffered"]
     gOutOfForce["isOutOfForce"]
-    gAuthor["isCallerAuthor"]
+    gAuthor["canAuthor<br/>the press calls it isCallerAuthor"]
     gReset["canReset"]
     gProvenance["verifyProvenance"]
     gPath["verifyPathAvailable"]
@@ -73,7 +73,7 @@ flowchart LR
 | `canReview` | module `canReview(genesis, signer)` | `:511` |
 | `isOffered` | module `safe()`, module `canRead(genesis, that Safe)` | `src/press/actions/src/libs/gates.ts:198-218` |
 | `isOutOfForce` | module `hasAgreement(genesis)`, true only on a literal false | `src/shared/src/gates/index.ts:680` |
-| `isCallerAuthor`, `canAuthorVerdict` | Safe `getModulesPaginated`, `supportsInterface` on each module, drafts `authorOf`, drafts `blocksOf`, then Safe `isValidSignature` or `ecrecover` | `:406-431`, `src/shared/src/gates/modules.ts:62`, `:149` |
+| `canAuthor`, as `isCallerAuthor` in the press, and `canAuthorVerdict` where the reads are kept | Safe `getModulesPaginated`, `supportsInterface` on each module, drafts `authorOf`, drafts `blocksOf`, then Safe `isValidSignature` or `ecrecover` | `:406-431`, `src/shared/src/gates/modules.ts:62`, `:149` |
 | `canReset` | the publication Safe's own proof, no chain read | `src/shared/src/gates/index.ts:651` |
 | `verifyProvenance` | the page's signature, recovered over the page hash; no chain read | `src/press/actions/src/update/verify.ts:143`, `:187` |
 | `verifyPathAvailable` | module `hasAgreement(genesis)` on the path's occupant | `src/press/actions/src/update/verify.ts:418`, `:446` |
