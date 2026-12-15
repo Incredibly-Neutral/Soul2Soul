@@ -39,7 +39,9 @@ Five gates and the author question, as [the gates](../prototype/gates.md) descri
 
 ## Checks the press makes
 
-These are not gates. Each asks one block, or asks a gate about a page rather than about a caller.
+A gate answers who may do what to a manuscript. A check asks about the run: what sits at a path,
+what is still enforced, whether a page verifies. Checks feed the gates, since GATES-4's admission is
+built from `isOutOfForce` and `isCallerAuthor`, but no check names a right of its own.
 
 - `isOffered` — `safe()`, then `canRead(genesis, that Safe)`, so an agreement or an open offer.
 - `isOutOfForce` — `hasAgreement` false.
