@@ -11,9 +11,10 @@ Read with [gates](../specs/gates/SPEC-gates.md) and [press](../specs/press/SPEC-
 The job names a manuscript by genesis, the path it belongs at, and the template config to use.
 Render reads the manifest first, then the module the publication's name resolves to. A preview
 asks `isOffered`: an offered manuscript goes to `canPreview`, and one it was never offered goes to
-`canAuthorVerdict`, which admits the author of the caller's own draft and refuses anything else; a
-publish asks `canPublish` and, when that refuses, admits the author only if the genesis is out of
-force and `canAuthorVerdict` names that Safe. A refusal ends the run with no page.
+`canAuthorVerdict`, which admits the author of the caller's own draft and refuses anything else. A
+publish asks `canPublish`; when that refuses, the caller is admitted only if no offer or agreement
+holds the manuscript and the caller's drafts log records the genesis with a proof that verifies. A
+refusal ends the run with no page.
 
 ```mermaid
 flowchart TD
@@ -25,7 +26,7 @@ flowchart TD
   ownDraft{"the caller's own draft?<br/>authorOf(genesis) records the caller"}
   previewGate{"canPreview"}
   publishGate{"canPublish"}
-  fallback{"out of force,<br/>and canAuthorVerdict names the Safe"}
+  fallback{"no offer or agreement holds it,<br/>and the drafts log records<br/>this caller as the author"}
   refuse(["render refused<br/>no page, path untouched"])
   fetch["fetch the item by CID"]
   config["read the config<br/>record or named CID"]
@@ -70,7 +71,7 @@ flowchart TD
 | preview: the caller's own draft | `src/press/actions/src/render/main.ts:306`, `src/shared/src/gates/index.ts:358` |
 | preview: canPreview | `src/press/actions/src/render/main.ts:306`, `src/shared/src/gates/index.ts:559` |
 | publish: canPublish | `src/press/actions/src/render/main.ts:308`, `src/shared/src/gates/index.ts:219` |
-| publish: out of force, canAuthorVerdict | `src/press/actions/src/render/main.ts:317`, `:325`, `src/shared/src/gates/index.ts:384` |
+| publish: nothing in force, the caller is the drafts author | `src/press/actions/src/render/main.ts:317`, `:325`, `src/shared/src/gates/index.ts:384` |
 | refusal | `src/press/actions/src/render/main.ts:336` |
 | fetch the item | `src/press/actions/src/render/main.ts:338` |
 | read the config | `src/press/actions/src/render/main.ts:349` |
