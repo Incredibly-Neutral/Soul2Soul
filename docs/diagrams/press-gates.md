@@ -27,6 +27,11 @@ open offer or an agreement, while this fallback asks only whether an agreement c
 offer alone still admits the author. The read is `isOutOfForce`, which is `hasAgreement` false and
 false on a failed read, so a transport error never admits.
 
+The revoke check is two reads for the same reason. A publish asks `hasAgreement`, because a publish
+has no preview right to lose. A preview asks `canRead` for the publication's own Safe, which is
+`isOffered`: an open offer is live in a preview, and `hasAgreement` alone would revoke every offered
+page. A failed read keeps the page live in both cases.
+
 ```mermaid
 flowchart TD
   job(["job: genesis, path, template config"])
@@ -42,7 +47,7 @@ flowchart TD
   refuse(["render refused<br/>no page, path untouched"])
   fetch["fetch the item by CID"]
   config["read the config<br/>record or named CID"]
-  revoked{"offer ended<br/>publish hasAgreement, preview canRead"}
+  revoked{"hasAgreement in a publish<br/>isOffered in a preview"}
   remove(["path returned for removal"])
   collections["collect the items the page lists"]
   agreement{"hasAgreement<br/>on the item's genesis"}
@@ -104,7 +109,8 @@ flowchart TD
 | item: decrypt | `src/press/actions/src/libs/decrypt.ts:118` |
 | item: plaintext hash | `src/press/actions/src/render/main.ts:501-510` |
 | item left off the page | `src/press/actions/src/render/main.ts:485-497` |
-| revoke check | `src/press/actions/src/render/main.ts:412`, `src/press/actions/src/libs/gates.ts:171-177`, preview `src/press/actions/src/render/main.ts:99-115` |
+| revoke check, publish | `src/press/actions/src/render/main.ts:63-91` |
+| revoke check, preview | `src/press/actions/src/render/main.ts:93-113` |
 | lay out the page | `src/press/actions/src/render/main.ts:604` |
 | colophon and signature | `src/press/actions/src/render/main.ts:680`, `src/press/actions/src/render/metadata.ts:232` |
 | store the page | `src/press/actions/src/render/main.ts:689` |
