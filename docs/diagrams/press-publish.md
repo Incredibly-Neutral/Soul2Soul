@@ -11,7 +11,7 @@ flowchart TD
   refuse(["render refused<br/>no page, path untouched"])
   fetch["fetch the body by CID"]
   config["read the config<br/>record or named CID"]
-  sealed{"body sealed"}
+  encrypted{"body encrypted"}
   decryptBody["decrypt through Lit"]
   bodyHash{"body hashes to<br/>its plaintextHash"}
   fail(["page fails<br/>no page stored"])
@@ -22,7 +22,7 @@ flowchart TD
   store["store the page by CID"]
   page(["page CID at the path"])
   subgraph items["for each item the page lists, in parallel"]
-    fetchItem["fetch the item by CID<br/>the body is sealed"]
+    fetchItem["fetch the item by CID"]
     agreement{"hasAgreement<br/>on the item's genesis"}
     decrypt["decrypt through Lit"]
     hash{"plaintext matches<br/>the item's hash"}
@@ -37,9 +37,9 @@ flowchart TD
   outOfForce -->|"no"| callerAuthor
   callerAuthor -->|"yes"| fetch
   callerAuthor -->|"no"| refuse
-  fetch --> config --> sealed
-  sealed -->|"yes"| decryptBody --> bodyHash
-  sealed -->|"no"| bodyHash
+  fetch --> config --> encrypted
+  encrypted -->|"yes"| decryptBody --> bodyHash
+  encrypted -->|"no"| bodyHash
   bodyHash -->|"no"| fail
   bodyHash -->|"yes"| revoked
   revoked -->|"no"| remove
