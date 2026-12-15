@@ -204,9 +204,9 @@ the offer. `isOffered` is the start gate's question only; it is not the item gat
 
 ## Not yet established
 
-- **GATES-5's mechanism.** Whether a manuscript's gates are fixed by the access conditions sealed
+- **GATES-5's mechanism.** Whether a manuscript's gates are fixed by the access conditions bound
   into its ciphertext at encryption, or by the version of the action code at build time, is not
   settled here. The distinction decides what happens when governance publishes new gate code: if
-  the conditions are sealed, old manuscripts keep their old gates and the two mechanisms are
+  the conditions sit in the ciphertext, old manuscripts keep their old gates and the two mechanisms are
   independent; if the code decides, every manuscript's gates move with the code. GATES-5 says gates
   do not move — the implementation has to say which of the two it means.

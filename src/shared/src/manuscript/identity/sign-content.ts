@@ -34,7 +34,7 @@ export interface SafeSignatureSigner {
  * The objectId exists before upload; the CID does not.
  *
  * The returned item is storage layout v3 on the v2 envelope: one body per key
- * holder, keyed by the key holder's name. This function seals only the
+ * holder, keyed by the key holder's name. This function encrypts only the
  * protocol's body (`s2s`); a publication with its own key adds its entry to
  * `bodies` afterwards.
  *

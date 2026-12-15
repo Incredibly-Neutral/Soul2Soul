@@ -305,5 +305,5 @@ without anything being removed, and a snapshot taken across a removal can miss o
 is [the sets are enumerable, unordered, and swap-popped](SPEC-publication-agreements.md#the-sets-are-enumerable-unordered-and-swap-popped),
 not a deletion. Evidence: `:546-580`; code only.
 Note: "no party changes a manuscript's gates after encryption" (GATES-5) is not enforced by anything in
-this worktree. The contract stores a CID and a tombstone flag, not a condition set; whether the sealed
+this worktree. The contract stores a CID and a tombstone flag, not a condition set; whether the
 ciphertext fixes the gates is still open in [SPEC-gates](../gates/SPEC-gates.md#not-yet-established).

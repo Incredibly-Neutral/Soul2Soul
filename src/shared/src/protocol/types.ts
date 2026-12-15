@@ -65,7 +65,7 @@ export interface S2SManifest {
     // Read by recovery tooling; the orchestrator does not fire it
     // automatically.
     repointArchive?: string;
-    // CID of the encrypt action, which seals a body under the PKP. OPTIONAL:
+    // CID of the encrypt action, which encrypts a body under the PKP. OPTIONAL:
     // present only once it is written into `litActions.encrypt`; a field that
     // was never written reads back as absent, not as "".
     encrypt?: string;

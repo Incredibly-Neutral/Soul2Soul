@@ -1,7 +1,7 @@
 /// <reference path="../action_globals.ts" />
 
 /**
- * Encrypt — seal a body under the PKP the press holds, so only an execution
+ * Encrypt — encrypt a body under the PKP the press holds, so only an execution
  * inside the enclave can open it again.
  *
  * The whole action is the enclave call: access is decided by the action group

@@ -159,7 +159,7 @@ Read against `src/publication/` (contracts), `src/press/actions` (the press),
   answered from the chain, not from code.
 - **Where the decryption conditions live.** The action-level decrypt gate (`hasAgreement` on a
   publish, `hasAgreement` then `canPreview` for an offer in a preview) is code, but the ciphertext
-  was sealed at encryption with a condition set that is not in this repo — it belongs to the PKP
+  was encrypted with a condition set that is not in this repo — it belongs to the PKP
   authorisation registered with the network, not to code that ships with the press. That splits
   responsibility across a boundary no file records, and it decides whether the same manuscript can
   be opened under different rules than the ones `decrypt.ts` enforces. Related: GATES-5's open
