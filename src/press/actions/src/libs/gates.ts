@@ -180,10 +180,12 @@ const SAFE_ABI = ['function safe() view returns (address)'];
 const CAN_READ_ABI = ['function canRead(bytes32 genesis, address reader) view returns (bool)'];
 
 /**
- * Does this genesis sit under an agreement or an open offer on this publication?
+ * Has this genesis been offered to this publication and not taken back: is it
+ * an open offer or an agreement?
  *
- * This is the render preview path's question: a preview may open a manuscript
- * while a deal holds it, so a preview never outlives the deal. It asks the
+ * This is the render preview path's question. A preview may open a manuscript
+ * while the offer stands, and once the offer is accepted the agreement keeps
+ * the answer true, so a preview never outlives the manuscript's standing. It asks the
  * module's `safe()` and then the module's own `canRead(genesis, safe)`, the
  * same view the preview revoke guard reads. `evmRead` caches read promises per
  * invocation, so `safe()` is one read per run however many items ask.
@@ -193,7 +195,7 @@ const CAN_READ_ABI = ['function canRead(bytes32 genesis, address reader) view re
  * need to answer for itself. `genesis` is already bytes32; this helper hashes
  * nothing. Only a literal `true` admits, and a failed read throws: no catch.
  */
-export const dealInForce = async (
+export const isOffered = async (
     genesis: string,
     publicationModule: string,
     rpcs?: string[],

@@ -9,7 +9,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { evmRead } from './evm';
-import { dealInForce, hasAgreement } from './gates';
+import { isOffered, hasAgreement } from './gates';
 
 vi.mock('./evm', () => ({
   evmRead: vi.fn(),
@@ -58,7 +58,7 @@ const SAFE_ABI = ['function safe() view returns (address)'];
 const CAN_READ_ABI = ['function canRead(bytes32 genesis, address reader) view returns (bool)'];
 const PUBLICATION_SAFE = '0xpublicationsafe';
 
-describe('dealInForce', () => {
+describe('isOffered', () => {
   beforeEach(() => {
     vi.mocked(evmRead).mockReset();
   });
@@ -68,7 +68,7 @@ describe('dealInForce', () => {
       .mockResolvedValueOnce(PUBLICATION_SAFE)
       .mockResolvedValueOnce(true);
 
-    expect(await dealInForce(GENESIS, PUBLICATION_MODULE, RPCS)).toBe(true);
+    expect(await isOffered(GENESIS, PUBLICATION_MODULE, RPCS)).toBe(true);
     expect(evmRead).toHaveBeenNthCalledWith(
       1,
       'L2',
@@ -96,7 +96,7 @@ describe('dealInForce', () => {
         .mockResolvedValueOnce(PUBLICATION_SAFE)
         .mockResolvedValueOnce(answer as unknown as boolean);
 
-      expect(await dealInForce(GENESIS, PUBLICATION_MODULE, RPCS)).toBe(false);
+      expect(await isOffered(GENESIS, PUBLICATION_MODULE, RPCS)).toBe(false);
       expect(evmRead).toHaveBeenCalledTimes(2);
     }
   });
@@ -104,7 +104,7 @@ describe('dealInForce', () => {
   it('lets a failed safe() read throw and does not ask canRead', async () => {
     vi.mocked(evmRead).mockRejectedValue(new Error('transport'));
 
-    await expect(dealInForce(GENESIS, PUBLICATION_MODULE, RPCS)).rejects.toThrow('transport');
+    await expect(isOffered(GENESIS, PUBLICATION_MODULE, RPCS)).rejects.toThrow('transport');
     expect(evmRead).toHaveBeenCalledTimes(1);
   });
 
@@ -113,7 +113,7 @@ describe('dealInForce', () => {
       .mockResolvedValueOnce(PUBLICATION_SAFE)
       .mockRejectedValueOnce(new Error('transport'));
 
-    await expect(dealInForce(GENESIS, PUBLICATION_MODULE, RPCS)).rejects.toThrow('transport');
+    await expect(isOffered(GENESIS, PUBLICATION_MODULE, RPCS)).rejects.toThrow('transport');
   });
 });
 

@@ -44,7 +44,7 @@ A publication MUST be able to read any manuscript offered to it, through the rev
 authorised, from the moment the manuscript is offered until it declines it or the author withdraws
 it. The right ends when the offer ends; nothing already read is recalled.
 
-Note (this implementation): the press asks `dealInForce` once for the preview trigger (the module's
+Note (this implementation): the press asks `isOffered` once for the preview's requested id (the module's
 `canRead(genesis, safe)`), admits its caller through `canPreview`, and decrypts each item through
 `hasAgreement`, falling through to `canPreview` for an offer. `canPreview` admits a
 listed reviewer through the module's `canReview` and the publication Safe itself, each proving its

@@ -10,8 +10,8 @@ Read with [gates](../specs/gates/SPEC-gates.md) and [press](../specs/press/SPEC-
 
 The job names a manuscript by genesis, the path it belongs at, and the template config to use.
 Render reads the manifest first, then the module the publication's name resolves to. A preview
-asks whether the trigger is held and, if it is, `canPreview`; a publish asks `canPublish` and, when
-that refuses, admits the author only if the trigger is out of force and `canAuthorVerdict` names
+asks `isOffered` and, when the answer is yes, `canPreview`; a publish asks `canPublish` and, when
+that refuses, admits the author only if the genesis is out of force and `canAuthorVerdict` names
 that Safe. A refusal ends the run with no page.
 
 ```mermaid
@@ -20,7 +20,7 @@ flowchart TD
   manifest["read the manifest"]
   discover["discover the publication module"]
   mode{"preview?"}
-  held{"trigger held?"}
+  offered{"isOffered?"}
   previewGate{"canPreview"}
   publishGate{"canPublish"}
   fallback{"out of force,<br/>and canAuthorVerdict names the Safe"}
@@ -31,7 +31,7 @@ flowchart TD
   decrypt["decrypt through Lit<br/>when the body is sealed"]
   hash{"plaintext matches<br/>the item's hash"}
   fail(["page fails<br/>no page stored"])
-  revoked{"trigger's agreement ended?<br/>publish hasAgreement, preview canRead"}
+  revoked{"offer ended?<br/>publish hasAgreement, preview canRead"}
   remove(["path returned for removal"])
   layout["lay out the page<br/>template and config"]
   colophon["insert the colophon<br/>sign under the PKP"]
@@ -39,10 +39,10 @@ flowchart TD
   page(["page CID at the path"])
 
   job --> manifest --> discover --> mode
-  mode -->|"yes"| held
+  mode -->|"yes"| offered
   mode -->|"no"| publishGate
-  held -->|"yes"| previewGate
-  held -->|"no"| fetch
+  offered -->|"yes"| previewGate
+  offered -->|"no"| fetch
   previewGate -->|"yes"| fetch
   previewGate -->|"no"| refuse
   publishGate -->|"yes"| fetch
@@ -62,7 +62,7 @@ flowchart TD
 |---|---|
 | job → read the manifest | `src/press/actions/src/render/main.ts:214` |
 | → discover the publication module | `src/press/actions/src/render/main.ts:261`, `src/press/actions/src/libs/module.factory.ts` |
-| preview: trigger held | `src/press/actions/src/render/main.ts:303`, `src/press/actions/src/libs/gates.ts:201-211` |
+| preview: isOffered | `src/press/actions/src/render/main.ts:303`, `src/press/actions/src/libs/gates.ts:201-211` |
 | preview: canPreview | `src/press/actions/src/render/main.ts:306`, `src/shared/src/gates/index.ts:559` |
 | publish: canPublish | `src/press/actions/src/render/main.ts:308`, `src/shared/src/gates/index.ts:219` |
 | publish: out of force, canAuthorVerdict | `src/press/actions/src/render/main.ts:317`, `:325`, `src/shared/src/gates/index.ts:384` |

@@ -30,8 +30,8 @@ gate as it applies to a pending offer, and the consequences of that composition 
 ## The gate
 
 Two predicates answer a render's item read — `hasAgreement(genesis)`, and on a preview `canPreview`
-when no agreement covers the item. `dealInForce(genesis)` answers the preview start gate's question
-about the trigger, not the item read, and it is asked before `canPreview` admits a held trigger.
+when no agreement covers the item. `isOffered(genesis)` answers the preview start gate's question
+about the requested id, not the item read, and it is asked before `canPreview` admits an offered id.
 
 **The publish gate.** `hasAgreement(genesis, publicationModule, rpcs)` in
 `src/press/actions/src/libs/gates.ts` binds the module's own read to the action's `evmRead`. It asks
@@ -67,8 +67,8 @@ composition exists at all.
 
 **What the press runs for a preview.** `canPreview(contentId, publicationModule, proof, digest, verifyProof, rpcs?)` in
 `src/press/actions/src/libs/gates.ts` binds the shared `canPreview`. `render/main.ts` asks
-`dealInForce(trigger)` once, before the fetch: an unheld trigger is admitted (nothing is recorded
-to gate), and a held one then asks `canPreview`. Each item decrypts through `hasAgreement`, which
+`isOffered` on the requested id once, before the fetch: an id it was never offered is admitted
+(nothing is recorded to gate), and an offered one then asks `canPreview`. Each item decrypts through `hasAgreement`, which
 admits an agreed item for every author, and falls through to `canPreview` for an offer. Three
 paths, each behind one condition: `hasAgreement` or `hasOffer` must hold before any author or Safe
 read. `canReview` is asked alongside them, and its yes admits alone.
@@ -122,7 +122,7 @@ reader.
 |---|---|
 | the work is offered | `makeOffer` appends the version; the item is a pending offer |
 | the publication learns of it | the app's deals tab lists it from `getOffers` |
-| the publication reads it | from the deals row's Preview: one Lit render admitted on the trigger; an encrypted body decrypts through `hasAgreement`, or `canPreview` for an offer. A row is also listed from the cache without a key, so a plaintext item is readable without the press |
+| the publication reads it | from the deals row's Preview: one Lit render admitted on the requested id; an encrypted body decrypts through `hasAgreement`, or `canPreview` for an offer. A row is also listed from the cache without a key, so a plaintext item is readable without the press |
 | a reviewer reads it | the same Preview. The gate is the module's `canReview` inside `canPreview`, so a listed reviewer reads while the genesis is offered or agreed. No scoped read, no expiry |
 | the decision | `admit` or `reject` on the `S2SPublicationModuleV0_1` module, both Safe transactions |
 

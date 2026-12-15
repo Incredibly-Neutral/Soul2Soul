@@ -75,8 +75,8 @@ const renderAdmits = async (
  * Both gates run after the run-level caller admission in `render/main.ts`.
  * Publish decrypts through `hasAgreement` (the renderer gate, GATES-3); preview
  * admits an agreed genesis for everyone, and an offered genesis only for the
- * caller `canPreview` admits. `dealInForce` stays the start gate's question
- * (whether the trigger is held at all), not the item gate.
+ * caller `canPreview` admits. `isOffered` stays the start gate's question
+ * (whether the id was offered at all), not the item gate.
  *
  * `authorSafeAddress` is no longer consulted on the publish path (GATES-3 asks
  * only whether an agreement covers the genesis); it is kept for call-site

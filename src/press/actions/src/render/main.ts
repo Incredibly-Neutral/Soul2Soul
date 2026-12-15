@@ -33,7 +33,7 @@ import {
   bindVerifyProof,
   canPublish,
   canPreview,
-  dealInForce,
+  isOffered,
   isOutOfForce,
   canAuthorVerdict,
 } from '../libs/gates';
@@ -285,13 +285,13 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
     // serves the author of content the site has carried, so out-of-force +
     // authored admits them.
     //
-    // A preview asks the trigger's deal first. A genesis the publication holds
-    // (agreement or open offer) needs a previewer, so canPreview decides. A
-    // genesis it does not hold has nothing recorded to gate, so it is admitted.
-    // The reachable case is content the publication once held and no longer
-    // does (retracted or rejected): the run removes the page and re-renders its
+    // A preview asks isOffered first. A genesis the publication was offered
+    // (open offer or agreement) needs a previewer, so canPreview decides. A
+    // genesis it was never offered has nothing recorded to gate, so it is
+    // admitted. The reachable case is content the offer no longer covers
+    // (retracted or rejected): the run removes the page and re-renders its
     // destinations. A note the publication has never seen never reaches the
-    // render, because prep cannot fetch a version. dealInForce is asked first
+    // render, because prep cannot fetch a version. isOffered is asked first
     // so this case pays no canPreview module reads.
     //
     // The individual collection items are not caller-gated again: their decrypt
@@ -300,9 +300,9 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
     // (GATES-2).
     let admitted: boolean;
     if (preview) {
-      const held = await dealInForce(toBytes32Id(admissionId), publicationModule, rpcs?.L2);
+      const offered = await isOffered(toBytes32Id(admissionId), publicationModule, rpcs?.L2);
       admitted =
-        !held ||
+        !offered ||
         (await canPreview(admissionId, publicationModule, proof, digest, verifyProof, rpcs?.L2));
     } else {
       admitted = await canPublish(
@@ -392,7 +392,7 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
     //   a. TRIGGERED-CONTENT SCOPE: the check runs ONLY for the id(s) the
     //      caller rendered (input.triggeredContentIds, threaded through by the
     //      orchestrator from its contentIds). A cascade/ripple destination
-    //      (e.g. home) is re-rendered as a consequence of the trigger and is
+    //      (e.g. home) is re-rendered as a consequence of the render and is
     //      NEVER agreement-checked — a destination pinned via query.genesis
     //      may never have been under an agreement, so an agreement false there would falsely
     //      revoke-and-remove a live page (publish-path regression, acceptance

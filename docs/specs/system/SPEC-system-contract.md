@@ -135,7 +135,7 @@ client (neutralpress) ── signature over "lit actions auth"
         │   reads: ENS→modules, config, Lens bodies
         ▼
 [SINGLE]  render/main.ts      dev: runner · preview, publish: Lit   → job.html (CID)
-        │   gate: canPublish (publish) or dealInForce→canPreview (preview) admission, hasAgreement (publish) or hasAgreement→canPreview (preview item) decrypt, on-chain Base
+        │   gate: canPublish (publish) or isOffered→canPreview (preview) admission, hasAgreement (publish) or hasAgreement→canPreview (preview item) decrypt, on-chain Base
         │   decrypt: Lit.Actions.Decrypt (Lit only)
         │   colophon: JSON-LD always; signed on publish, proof without `proofValue` when `unsigned`
         ▼
@@ -153,7 +153,7 @@ stage has its own transport:
 | stage | `dev` | `preview` | `publish` |
 |---|---|---|---|
 | prep | runner | runner | runner |
-| render | runner | Lit, `unsigned: true`, `dealInForce` on the trigger then `canPreview` when held; items `hasAgreement` then `canPreview` for an offer | Lit, signed |
+| render | runner | Lit, `unsigned: true`, `isOffered` on the requested id then `canPreview` when held; items `hasAgreement` then `canPreview` for an offer | Lit, signed |
 | update | runner, no write | runner, no write | Lit, root written |
 | maintain-cache | not run | not run | Lit |
 
@@ -172,7 +172,7 @@ and preview); absent or false keeps the signing attempt. The manifest advertises
 `capabilities.unsignedRender`, and `renderwithLitActions` refuses `preview` on a document that does
 not, because an older render action would ignore `unsigned` and sign the page. The same release
 advertises `capabilities.offerPreview` beside it: its render action admits a preview's caller against
-the trigger (an unheld trigger has nothing recorded to gate and is admitted; a held one needs
+the trigger (an id never offered has nothing recorded to gate and is admitted; an offered one needs
 `canPreview`), which requires an offer or an agreement on every path and admits a listed reviewer,
 the manuscript's author, or the publication Safe itself, each proving its identity by signature. Each item then decrypts through
 `hasAgreement` for everyone, or `canPreview` for an offer, so an offer can be previewed before it is

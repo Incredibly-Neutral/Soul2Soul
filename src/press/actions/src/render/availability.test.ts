@@ -72,7 +72,7 @@ vi.mock('../libs/gates', () => ({
   canRead: vi.fn(),
   canPublish: vi.fn(),
   canPreview: vi.fn(),
-  dealInForce: vi.fn(async () => true),
+  isOffered: vi.fn(async () => true),
   isOutOfForce: vi.fn(),
   canAuthorVerdict: vi.fn(),
 }));
