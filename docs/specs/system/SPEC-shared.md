@@ -76,14 +76,14 @@ These types are the **single source of truth** for stored content items. They li
 
 Key design decisions (from HANDOFF-content-item):
 - **No discriminated union.** Both readings of a body are `string` (ciphertext when `encryption=true`, stringified JSON when `false`).
-- **Authorship is the chain record.** The manuscript carries `public.author` (the author Safe) and
+- **Authorship is the chain record.** The manuscript carries `public.author` (the author) and
   `objectId`; the publication module's `authorOf(genesis)` and the append's `Entry.author` are the
   authorisation. The EIP-712 type list still defines the digest, so the public part is hashed field
   by field through it. One field is deliberately outside that list — `label`, on a v2 public part, absent from `S2S_TYPES_V2`. It changes neither the objectId nor the digest, both of which are the same bytes with it and without it. It is a display name for a listing, resolved by whoever displays the manuscript as `label ?? genesis` and never stored resolved. Nothing may depend on it — no gate, index, cache key or identity — and a relayer may rewrite it, which is why it stays outside the digest. The exception and its cost: [ADR-003](../../adr/ADR-003-label-is-unsigned.md). A second unsigned field needs its own ADR.
 - **`specVersion` selects the struct.** A `'2'` envelope computes its digest under `S2S_TYPES_V2` with `creationDate`/`modifiedDate`; anything else under `S2S_TYPES` with `createdAt`, so a v1 digest still reproduces.
 - **The body is outside the digest.** `plaintextHash` commits the plaintext instead.
 - **`objectId` = EIP-712 digest** of `public`, available pre-upload, pre-CID. It is the item's identity; the chain records its CID and, for a first version, the digest itself is the genesis id.
-- **`author` is the author Safe's bare `0x` address**, not a `did` string. The address is the identity; any prefix around it is decoration, so there is none.
+- **`author` is the author's bare `0x` address**, not a `did` string. The address is the identity; any prefix around it is decoration, so there is none.
 - **One body per key holder.** `bodies` is keyed by whose key it is: `s2s` is the protocol PKP's, and every item carries that entry. The layout leaves room for a publication with its own key to add its own ciphertext beside it, which changes neither the digest nor the chain record; only the press's entry is written today. The envelope is unchanged, so `objectId`, `plaintextHash` and the EIP-712 type hash are the same bytes as a single-`body` item's. Read it with `bodyForKey(item)` / `itemBodies(item)` (default key `s2s`), never `item.body`: a body-less item is `malformed-item`.
 - **`tags`/`attributes`** live in the digested public part. **`title`/`slug`/`content`/`custom`** live in the body.
 
@@ -242,7 +242,7 @@ INV-2 (`getManifest` document shape — keep in sync with the in-action copy), I
 (`S2SContentInfo`), INV-7 (the `lit-actions` entry stays runtime-free). Canonical shapes here back
 INV-6/8/11 etc. in the consumers.
 
-**NEW INV-append:** The publication/records contract gates every append after the first to the genesis author, verified against the author Safe address recorded in the genesis entry. This is the existing author/publication gate, extended to guard appends.
+**NEW INV-append:** The publication/records contract gates every append after the first to the genesis author, verified against the author address recorded in the genesis entry. This is the existing author/publication gate, extended to guard appends.
 
 ## Local gotchas / gaps
 

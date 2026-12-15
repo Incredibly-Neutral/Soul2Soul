@@ -82,7 +82,7 @@ developer's first version is appended because the first write to a genesis is un
 consults `canPublish`. Entitlement is the second question, and it is `safe ∨ whitelisted_authors` —
 developers are not in that list. So a dev's first version is an `OfferMade`, and it needs the Safe to
 accept it. The same holds for anyone the Safe has not put on the
-author list. (The V1-era spec claimed the offer path was "only reachable through the publication Safe";
+author list. (The V1-era spec claimed the offer path was "only reachable through the publication";
 that is false in the code. See [corrections](#corrections-to-the-folded-spec).)
 
 **A revision by an untrusted author suspends a live agreement.** Only the genesis author may append a
@@ -227,7 +227,7 @@ Three claims in `SPEC-contracts-publication` did not survive this audit:
 | claim | code |
 |---|---|
 | `retract` is `safe ∨ genesisAuthor` "withdraws fully" for the author **and** the safe demotes | the Safe cannot fully withdraw: `reject` demotes or declines and is reversible, and only the `genesisAuthor` can `retract`, which is terminal on an agreement |
-| "a whitelisted author's first version is still a deal, so the offer path is only reachable through the publication Safe" | **wrong**: a whitelisted **developer** passes `canPublish` and their genesis becomes an offer |
+| "a whitelisted author's first version is still a deal, so the offer path is only reachable through the publication" | **wrong**: a whitelisted **developer** passes `canPublish` and their genesis becomes an offer |
 | `NAME() == "S2S Publication Module V2"` with V1 accepted "for backwards-compatible discovery" | the current module answers the plain `S2S Publication Module`; `isPublicationModuleName` accepts the plain name and a ` V<n>` suffix for a scan, and the app binds the surface by kind, not by the string — see [the account child](SPEC-publication-account.md#what-is-hung-on-the-safe) |
 
 ## V1 → the current surface (kept for readers of older material)

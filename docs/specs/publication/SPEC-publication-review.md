@@ -6,7 +6,7 @@
 >
 > **Type:** component spec, small on purpose. It owns one question: **between "offered" and "decided",
 > who may read the work?** Today the answer is the press's preview gate: a listed reviewer, the
-> manuscript's author, or the publication Safe itself, may open an offered manuscript. The
+> manuscript's author, or the publication itself, may open an offered manuscript. The
 > gates themselves, and what makes each of them impossible to weaken, are in
 > [SPEC-publication-must-not](SPEC-publication-must-not.md).
 >
@@ -82,7 +82,7 @@ read. `canReview` is asked alongside them, and its yes admits alone.
 
 `canPublish` is not asked, so a pending offer and an identity the publication knows both reach a
 preview. Who may preview, and under what condition: a listed reviewer, the manuscript's author, or
-the publication Safe itself, and only while the genesis sits under an agreement or an offer. A
+the publication itself, and only while the genesis sits under an agreement or an offer. A
 reviewer's yes is the contract's own condition, and the reviewer's proof must also verify. On the
 author path `authorOf` is the publication's recorded author of the genesis, written by the first
 `makeOffer`, not the writer of any append; the drafts log naming that same Safe proves the Safe kept
@@ -94,7 +94,7 @@ everyone, the author included, because the render's preview revoke guard would d
 Every read is fail-closed: a throw or a non-`true` answer refuses the question it was asked. The
 reviewer question and the agreement-or-offer reads settle together, and a reviewer's yes returns
 alone, so a failed `authorOf` costs a listed reviewer nothing; `authorOf` and `safe()` are read only
-when one of the two holds, and the publication Safe's proof only when the author path refuses, so a
+when one of the two holds, and the publication's proof only when the author path refuses, so a
 failed or unusable `safe()` refuses that path alone. The author path's `canAuthor` reads are spent
 only when `authorOf` names a usable Safe.
 
@@ -171,7 +171,7 @@ Recorded here, decided elsewhere (an RFC, not a spec — per `docs/conventions.m
   together, refuses before any further read when neither the agreement nor the offer holds, then asks
   `authorOf` and `safe()` together. It asks `canAuthor` when `authorOf` names a usable Safe, and asks
   ownership of the publication Safe only when the author path refuses. Every path needs an agreement
-  or an offer: `authorOf` records the author's Safe, but a genesis under neither is refused to its
+  or an offer: `authorOf` records the author, but a genesis under neither is refused to its
   author too.
 
 ## Safe-to-change vs do-not-touch
@@ -179,7 +179,7 @@ Recorded here, decided elsewhere (an RFC, not a spec — per `docs/conventions.m
 - 🟢 show the public envelope of an unreadable offer in the app (additive, no gate change).
 - 🟢 add a `declined` record as a new genesis-keyed structure.
 - 🔴 weaken term 3 without replacing it (decryption of offers is a gated act by construction);
-  🔴 let a publication Safe decrypt an item it has never dealt with — that would make the offer set a
+  🔴 let a publication decrypt an item it has never dealt with — that would make the offer set a
   read capability and turns every offer into a publication-visible draft.
 
 ## Test seams

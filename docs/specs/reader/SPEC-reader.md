@@ -86,7 +86,7 @@ Everything else a reader needs lives outside this folder, and mostly inside the 
 
 ## Readings
 
-- **READER-4's "trace"** is three reads that the page's own data lines up with: the author Safe the
+- **READER-4's "trace"** is three reads that the page's own data lines up with: the author the
   colophon names, `authorOf(genesis)` on the publication module, and `hasAgreement(genesis)` for the
   agreement. The genesis record and the append are the authorisation: `authorOf` names the author,
   and the append is the Safe's transaction. The ingredients are on the page and on the ledger; there is no fourth thing to fetch.

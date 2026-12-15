@@ -47,7 +47,7 @@ The eight components (each is a *minimum guarantee*; the named tech is a *refere
 |---|---|---|---|
 | **Neutral publisher** | Lit network (+ Bun runner for dev renders) | PKP + permitted action CIDs | rendering, decryption, signing, on-chain root write |
 | **Publication** | Safe on Base (L2) + ENS subdomain (L1) | publication multisig | licensing, whitelist, config, site-root pointer |
-| **Author** | authoring surface + author Safe | author's key/Safe | content, encryption, render triggers |
+| **Author** | authoring surface + author | author's key/Safe | content, encryption, render triggers |
 | **Protocol root** | `soul2soul.eth` → controller Safe + global records | protocol operators | PKP info, action CIDs, gateways, ENS records contract |
 
 Trust root (Lit V3 "Chipotle"): the signing/decryption key is **derived inside a TEE enclave and
@@ -69,7 +69,7 @@ in-sandbox); the old threshold `signAndCombineEcdsa` is removed.
 - **`DraftsModuleV1` / `DraftsModuleV2`** (author side, in `src/author/contracts`, deployed on Base behind
   `AuthorFactory`; the shipped default is the live factory
   `0xeE0edDB23909f38eA39bb441aA95ed06e63e147c`, which carries the records role; the per-author proxy is
-  installed by `s2s author new` / `s2s author init`) — per author Safe, the append-only log of
+  installed by `s2s author new` / `s2s author init`) — per author, the append-only log of
   uploaded manuscripts, written before any offer and independent of one: `genesis → versions[]`,
   written by the Safe alone, plaintext
   CIDs, no publication, no deal. V2 adds one label per genesis (`setLabel`, at most 128 bytes) and
@@ -165,7 +165,7 @@ offered id needs `canPreview`, an id never offered is admitted only for its own 
 drafts log, and an id whose offer has ended is refused. It then decrypts each item through `hasAgreement`, so an agreed item is public to
 every author, and falls through to `canPreview` for an offer. `canPreview` requires the genesis to sit under an
 agreement or an offer on every path: a
-listed reviewer; the publication Safe itself; or the manuscript's author, whom the module's
+listed reviewer; the publication itself; or the manuscript's author, whom the module's
 `authorOf` records and whose drafts log names the same Safe. Each path is a proven identity: a Safe
 answers ERC-1271 over its own threshold, an EOA by recovery, and the append block is reported as
 provenance. Every read is fail-closed. Details in

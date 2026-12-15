@@ -16,7 +16,7 @@ encrypted: true
 
 In the white paper, the manuscript is what an author offers a publication and what the press turns into pages. The author authorizes it and encrypts it to the press's key, leaving a few details, such as its tags, public so a publication can sort what it is offered. A revision is a new authorized version, and every version is recorded. Since no one but the author can change it, a page that points back to its manuscript shows exactly what the author wrote. [White paper, section 2: The manuscript](https://polyphony.eth.link/manuscript)
 
-In Soul2Soul, a manuscript is a JSON object with a public part, which anyone can read, and a body, which the author can encrypt. The author's Safe records the item's CID on chain, and the object is stored at its content address. The format is shared: every writing tool produces it, every publication reads it, and the renderer builds pages from it, so nothing about a manuscript depends on the tool that made it.
+In Soul2Soul, a manuscript is a JSON object with a public part, which anyone can read, and a body, which the author can encrypt. The author records the item's CID on chain, and the object is stored at its content address. The format is shared: every writing tool produces it, every publication reads it, and the renderer builds pages from it, so nothing about a manuscript depends on the tool that made it.
 
 ## Format: a JSON object
 
@@ -30,7 +30,7 @@ interface S2SContentItemV3 {
 
 interface S2SPublicContentV2 {
   specVersion: string;        // "2"; a v1 item carries a single createdAt instead
-  author: string;             // 0x<the author's Safe>
+  author: string;             // 0x<author address>
   postType: string;           // post, page, or a custom type
   mediaType: string;          // how to read the body
   parent: string;             // "0" for a root
@@ -61,7 +61,7 @@ A manuscript may also carry a label: a short name its author wrote, public and u
 
 ## Authorship: the chain record
 
-The EIP-712 type list defines the canonical fields, and `objectId` is their digest, so a version keeps a stable identity. Authorship comes from the publication's contract: `genesisAuthor` names the Safe on the first append, and each later `Entry.author` is checked against it. The author Safe's append transaction is the authorisation, and a page names that Safe.
+The EIP-712 type list defines the canonical fields, and `objectId` is their digest, so a version keeps a stable identity. Authorship comes from the publication's contract: `genesisAuthor` names the author on the first append, and each later `Entry.author` is checked against it. The author's append transaction is the authorisation, and a page names that author.
 
 `plaintextHash` is inside the digest, the hash of the body's canonical JSON before encryption, so the digest commits to what the author wrote rather than to a ciphertext, and encryption can happen after the item is built. After decrypting, the renderer hashes the body again, and a body that doesn't match is not rendered. Tags are digested as a hash of their canonical list, and attributes the same way when present. For a manuscript with one version, the item's `objectId` must equal the genesis id; later versions are not anchored, so a gateway that controls the bytes can serve a forged body under the author's name.
 

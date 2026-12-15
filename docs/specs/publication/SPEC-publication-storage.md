@@ -75,7 +75,7 @@ and the authorised caller is the protocol's **PKP** — the press's own key, gra
 `authorizeCaller(pkp, true)`, which the L1 deploy script prints as a step
 (`src/publication/ens-contracts/scripts/deploy-l1.ts`); no script in this tree makes the call. The ENS
 records contract (C3) lives on mainnet; the press writes it through the `RECORDS_CHAIN`/`RECORDS_ADDRESS` constants in
-`src/press/actions/src/libs/records.ts`. The publication Safe is not on that list and cannot add itself.
+`src/press/actions/src/libs/records.ts`. The publication is not on that list and cannot add itself.
 Holders authorised the *render*; the protocol authorised the *write*. That is INV-12 and it is the single
 most consequential coupling in the storage story.
 

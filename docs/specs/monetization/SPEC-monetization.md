@@ -86,7 +86,7 @@ seen from each party's side, and GATES-7 is the condition rail seen from the gat
 ## Gaps without a proposal
 
 - **MONETIZATION-1 — no destination.** No account, name, publication or agreement carries a payee.
-  The author Safe and the publication Safe have addresses that can receive, but nothing in the
+  The author and the publication have addresses that can receive, but nothing in the
   protocol names either one as a payment destination. The author's half has a proposal
   (`../../rfc/RFC-002-payee-wallet.md`), and it is one key in the records module the author factory
   deploys; no key names a wallet. The publication's half has none, and until both exist the rail has
