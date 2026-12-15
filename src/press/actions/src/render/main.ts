@@ -285,14 +285,11 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
     // serves the author of content the site has carried, so out-of-force +
     // authored admits them.
     //
-    // A preview asks isOffered first. A genesis the publication was offered
-    // (open offer or agreement) needs a previewer, so canPreview decides. A
-    // genesis it was never offered has nothing recorded to gate, so it is
-    // admitted. The reachable case is content the offer no longer covers
-    // (retracted or rejected): the run removes the page and re-renders its
-    // destinations. A note the publication has never seen never reaches the
-    // render, because prep cannot fetch a version. isOffered is asked first
-    // so this case pays no canPreview module reads.
+    // A preview asks isOffered first: a genesis the publication was never
+    // offered, or whose offer has ended by retraction or rejection, has nothing
+    // to preview. Only an offered genesis (open offer or agreement) reaches
+    // canPreview, which then judges the caller. isOffered is one read pair and
+    // costs no canPreview module reads, so the refusal is the cheap path.
     //
     // The individual collection items are not caller-gated again: their decrypt
     // admits an agreed genesis for everyone (GATES-3), and a preview item under
@@ -302,7 +299,7 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
     if (preview) {
       const offered = await isOffered(toBytes32Id(admissionId), publicationModule, rpcs?.L2);
       admitted =
-        !offered ||
+        offered &&
         (await canPreview(admissionId, publicationModule, proof, digest, verifyProof, rpcs?.L2));
     } else {
       admitted = await canPublish(

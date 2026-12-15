@@ -10,9 +10,9 @@ Read with [gates](../specs/gates/SPEC-gates.md) and [press](../specs/press/SPEC-
 
 The job names a manuscript by genesis, the path it belongs at, and the template config to use.
 Render reads the manifest first, then the module the publication's name resolves to. A preview
-asks `isOffered` and, when the answer is yes, `canPreview`; a publish asks `canPublish` and, when
-that refuses, admits the author only if the genesis is out of force and `canAuthorVerdict` names
-that Safe. A refusal ends the run with no page.
+asks `isOffered`, and a no refuses the run, while a yes goes to `canPreview`; a publish asks
+`canPublish` and, when that refuses, admits the author only if the genesis is out of force and
+`canAuthorVerdict` names that Safe. A refusal ends the run with no page.
 
 ```mermaid
 flowchart TD
@@ -42,7 +42,7 @@ flowchart TD
   mode -->|"yes"| offered
   mode -->|"no"| publishGate
   offered -->|"yes"| previewGate
-  offered -->|"no"| fetch
+  offered -->|"no"| refuse
   previewGate -->|"yes"| fetch
   previewGate -->|"no"| refuse
   publishGate -->|"yes"| fetch

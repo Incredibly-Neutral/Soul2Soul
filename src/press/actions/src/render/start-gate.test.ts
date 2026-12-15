@@ -202,20 +202,22 @@ describe('render start gate — publish', () => {
 });
 
 describe('render start gate — preview', () => {
-  it('admits an id the publication was never offered (retracted) without asking canPreview', async () => {
+  it('refuses an id the publication was never offered, without asking canPreview', async () => {
     // A genesis the publication was once offered and no longer is (retracted or
-    // rejected) has nothing recorded to gate, so the render is admitted. Asking
-    // isOffered first keeps this path free of canPreview module reads.
+    // rejected) has nothing to preview. isOffered refuses it before any
+    // canPreview module read.
     vi.mocked(isOffered).mockResolvedValue(false);
-    vi.mocked(canPreview).mockResolvedValue(false);
+    vi.mocked(canPreview).mockResolvedValue(true);
 
-    await result(true);
+    const out = await result(true);
 
+    expect(out.ok).toBe(false);
+    expect(out.error).toBe(REFUSAL);
     expect(vi.mocked(isOffered)).toHaveBeenCalledWith(GENESIS, PUBLICATION_MODULE, [
       'https://rpc.l2',
     ]);
     expect(vi.mocked(canPreview)).not.toHaveBeenCalled();
-    expect(vi.mocked(fetchById)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetchById)).not.toHaveBeenCalled();
   });
 
   it('admits an offered id canPreview allows and reaches fetchById', async () => {

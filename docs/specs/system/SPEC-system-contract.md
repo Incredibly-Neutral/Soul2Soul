@@ -172,7 +172,7 @@ and preview); absent or false keeps the signing attempt. The manifest advertises
 `capabilities.unsignedRender`, and `renderwithLitActions` refuses `preview` on a document that does
 not, because an older render action would ignore `unsigned` and sign the page. The same release
 advertises `capabilities.offerPreview` beside it: its render action admits a preview's caller against
-the trigger (an id never offered has nothing recorded to gate and is admitted; an offered one needs
+the requested id (an id never offered is refused; an offered one needs
 `canPreview`), which requires an offer or an agreement on every path and admits a listed reviewer,
 the manuscript's author, or the publication Safe itself, each proving its identity by signature. Each item then decrypts through
 `hasAgreement` for everyone, or `canPreview` for an offer, so an offer can be previewed before it is
