@@ -1431,6 +1431,152 @@ describe('renderwithLitActions — render remove entries reach update', () => {
     expect(res.remove).toEqual([oldRemoval]);
   });
 
+  it('drops malformed render remove entries without aborting the run', async () => {
+    let updateInputs: any;
+    const good = { path: '/posts/old-slug', replacedBy: sampleJob.id };
+    vi.mocked(runAction).mockImplementation(
+      async (_mode: any, _lit: any, cid: any, inputs: any) => {
+        if (cid === 'cid-prep') {
+          return { ok: true, action: 'prep', data: { jobs: [sampleJob] }, trace: [] };
+        }
+        if (cid === 'cid-render') {
+          return {
+            ok: true,
+            action: 'render',
+            data: {
+              job: { ...inputs.job, html: 'QmRendered', path: '/posts/new-slug' },
+              timestamp: '1',
+              remove: [
+                null,
+                { replacedBy: sampleJob.id },
+                { path: 42 },
+                { path: '' },
+                { path: '/posts/old-slug', replacedBy: sampleJob.id },
+              ],
+            },
+            trace: [],
+          };
+        }
+        updateInputs = inputs;
+        return { ok: true, action: 'evm-update', data: { cid: 'QmNewRoot' }, trace: [] };
+      },
+    );
+
+    const res: any = await renderwithLitActions(
+      'dev',
+      {} as any,
+      '0x' + '00'.repeat(64),
+      'usage',
+      protocolInfo,
+      null,
+      '0x0000...0001',
+      'test.soul2soul.eth',
+      ['0xabc'],
+      undefined,
+      sampleEndpoints.rpcs,
+    );
+
+    expect(updateInputs.remove).toEqual([good]);
+    expect(res.remove).toEqual([good]);
+  });
+
+  it('deduplicates remove entries by path and preserves replacedBy', async () => {
+    let updateInputs: any;
+    const aNoReplacement = { path: '/posts/old-a' };
+    const aWithReplacement = { path: '/posts/old-a', replacedBy: sampleJob.id };
+    const bWithReplacement = { path: '/posts/old-b', replacedBy: sampleJob.id };
+    const bNoReplacement = { path: '/posts/old-b' };
+    vi.mocked(runAction).mockImplementation(
+      async (_mode: any, _lit: any, cid: any, inputs: any) => {
+        if (cid === 'cid-prep') {
+          return {
+            ok: true,
+            action: 'prep',
+            data: { jobs: [sampleJob], remove: [aNoReplacement, bWithReplacement] },
+            trace: [],
+          };
+        }
+        if (cid === 'cid-render') {
+          return {
+            ok: true,
+            action: 'render',
+            data: {
+              job: { ...inputs.job, html: 'QmRendered', path: '/posts/new-slug' },
+              timestamp: '1',
+              remove: [aWithReplacement, bNoReplacement],
+            },
+            trace: [],
+          };
+        }
+        updateInputs = inputs;
+        return { ok: true, action: 'evm-update', data: { cid: 'QmNewRoot' }, trace: [] };
+      },
+    );
+
+    const res: any = await renderwithLitActions(
+      'dev',
+      {} as any,
+      '0x' + '00'.repeat(64),
+      'usage',
+      protocolInfo,
+      null,
+      '0x0000...0001',
+      'test.soul2soul.eth',
+      ['0xabc'],
+      undefined,
+      sampleEndpoints.rpcs,
+    );
+
+    const expected = [
+      { path: '/posts/old-a', replacedBy: sampleJob.id },
+      { path: '/posts/old-b', replacedBy: sampleJob.id },
+    ];
+    expect(updateInputs.remove).toEqual(expected);
+    expect(res.remove).toEqual(expected);
+  });
+
+  it('drops render removals whose path is written by an active job in this run', async () => {
+    let updateInputs: any;
+    vi.mocked(runAction).mockImplementation(
+      async (_mode: any, _lit: any, cid: any, inputs: any) => {
+        if (cid === 'cid-prep') {
+          return { ok: true, action: 'prep', data: { jobs: [sampleJob] }, trace: [] };
+        }
+        if (cid === 'cid-render') {
+          return {
+            ok: true,
+            action: 'render',
+            data: {
+              job: { ...inputs.job, html: 'QmRendered', path: '/posts/new-slug' },
+              timestamp: '1',
+              remove: [{ path: '/posts/new-slug', replacedBy: sampleJob.id }],
+            },
+            trace: [],
+          };
+        }
+        updateInputs = inputs;
+        return { ok: true, action: 'evm-update', data: { cid: 'QmNewRoot' }, trace: [] };
+      },
+    );
+
+    const res: any = await renderwithLitActions(
+      'dev',
+      {} as any,
+      '0x' + '00'.repeat(64),
+      'usage',
+      protocolInfo,
+      null,
+      '0x0000...0001',
+      'test.soul2soul.eth',
+      ['0xabc'],
+      undefined,
+      sampleEndpoints.rpcs,
+    );
+
+    expect(updateInputs.remove).toBeUndefined();
+    expect(res.remove).toEqual([]);
+  });
+
   it('ignores data.remove on a failed render envelope', async () => {
     let updateInputs: any;
     const goodRemoval = { path: '/posts/old-slug', replacedBy: '0xgood' };

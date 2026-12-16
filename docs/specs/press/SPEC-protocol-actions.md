@@ -208,7 +208,7 @@ An item whose stored bytes fail the integrity check is skipped, not thrown: `tra
 `{ skipped: [{ genesis, cid, reason }] }` and the rest of the batch still becomes jobs.
 
 **Network/chain:** `getManifest` (one BASE `getManifest()`) then
-`getDomainOwnerAndModules` (ETHEREUM + BASE reads); `getConfig` (BASE read + IPFS cat); `fetchById` / `fetchByPublication` (publication module + IPFS). No version-log read, no signing, no PKP. **Runs on Bun runner.**
+`getDomainOwnerAndModules` (ETHEREUM + BASE reads); `getConfig` (BASE read + IPFS cat); `fetchById` / `fetchByPublication` (publication module + IPFS); version-log reads for collection planning (BASE reads). No signing, no PKP. **Runs on Bun runner.**
 
 **Invariants:** INV-4 (module discovery): the publication and records modules are read from the
 factory the manifest document's `publicationFactory` names — not from whichever factory deployed the Safe. It
@@ -236,9 +236,10 @@ the operator tools `scripts/lit/fetch-items.ts` and `scripts/lit/probe-archive.t
 package's discovery, so the kind-based rule does not govern them. **Gotcha:** a missing module
 throws `modules not found for '<publication>'`, so the envelope is `ok:false`, not an empty job list.
 
-**Slug-change detection:** slug-change removals are no longer detected in prep. Prep does not read
-the version log or diff slugs; it emits `remove` only for caller-named revocations. The render
-action detects slug changes and returns them as `data.remove` (see A2 Produces).
+**Slug-change detection:** slug-change removals are no longer detected in prep. Prep still reads
+the previous version from the version log for collection planning, but it does not diff slugs or
+emit slug-change removals; its `remove` covers caller-named revocations. The render action diffs
+the old and new slugs and returns those removals as `data.remove` (see A2 Produces).
 
 ---
 
