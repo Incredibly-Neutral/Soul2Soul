@@ -307,6 +307,15 @@ export const SingleActionOutputSchema = ActionResultSchema(
     maintainCache: z.boolean().optional(),
     // Structured availability report: every data-fetch failure classified.
     availability: z.array(DataAvailabilityEntrySchema).optional(),
+    // Stale paths the render action asks the orchestrator to remove.
+    remove: z
+      .array(
+        z.object({
+          path: z.string(),
+          replacedBy: z.string().optional(),
+        }),
+      )
+      .optional(),
   }),
 );
 

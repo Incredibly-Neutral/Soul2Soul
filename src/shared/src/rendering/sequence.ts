@@ -421,21 +421,26 @@ export const renderwithLitActions = async (
       .filter((j: any) => j?.path && !j?.revoked);
 
     const revokedRemove: { path: string; replacedBy?: string }[] = [];
+    const renderRemove: { path: string; replacedBy?: string }[] = [];
     for (const r of successful) {
-      const job = (r as any).data?.data?.job;
+      const data = (r as any).data?.data;
+      const job = data?.job;
       if (job?.revoked && job?.path) {
         revokedRemove.push({ path: job.path });
       }
+      if (Array.isArray(data?.remove)) {
+        renderRemove.push(...data.remove);
+      }
     }
 
-    // Merge: auto-detected (slug-change) removals from prep + revoked-job
-    // paths + caller-supplied removals (neutralpress revoke flow).
+    // Merge: prep removals + revoked-job paths + render-flagged removals
+    // (slug changes) + caller-supplied removals.
     //
     // A revoked job re-renders from a stored body that has lost its slug, so its
     // path can come back as the template itself (`/posts/{slug}/`). That names
     // no directory: dropping it here leaves prep's own entry, which it derived
     // with the slug the caller supplied, as the removal.
-    allRemove = [...(prepRemove ?? []), ...revokedRemove, ...(remove ?? [])].filter((entry) => {
+    allRemove = [...(prepRemove ?? []), ...revokedRemove, ...renderRemove, ...(remove ?? [])].filter((entry) => {
       if (!/\{[a-z_]+\}/i.test(entry.path)) return true;
       console.warn(`drop remove ${entry.path}: unresolved template placeholder`);
       return false;

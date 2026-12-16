@@ -201,15 +201,14 @@ needs that one. The two are filed together by the release, so one pin enables th
 | `revoke`            | `RevokeTarget[]?` | caller                          | ids to withdraw; the path is the publication's template's |
 | `endpoints`         | `{ ipfsGateway?, ipfsGatewayAuth?, rpcs }` | caller | gateway and RPC lists |
 
-**Produces** `data: { jobs: S2SJob[], remove?: { path, replacedBy? }[] }` — deduped by `id`. For a **single** contentId
+**Produces** `data: { jobs: S2SJob[], remove?: { path, replacedBy? }[] }` — deduped by `id`. `remove` covers caller-named revocations (slug-change removals come from the render action, see A2). For a **single** contentId
 (`contentIds.length === 1`), also expands **ripples** — i.e. appends _additional re-render jobs_
 for pages whose output depends on the published content (see "Ripples vs collections" below).
 An item whose stored bytes fail the integrity check is skipped, not thrown: `trace` carries
 `{ skipped: [{ genesis, cid, reason }] }` and the rest of the batch still becomes jobs.
 
 **Network/chain:** `getManifest` (one BASE `getManifest()`) then
-`getDomainOwnerAndModules` (ETHEREUM + BASE reads); `getConfig` (BASE read + IPFS cat); `fetchById` / `fetchByPublication` (publication module + IPFS); **version
-log reads** for slug-change detection (BASE reads). No signing, no PKP. **Runs on Bun runner.**
+`getDomainOwnerAndModules` (ETHEREUM + BASE reads); `getConfig` (BASE read + IPFS cat); `fetchById` / `fetchByPublication` (publication module + IPFS). No version-log read, no signing, no PKP. **Runs on Bun runner.**
 
 **Invariants:** INV-4 (module discovery): the publication and records modules are read from the
 factory the manifest document's `publicationFactory` names — not from whichever factory deployed the Safe. It
@@ -237,15 +236,9 @@ the operator tools `scripts/lit/fetch-items.ts` and `scripts/lit/probe-archive.t
 package's discovery, so the kind-based rule does not govern them. **Gotcha:** a missing module
 throws `modules not found for '<publication>'`, so the envelope is `ok:false`, not an empty job list.
 
-**Slug-change detection (auto `remove`):** for each contentId, prep reads the previous
-version's CID from the on-chain version log (`getVersionCount`, then `getVersion(genesis, count - 2)`
-in `libs/module.factory.ts`), fetches the content item from IPFS, extracts the old slug, and diffs it
-against the current slug. The slug is parsed from the
-item's `s2s` body (`storedBody`, i.e. `bodies.s2s` on a v3 item, `body` on a v1/v2 item), and an
-item with no `s2s` body yields no old slug rather than an error. If the slugs differ, the old
-page path is emitted as a `remove` entry with `replacedBy: contentId`. This replaces the previous
-plan of having neutralpress track slug changes in frontmatter — prep is the single auditable
-location. The `remove` array flows through `renderwithLitActions` unchanged into the update action.
+**Slug-change detection:** slug-change removals are no longer detected in prep. Prep does not read
+the version log or diff slugs; it emits `remove` only for caller-named revocations. The render
+action detects slug changes and returns them as `data.remove` (see A2 Produces).
 
 ---
 
@@ -267,9 +260,11 @@ location. The `remove` array flows through `renderwithLitActions` unchanged into
 | `maintainCache`     | `boolean?`                                     | caller      | the orchestrator's cache-drift signal            |
 | `endpoints`         | `{ ipfsGateway?, ipfsGatewayAuth?, rpcs }`      | caller      | gateway and RPC lists; required                |
 
-**Produces** `data: { job, html, timestamp, maintainCache?, availability? }` where `html` = CID of the
+**Produces** `data: { job, html, timestamp, maintainCache?, availability?, remove? }` where `html` = CID of the
 uploaded page, `job.path` = interpolated slug path, `job.revoked` set when the gate refused the
-decryption, or when the genesis is out of force for this mode.
+decryption, or when the genesis is out of force for this mode, and `remove` = optional
+`{ path, replacedBy? }[]` entries for slug changes (old page path, `replacedBy` the content id).
+The orchestrator merges `remove` from successful render envelopes into the update action.
 
 **Sequence (each step is an assertion point for tests):**
 
@@ -612,9 +607,11 @@ trusts it. If copy loop throws, remove loop never runs.
 
 ### Slug-change detection (auto — no client wiring needed)
 
-Slug changes are detected automatically by prep, which reads the previous version's CID from the
-on-chain version log, fetches the content item from IPFS, and diffs the old slug against the
-new one. No neutralpress changes needed. See §A1 Produces for details.
+Slug changes are detected automatically by the render action, which reads the previous version's
+CID from the on-chain version log, fetches the content item from IPFS, diffs the old slug against
+the new one, and emits a `remove` entry for the old page path with `replacedBy: contentId`. The
+orchestrator merges those entries into the update action. No neutralpress changes needed. See §A2
+Produces for details.
 
 ### Source files
 

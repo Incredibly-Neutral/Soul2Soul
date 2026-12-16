@@ -231,7 +231,9 @@ first, then the single-`body` branch — and rejects an item that carries both.
 `lit/actions/types.ts`) gained an optional `remove: { path: string; replacedBy?: string }[]` field —
 the update action's stale-path-removal input (slug renames / revocations). The compile-time sentinel
 `_AssertEvmUpdateInputMatches` (interface ↔ zod-inferred) still resolves to `true`. Semantics live
-in SPEC-protocol-actions A3; client-side population is a neutralpress TODO (SPEC-author-publishing).
+in SPEC-protocol-actions A3. `SingleData` and `SingleActionOutputSchema` carry the same optional
+`remove` so the render action can return slug-change removals (SPEC-protocol-actions A2);
+`renderwithLitActions` merges them into the update action's `remove` input (SPEC-author-publishing).
 
 `bodySchema` in `publication/validation.ts` is now **only for backward-compatibility with the
 S2SBody-driven actions** — new content-type validation should use `s2sContentItemSchema`.

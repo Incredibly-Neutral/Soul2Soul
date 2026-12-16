@@ -1370,6 +1370,128 @@ describe('renderwithLitActions — the revoke target reaches prep', () => {
 });
 
 // ============================================================================
+// A render action's slug-change removals reach the update action.
+// ============================================================================
+
+describe('renderwithLitActions — render remove entries reach update', () => {
+  const protocolInfo = {
+    gateway: 'https://ipfs.transport-union.dev',
+    litActions: { prep: 'cid-prep', render: 'cid-render', update: 'cid-update' },
+  } as any;
+
+  afterEach(() => {
+    vi.mocked(runAction).mockReset();
+  });
+
+  it('merges data.remove from a successful render into the update input', async () => {
+    let updateInputs: any;
+    const oldRemoval = { path: '/posts/old-slug', replacedBy: sampleJob.id };
+    vi.mocked(runAction).mockImplementation(
+      async (_mode: any, _lit: any, cid: any, inputs: any) => {
+        if (cid === 'cid-prep') {
+          return {
+            ok: true,
+            action: 'prep',
+            data: { jobs: [sampleJob] },
+            trace: [],
+          };
+        }
+        if (cid === 'cid-render') {
+          return {
+            ok: true,
+            action: 'render',
+            data: {
+              job: { ...inputs.job, html: 'QmRendered', path: '/posts/new-slug' },
+              timestamp: '1',
+              remove: [oldRemoval],
+            },
+            trace: [],
+          };
+        }
+        updateInputs = inputs;
+        return { ok: true, action: 'evm-update', data: { cid: 'QmNewRoot' }, trace: [] };
+      },
+    );
+
+    const res: any = await renderwithLitActions(
+      'dev',
+      {} as any,
+      '0x' + '00'.repeat(64),
+      'usage',
+      protocolInfo,
+      null,
+      '0x0000...0001',
+      'test.soul2soul.eth',
+      ['0xabc'],
+      undefined,
+      sampleEndpoints.rpcs,
+    );
+
+    expect(updateInputs.remove).toEqual([oldRemoval]);
+    expect(res.remove).toEqual([oldRemoval]);
+  });
+
+  it('ignores data.remove on a failed render envelope', async () => {
+    let updateInputs: any;
+    const goodRemoval = { path: '/posts/old-slug', replacedBy: '0xgood' };
+    const badRemoval = { path: '/posts/never-remove' };
+    const secondJob = { ...sampleJob, id: '0x' + 'bb'.repeat(32), path: '/posts/two' };
+    vi.mocked(runAction).mockImplementation(
+      async (_mode: any, _lit: any, cid: any, inputs: any) => {
+        if (cid === 'cid-prep') {
+          return {
+            ok: true,
+            action: 'prep',
+            data: { jobs: [sampleJob, secondJob] },
+            trace: [],
+          };
+        }
+        if (cid === 'cid-render') {
+          if (inputs.job.id === secondJob.id) {
+            return {
+              ok: false,
+              action: 'render',
+              error: 'render failed',
+              data: { remove: [badRemoval] },
+              trace: [],
+            };
+          }
+          return {
+            ok: true,
+            action: 'render',
+            data: {
+              job: { ...inputs.job, html: 'QmRendered', path: '/posts/new-slug' },
+              timestamp: '1',
+              remove: [goodRemoval],
+            },
+            trace: [],
+          };
+        }
+        updateInputs = inputs;
+        return { ok: true, action: 'evm-update', data: { cid: 'QmNewRoot' }, trace: [] };
+      },
+    );
+
+    const res: any = await renderwithLitActions(
+      'dev',
+      {} as any,
+      '0x' + '00'.repeat(64),
+      'usage',
+      protocolInfo,
+      null,
+      '0x0000...0001',
+      'test.soul2soul.eth',
+      ['0xabc'],
+      undefined,
+      sampleEndpoints.rpcs,
+    );
+
+    expect(updateInputs.remove).toEqual([goodRemoval]);
+    expect(res.remove).toEqual([goodRemoval]);
+  });
+});
+
+// ============================================================================
 // Stage transport by render mode.
 //
 // One mode per run, and each stage has its own transport:
