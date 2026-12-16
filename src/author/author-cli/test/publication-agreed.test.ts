@@ -20,6 +20,7 @@ import {
 import { parseCommandArgs } from '../src/lib/args';
 import { CliError, UsageError } from '../src/lib/errors';
 import type { CliContext } from '../src/core/context';
+import { defaultPublicationLocalSeams } from '../src/core/publication-enrichment';
 import type { CliOut } from '../src/lib/out';
 import { upsertPublication, type PublicationRecord } from '../src/core/publications';
 
@@ -145,22 +146,37 @@ interface Harness {
   seams: PublicationAgreedSeams;
   resolveSafe: ReturnType<typeof vi.fn>;
   resolveModules: ReturnType<typeof vi.fn>;
+  draftsFor: ReturnType<typeof vi.fn>;
+  authors: ReturnType<typeof vi.fn>;
 }
 
-function harness(): Harness {
+function harness(
+  options: {
+    drafts?: (safe: string) => Promise<Map<string, string>>;
+    authors?: Map<string, string>;
+  } = {},
+): Harness {
   const resolveSafe = vi.fn(() => Promise.resolve({ address: SAFE }));
   const resolveModules = vi.fn(() =>
     Promise.resolve({ configModule: RECORDS, publicationModule: PUBLICATION_MODULE }),
   );
+  const draftsFor = vi.fn((_ctx: CliContext, safe: string) =>
+    options.drafts ? options.drafts(safe) : Promise.resolve(new Map<string, string>()),
+  );
+  const authors = vi.fn(() => options.authors ?? new Map<string, string>());
   return {
     seams: {
       resolveSafe,
       resolveModules,
       readContract: (ctx: CliContext, call: Parameters<CliContext['l2']['readContract']>[0]) =>
         ctx.l2.readContract(call),
+      draftsFor,
+      authors,
     } as unknown as PublicationAgreedSeams,
     resolveSafe,
     resolveModules,
+    draftsFor,
+    authors,
   };
 }
 
@@ -346,5 +362,98 @@ describe('publication agreed', () => {
     expect((failure as Error).message).toContain('two.soul2soul.eth');
     expect((failure as Error).message).toContain('--name');
     expect(h.resolveSafe).not.toHaveBeenCalled();
+  });
+});
+
+describe('publication agreed local facts', () => {
+  it('prints the drafts label and the pet name, and enriches the JSON rows', async () => {
+    upsertPublication(record());
+    const row = agreement(1700000000, 0);
+    const state: ChainState = { agreements: [row] };
+    const sink = capture();
+    const h = harness({
+      drafts: () => Promise.resolve(new Map([[row.genesis.toLowerCase(), 'My Story']])),
+      authors: new Map([[AUTHOR.toLowerCase(), 'zomi']]),
+    });
+
+    await run([], context(sink, readClient(state)), h.seams);
+
+    expect(sink.data.agreements).toEqual([
+      {
+        position: 1,
+        genesis: row.genesis,
+        author: AUTHOR,
+        cid: row.cid,
+        since: 1700000000,
+        label: 'My Story',
+        authorName: 'zomi',
+      },
+    ]);
+    expect(sink.human.split('\n').at(-1)).toBe(
+      `  1  My Story  zomi  ${row.cid.slice(0, 10)}…${row.cid.slice(-4)}  1700000000`,
+    );
+  });
+
+  it('resolves each distinct author once and skips the local fields when absent', async () => {
+    upsertPublication(record());
+    const other = '0x00000000000000000000000000000000000000c2';
+    const first = agreement(1700000000, 0);
+    const second = { ...agreement(1700000060, 1), author: other };
+    const third = agreement(1700000120, 2);
+    const state: ChainState = { agreements: [first, second, third] };
+    const sink = capture();
+    const h = harness({
+      authors: new Map([['0x00000000000000000000000000000000000000ff', 'someone-else']]),
+    });
+
+    await run([], context(sink, readClient(state)), h.seams);
+
+    expect(h.draftsFor).toHaveBeenCalledTimes(2);
+    expect(h.draftsFor.mock.calls.map((call: unknown[]) => call[1])).toEqual([
+      AUTHOR.toLowerCase(),
+      other.toLowerCase(),
+    ]);
+    const rows = sink.data.agreements as { authorName?: string; label?: string }[];
+    expect(rows.every((row) => row.authorName === undefined && row.label === undefined)).toBe(true);
+    expect(sink.human.split('\n')[4]).toContain(`${AUTHOR.slice(0, 10)}…${AUTHOR.slice(-4)}`);
+  });
+
+  it('degrades an unreadable drafts log to no labels with one warning naming the Safe', async () => {
+    upsertPublication(record());
+    const state: ChainState = { agreements: [agreement(1700000000, 0)] };
+    const sink = capture();
+    const h = harness({
+      drafts: () => Promise.reject(new Error('rpc refused the page')),
+      authors: new Map([[AUTHOR.toLowerCase(), 'zomi']]),
+    });
+
+    await run([], context(sink, readClient(state)), h.seams);
+
+    expect(sink.data.agreements).toEqual([
+      {
+        position: 1,
+        genesis: state.agreements[0]?.genesis,
+        author: AUTHOR,
+        cid: state.agreements[0]?.cid,
+        since: 1700000000,
+        authorName: 'zomi',
+      },
+    ]);
+    expect(sink.warnings).toHaveLength(1);
+    expect(sink.warnings[0]).toContain(AUTHOR);
+    expect(sink.warnings[0]).toContain('rpc refused the page');
+  });
+
+  it('skips an undeployed author Safe silently without reading its drafts log', async () => {
+    const getCode = vi.fn(() => Promise.resolve('0x'));
+    const ctx = {
+      rpcs: { L1: [RPC], L2: [RPC] },
+      l2: { getCode },
+    } as unknown as CliContext;
+
+    const labels = await defaultPublicationLocalSeams.draftsFor(ctx, AUTHOR);
+
+    expect(labels.size).toBe(0);
+    expect(getCode).toHaveBeenCalledWith({ address: AUTHOR });
   });
 });

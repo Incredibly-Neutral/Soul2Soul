@@ -1242,14 +1242,15 @@ export interface RepublishSeams {
 export const defaultRepublishSeams: RepublishSeams = { render: renderwithLitActions };
 
 /**
- * Republish one manuscript and the pages its ripples touch, from chain.
+ * Republish one or more manuscripts and the pages their ripples touch, from chain.
  *
- * This is the render the author flow makes after a note is offered, with the
- * agreement's genesis as the only content id: prep resolves the body from chain
- * and IPFS (`fetchById`), so no local note is needed, and derives the page job
- * from the publication config plus the ripple jobs (index and listing pages)
- * that the same config names. No note is uploaded and no offer is made. Nothing
- * is reset, so the rest of the tree is left as it stands.
+ * This is the render the author flow makes after a note is offered, with each
+ * agreement's genesis as a content id: prep resolves the bodies from chain and
+ * IPFS (`fetchById`), so no local note is needed, and derives the page jobs from
+ * the publication config plus the ripple jobs (index and listing pages) that the
+ * same config names. Every id is passed in one render call, so prep, render and
+ * the root update run once for the set. No note is uploaded and no offer is
+ * made. Nothing is reset, so the rest of the tree is left as it stands.
  *
  * `authorSafeAddress` is the identity the action auth names, passed through to
  * the action as its gate identity. `s2s publish` names the agreement's author Safe;
@@ -1263,11 +1264,12 @@ export async function republishManuscript(
   ctx: CliContext,
   service: PublicationService,
   publication: string,
-  contentId: string,
+  contentId: string | readonly string[],
   authorSafe: Address,
   seams: RepublishSeams = defaultRepublishSeams,
   nestedOwner?: Address,
 ): Promise<RepublishOutcome> {
+  const contentIds = typeof contentId === 'string' ? [contentId] : [...contentId];
   const authorSigner = ctx.safeAuthorSigner(authorSafe, nestedOwner);
   await authorSigner.assertCanSign();
   const signature = await authorSigner.signAuth();
@@ -1286,7 +1288,7 @@ export async function republishManuscript(
       null,
       authorSafe,
       publication,
-      [contentId],
+      contentIds,
       undefined,
       ctx.rpcs,
       gateway === undefined ? undefined : `${gateway.url}/kubo`,

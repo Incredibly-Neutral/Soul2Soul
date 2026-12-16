@@ -4,9 +4,11 @@
 // A read, nothing signed: resolve the publication Safe on L1, find its
 // publication module on L2, then walk `getAgreementCount` / `getAgreements` in
 // pages. The chain walk lives in `core/publication-agreements.ts`, because
-// `publication publish` reads the same list in the same order. This command only
-// prints it: one line per agreement with its position, a short genesis, a short
-// author, a short cid and the agreement time in unix seconds.
+// `publication publish` reads the same list in the same order. This command
+// prints it: one line per agreement with its position, its genesis label (or the
+// genesis), its author's pet name (or the address), a short cid and the
+// agreement time in unix seconds. The local lookups live in
+// `core/publication-enrichment.ts`, shared with `publication pending`.
 //
 // The set is unordered and removal swap-pops, so a page walk can double-count
 // after a removal. A genesis already seen is kept once, and a walk that ends
@@ -24,12 +26,22 @@ import {
   type PublicationAgreementSeams,
   type ResolvedAgreementTarget,
 } from '../core/publication-agreements';
+import {
+  defaultPublicationLocalSeams,
+  resolvePublicationLocalFacts,
+  type PublicationLocalSeams,
+} from '../core/publication-enrichment';
 import { targetName } from './helpers';
 
 /** The label column width in the human block. */
 const LABEL_WIDTH = 11;
 
-export type PublicationAgreedSeams = PublicationAgreementSeams;
+export interface PublicationAgreedSeams extends PublicationAgreementSeams, PublicationLocalSeams {}
+
+const defaultSeams: PublicationAgreedSeams = {
+  ...defaultPublicationAgreementSeams,
+  ...defaultPublicationLocalSeams,
+};
 
 /** One key per line, labels aligned to `LABEL_WIDTH`. */
 function block(lines: [string, string][]): string {
@@ -39,6 +51,16 @@ function block(lines: [string, string][]): string {
 /** `0x1234…abcd` — enough to recognise a value, not enough to type it. */
 function short(value: string): string {
   return value.length > 15 ? `${value.slice(0, 10)}…${value.slice(-4)}` : value;
+}
+
+/** The genesis label when the author's log has one, else the short genesis. */
+function labelOf(agreement: PublicationAgreement): string {
+  return agreement.label ?? short(agreement.genesis);
+}
+
+/** The author's pet name when `authors.json` has one, else the short address. */
+function authorOf(agreement: PublicationAgreement): string {
+  return agreement.authorName ?? short(agreement.author);
 }
 
 /** The header block, then one line per agreement. */
@@ -58,7 +80,7 @@ function agreedLines(
 
   for (const agreement of agreements) {
     lines.push(
-      `  ${agreement.position}  ${short(agreement.genesis)}  ${short(agreement.author)}  ${short(agreement.cid)}  ${agreement.since}`,
+      `  ${String(agreement.position)}  ${labelOf(agreement)}  ${authorOf(agreement)}  ${short(agreement.cid)}  ${String(agreement.since)}`,
     );
   }
 
@@ -83,6 +105,12 @@ export async function runPublicationAgreed(
     );
   }
 
+  const facts = await resolvePublicationLocalFacts(ctx, agreements, seams);
+  const rows = agreements.map((agreement, index) => ({
+    ...agreement,
+    ...facts[index],
+  }));
+
   ctx.out.result(
     {
       action: 'publication.agreed',
@@ -90,11 +118,11 @@ export async function runPublicationAgreed(
       safe: target.safe,
       publicationModule: target.publicationModule,
       count,
-      agreements,
-      ...(count > AGREEMENT_CAP && !short ? { shown: agreements.length } : {}),
+      agreements: rows,
+      ...(count > AGREEMENT_CAP && !short ? { shown: rows.length } : {}),
       ...(short ? { short: true } : {}),
     },
-    agreedLines(target, count, agreements),
+    agreedLines(target, count, rows),
   );
 }
 
@@ -102,7 +130,7 @@ export const publicationAgreed: CommandSpec = {
   name: 'agreed',
   summary: "List the active publication's agreements in force.",
   detail:
-    "Read-only: the publication module's agreement list, first 1000 agreements, each with its position, short genesis, short author, short cid and agreement time in unix seconds.",
+    "Read-only: the publication module's agreement list, first 1000 agreements, each with its position, genesis label or genesis, author name or address, short cid and agreement time in unix seconds.",
   flags: {
     name: {
       type: 'string',
@@ -111,6 +139,6 @@ export const publicationAgreed: CommandSpec = {
     },
   },
   async run(ctx, args) {
-    await runPublicationAgreed(ctx, args, defaultPublicationAgreementSeams);
+    await runPublicationAgreed(ctx, args, defaultSeams);
   },
 };
