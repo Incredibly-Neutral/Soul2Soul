@@ -42,7 +42,13 @@ Render runs once per job. It looks up the manuscript's latest version in the pub
 
 A folder collection is one manuscript that becomes several pages. Render opens the bundle and lays out each member as its own page, and a member whose type the publication does not template is not published.
 
-Update is where the site changes, so it checks the most. Update writes and removes, and the gate decides what may enter the site: a page it adds needs `canPublish` unless the run is a preview or a reset. A preview builds a temporary tree and writes nothing to the site, a reset needs `canReset`, and a page already at its path is refreshed without a gate. For each page of a run that writes the site, it fetches the stored bytes by CID and checks that the colophon's signature recovers to the press's key, that the page hashes to the digest in the colophon, and that the colophon names the genesis the job names, which is the bundle's genesis for a collection member. A page that fails any check fails the update. A revoked path comes out only when the ledger shows no agreement for it; a path a slug change replaced comes out when its replacement is in the same batch. Update then builds the new tree on IPFS and writes its root to the name.
+Update is where the site changes, so it checks the most. Update writes and removes, and the gate decides what may enter the site: a page it adds needs `canPublish` unless the run is a preview or a reset. A preview builds a temporary tree and writes nothing to the site, a reset needs `canReset`, and a page already at its path is refreshed without a gate. For each page of a run that writes the site, it makes three checks, and a page that fails any of them fails the update:
+
+- `verifyProvenance`: the page's signature recovers to the press's key, the body hashes to the digest the page records, and the identifier is the genesis the job names. A collection member names the bundle's genesis.
+- `verifyPathAvailable`: the page already at the path carries no agreement, or belongs to the same genesis.
+- `verifyRevocable`: a path comes out only when the ledger shows no agreement for its genesis. A path a slug change replaced comes out when its replacement is in the same batch, and asks the chain nothing.
+
+Update then builds the new tree on IPFS and writes its root to the name.
 
 No step relies on the one before it. Prep holds no key, and render and update re-read the ledger and the bytes before anything is decrypted, signed or placed.
 

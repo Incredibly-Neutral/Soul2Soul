@@ -35,10 +35,6 @@ Each gate asks the chain when its answer needs one, and the press shares identic
 
 These ask what state a deal is in, not who the caller is. `hasAgreement` and `hasOffer` answer for a genesis on the publication. `isOffered` asks the publication's own `canRead` for the publication's Safe, so one answer covers an agreement and an open offer, and `isOutOfForce` is the same read with the other answer, true only on a literal false. A failed read answers false to both, so a transport error can neither admit nor mark a live page removable.
 
-## Tree checks
-
-The site is a directory of paths over one Merkle root. Three checks ask about it, and none of them admits a caller: `verifyProvenance` recovers the page's signature to the press's key, hashes the body against the hash the page records, and matches its identifier to the genesis; `verifyPathAvailable` lets a write land when the page already at the path carries no agreement or belongs to the same genesis; `verifyRevocable` removes a page only when its genesis carries no agreement, so a removal repairs the site rather than taking a live manuscript down.
-
 ## Roadmap
 
 - **A reader gate.** When an agreement includes monetization, a gate releases the manuscript's text to a reader only once the agreed check, such as a payment, passes on the ledger.
