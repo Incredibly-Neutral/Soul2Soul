@@ -5,11 +5,11 @@ slug: publication
 position: 4
 publications:
   - about
-modified_date: 2026-12-08T13:45:51
+modified_date: 2026-12-16T12:28:58
 creation_date: 2026-10-30T13:34:39
 genesis: "0xe9ed2605919ead947390c0fb392fdfbe0c94dcdd308417f9ee47069e452d686b"
 author: "0x977F806D84667A205250688631f4791b1d2Aa05B"
-cid: QmUbFqYcNxJYUybCAjNFcp1vpXvxVmCE8zBfPtpsLp5qHf
+cid: QmcExDcubjJPo3ATuk9bGW8XgTFawYvo59QedHAvnQm9qo
 encrypted: true
 ---
 # The publication

@@ -5,11 +5,11 @@ slug: reader
 position: 9
 publications:
   - about
-modified_date: 2026-12-08T13:46:12
+modified_date: 2026-12-16T12:29:43
 genesis: "0xa7843bf3687eb56e7548c6fa75be10929d5a9f447b7ef76ba25dfeb67b20dafa"
 author: "0x977F806D84667A205250688631f4791b1d2Aa05B"
 creation_date: 2026-11-02T19:10:06
-cid: QmVyqszQ7Am8e2vRwfgwb8y2RBTWxW9gxJyepyLmZDA2s2
+cid: Qmcf3q5MFXwYwGECki1xz5uKDqNGS6nE7h1saB4o5iggSu
 encrypted: true
 ---
 # The reader

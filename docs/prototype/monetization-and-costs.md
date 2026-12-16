@@ -5,11 +5,11 @@ position: 8
 slug: monetization-and-costs
 publications:
   - about
-modified_date: 2026-12-08T13:38:13
+modified_date: 2026-12-16T12:27:02
 genesis: "0xc36c84da20f8d925a7fce0cf47614a6b158a50d1554c414e6d645b69883dc132"
 author: "0x977F806D84667A205250688631f4791b1d2Aa05B"
 creation_date: 2026-11-02T10:25:01
-cid: QmR3Vdpc5WwsTYZ9a6Xq1eQ3X597pqapiNgVTyqcuMSUy9
+cid: QmXE1WfkPFfrFYwQFimAkgqrwiy1nfUqgcad7M3btpaQju
 encrypted: true
 ---
 # Monetization and costs
