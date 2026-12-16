@@ -6,8 +6,8 @@
 // pages. The chain walk lives in `core/publication-agreements.ts`, because
 // `publication publish` reads the same list in the same order. This command
 // prints it: one line per agreement with its position, its genesis label (or the
-// genesis), its author's pet name (or the address), and the agreement time as
-// ISO UTC. The local lookups live in
+// short genesis), its author's pet name (or the short address), and the
+// agreement time as ISO UTC, with the columns padded to line up. The local lookups live in
 // `core/publication-enrichment.ts`, shared with `publication pending`.
 //
 // The set is unordered and removal swap-pops, so a page walk can double-count
@@ -48,14 +48,19 @@ function block(lines: [string, string][]): string {
   return lines.map(([label, value]) => `  ${label.padEnd(LABEL_WIDTH)} : ${value}`).join('\n');
 }
 
-/** The genesis label when the author's log has one, else the genesis. */
-function labelOf(agreement: PublicationAgreement): string {
-  return agreement.label ?? agreement.genesis;
+/** `0x1234…abcd` — enough to recognise a value, not enough to type it. */
+function short(value: string): string {
+  return value.length > 15 ? `${value.slice(0, 10)}…${value.slice(-4)}` : value;
 }
 
-/** The author's pet name when `authors.json` has one, else the address. */
+/** The genesis label when the author's log has one, else the short genesis. */
+function labelOf(agreement: PublicationAgreement): string {
+  return agreement.label ?? short(agreement.genesis);
+}
+
+/** The author's pet name when `authors.json` has one, else the short address. */
 function authorOf(agreement: PublicationAgreement): string {
-  return agreement.authorName ?? agreement.author;
+  return agreement.authorName ?? short(agreement.author);
 }
 
 /** The header block, then one line per agreement. */
@@ -73,9 +78,18 @@ function agreedLines(
     ]),
   ];
 
-  for (const agreement of agreements) {
+  const rows = agreements.map((agreement) => ({
+    position: String(agreement.position),
+    label: labelOf(agreement),
+    author: authorOf(agreement),
+    time: new Date(agreement.since * 1000).toISOString(),
+  }));
+  const positionWidth = Math.max(0, ...rows.map((row) => row.position.length));
+  const labelWidth = Math.max(0, ...rows.map((row) => row.label.length));
+  const authorWidth = Math.max(0, ...rows.map((row) => row.author.length));
+  for (const row of rows) {
     lines.push(
-      `  ${String(agreement.position)}  ${labelOf(agreement)}  ${authorOf(agreement)}  ${new Date(agreement.since * 1000).toISOString()}`,
+      `  ${row.position.padStart(positionWidth)}  ${row.label.padEnd(labelWidth)}  ${row.author.padEnd(authorWidth)}  ${row.time}`,
     );
   }
 
@@ -125,7 +139,7 @@ export const publicationAgreed: CommandSpec = {
   name: 'agreed',
   summary: "List the active publication's agreements in force.",
   detail:
-    "Read-only: the publication module's agreement list, first 1000 agreements, each with its position, genesis label or genesis, author name or address, and agreement time as ISO UTC.",
+    "Read-only: the publication module's agreement list, first 1000 agreements, each with its position, genesis label or short genesis, author name or short address, and agreement time as ISO UTC.",
   flags: {
     name: {
       type: 'string',

@@ -224,8 +224,8 @@ describe('publication agreed', () => {
       `  safe        : ${SAFE}`,
       `  module      : ${PUBLICATION_MODULE}`,
       '  agreements  : 2',
-      `  1  ${state.agreements[0]?.genesis}  ${AUTHOR}  2023-11-14T22:13:20.000Z`,
-      `  2  ${state.agreements[1]?.genesis}  ${AUTHOR}  2023-11-14T22:14:20.000Z`,
+      `  1  0x00000000…0000  ${AUTHOR.slice(0, 10)}…${AUTHOR.slice(-4)}  2023-11-14T22:13:20.000Z`,
+      `  2  0x00000000…0001  ${AUTHOR.slice(0, 10)}…${AUTHOR.slice(-4)}  2023-11-14T22:14:20.000Z`,
     ]);
     expect(sink.human).not.toContain(CID);
   });
@@ -396,6 +396,31 @@ describe('publication agreed local facts', () => {
     expect(sink.human).not.toContain(row.cid);
   });
 
+  it('pads every column to the longest cell so the rows line up', async () => {
+    upsertPublication(record());
+    const first = agreement(1700000000, 0);
+    const other = '0x00000000000000000000000000000000000000c2';
+    const second = { ...agreement(1700000060, 1), author: other };
+    const state: ChainState = { agreements: [first, second] };
+    const sink = capture();
+    const h = harness({
+      drafts: () => Promise.resolve(new Map([[first.genesis.toLowerCase(), 'My Story']])),
+      authors: new Map([[AUTHOR.toLowerCase(), 'zomi']]),
+    });
+
+    await run([], context(sink, readClient(state)), h.seams);
+
+    const shortOther = `${other.slice(0, 10)}…${other.slice(-4)}`;
+    const wide = Math.max('My Story'.length, '0x00000000…0000'.length);
+    const lines = sink.human.split('\n').slice(4);
+    expect(lines[0]).toBe(
+      `  1  ${'My Story'.padEnd(wide)}  ${'zomi'.padEnd(shortOther.length)}  2023-11-14T22:13:20.000Z`,
+    );
+    expect(lines[1]).toBe(
+      `  2  ${'0x00000000…0001'.padEnd(wide)}  ${shortOther.padEnd(shortOther.length)}  2023-11-14T22:14:20.000Z`,
+    );
+  });
+
   it('resolves each distinct author once and skips the local fields when absent', async () => {
     upsertPublication(record());
     const other = '0x00000000000000000000000000000000000000c2';
@@ -418,7 +443,7 @@ describe('publication agreed local facts', () => {
     const rows = sink.data.agreements as { authorName?: string; label?: string }[];
     expect(rows.every((row) => row.authorName === undefined && row.label === undefined)).toBe(true);
     expect(sink.human.split('\n')[4]).toBe(
-      `  1  ${first.genesis}  ${AUTHOR}  2023-11-14T22:13:20.000Z`,
+      `  1  0x00000000…0000  ${AUTHOR.slice(0, 10)}…${AUTHOR.slice(-4)}  2023-11-14T22:13:20.000Z`,
     );
   });
 
