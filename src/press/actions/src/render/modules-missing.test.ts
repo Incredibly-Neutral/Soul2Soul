@@ -48,7 +48,7 @@ vi.mock('../libs/helpers', () => ({
   setRpcAuth: vi.fn(),
   fetchWithTimeout: vi.fn(),
 }));
-vi.mock('./config.ctrl', () => ({ getConfig: vi.fn() }));
+vi.mock('./config.ctrl', () => ({ getConfig: vi.fn(), getTaskConfig: vi.fn() }));
 vi.mock('./metadata', () => ({ addAndSignMetadata: vi.fn() }));
 vi.mock('../renderer/html.ctrlr', () => ({ renderHTML: vi.fn() }));
 
