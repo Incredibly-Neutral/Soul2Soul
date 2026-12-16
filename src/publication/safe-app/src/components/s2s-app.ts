@@ -15,7 +15,7 @@ import './s2s-website-tree-tab.js';
 import { ProtocolIntegration } from '@/lib/protocol-integration.js';
 import { store } from '@/state/store.js';
 import { saveUnpublished } from '@/state/storage.js';
-import { LitService } from '@s2s/soul2soul-shared';
+import { LitService, renderwithLitActions } from '@s2s/soul2soul-shared';
 import { FilecoinStorage } from '@s2s/soul2soul-shared/filecoin';
 import { mainStyles } from '@/styles/main-styles.js';
 import { pillStyles } from '@/styles/pill-styles.js';
@@ -38,7 +38,7 @@ import {
   type InitPhase,
   type InitSession,
 } from '../lib/init-session.js';
-import { evmRead } from '@/lib/evm.js';
+import { evmRead, getRpcUrl } from '@/lib/evm.js';
 import { L1_RECORDS_ADDRESS, RECORDS_CHAIN_ID } from '@/lib/records.js';
 import { CID } from 'multiformats';
 import './copy-link.js';
@@ -137,6 +137,9 @@ export class S2SApp extends LitElement {
   // rejected it. Joining is no longer a correctness requirement — it just keeps
   // the store from being read half-refreshed.
   private fetchInFlight: Promise<void> | null = null;
+  // Set by runFetchFreshData when a pass catches; fetchFreshData resolves either
+  // way, so callers that care (finishConfigStep) inspect this after awaiting it.
+  private lastFetchError: unknown = null;
   // Upper bound on joining that pass from step 3 (see waitForRefresh): the pass
   // ends with the Filecoin init + list calls, which can stall rather than fail.
   // Readonly by contract; the component test narrows it through a cast so the
@@ -308,6 +311,7 @@ export class S2SApp extends LitElement {
 
   private async runFetchFreshData(): Promise<void> {
     this.fetching = true;
+    this.lastFetchError = null;
 
     try {
       // Protocol first: the module factory it carries is the only thing
@@ -374,19 +378,23 @@ export class S2SApp extends LitElement {
       const publication = store.getRecord('name');
 
       if (publication) {
-        const node = window.ethers.namehash(publication);
-        const onchainHash = await evmRead(
-          RECORDS_CHAIN_ID,
-          L1_RECORDS_ADDRESS,
-          RECORDS_CONTRACT_ABI,
-          'getText',
-          [node, 'contenthash_wrapped'],
-        );
+        try {
+          const node = window.ethers.namehash(publication);
+          const onchainHash = await evmRead(
+            RECORDS_CHAIN_ID,
+            L1_RECORDS_ADDRESS,
+            RECORDS_CONTRACT_ABI,
+            'getText',
+            [node, 'contenthash_wrapped'],
+          );
 
-        const hex = onchainHash.slice(6); // strip 0x + ipfs-ns(0xe3) + contenthash-version(0x01)
-        const bytes = window.ethers.getBytes('0x' + hex);
-        const rootCid = CID.decode(bytes).toV1().toString();
-        store.setRoot(rootCid);
+          const hex = onchainHash.slice(6); // strip 0x + ipfs-ns(0xe3) + contenthash-version(0x01)
+          const bytes = window.ethers.getBytes('0x' + hex);
+          const rootCid = CID.decode(bytes).toV1().toString();
+          store.setRoot(rootCid);
+        } catch (error) {
+          console.warn('[app] root read failed, keeping cached root:', error);
+        }
       }
 
       // === Fetch Filecoin storage pieces (store already has cache from constructor) ===
@@ -450,6 +458,7 @@ export class S2SApp extends LitElement {
         }
       }
     } catch (error) {
+      this.lastFetchError = error;
       console.error('Failed to fetch fresh data:', error);
     }
 
@@ -1281,38 +1290,95 @@ export class S2SApp extends LitElement {
     }
   }
 
-  /** Config record is on-chain: clear the session, refresh so the Config tab
-   * shows the record it just built, and only then close the modal — the modal
-   * must not disappear onto a Config tab that is still empty. */
+  /** Render the new publication's starter homepage with canonical contentId
+   *  `init` through the publish render path, then move the local root to it. */
+  private async renderStarterHome(): Promise<void> {
+    const configCid = store.getRecord('config');
+    if (!configCid) throw new Error('no config record');
+
+    const publication = store.getRecord('name');
+    if (!publication) throw new Error('no publication name record');
+
+    const protocolInfo = store.protocolInfo;
+    if (!protocolInfo) throw new Error('no protocol info');
+
+    const { signature, signer } = await this.safeIntegration.signAsSafe('lit actions auth');
+    const res = await renderwithLitActions(
+      'publish',
+      this.lit,
+      signature,
+      import.meta.env.VITE_LIT_USAGE_KEY,
+      protocolInfo,
+      undefined,
+      signer,
+      publication,
+      ['init'],
+      configCid,
+      { L1: [getRpcUrl(1)], L2: [getRpcUrl(8453)] },
+      undefined,
+      undefined,
+      undefined,
+      import.meta.env.VITE_KUBO_TOKEN ? `Bearer ${import.meta.env.VITE_KUBO_TOKEN}` : undefined,
+      undefined,
+      'erc1271',
+    );
+    if (!res.success) throw new Error(String(res.error ?? 'starter home render failed'));
+    if (res.cid) store.setRoot(res.cid);
+  }
+
+  /** Config record is on-chain: refresh so the Config tab shows the record it
+   * just built, render the starter homepage, and only then clear the session
+   * and close the modal. */
   private async finishConfigStep(): Promise<void> {
-    // The session is done as soon as the record is on-chain: clear it first so a
-    // reload during the refresh below cannot resume a finished flow.
-    clearInitSession(window.localStorage, INIT_SESSION_KEY);
-    // A repair skipped earlier in this page load (the config step owned the
-    // session then) must get its chance now: the flow is over and the refresh
-    // below will run the repair again. Without this a legacy publication whose
-    // config step finished late never reaches its ENS step until a reload.
-    this.ensRepairDone.clear();
+    // Mark the config step active before refreshing: the session stays on disk
+    // until the starter home renders, so syncInitProgress inside the refresh
+    // must see the config phase already in flight and skip a second resume.
+    if (this.initPhase === null) this.initPhase = 'awaiting-config';
     try {
-      // Close only once the record is BOTH on-chain and in the store. Settle any
-      // pass that started BEFORE the record landed (bounded — a Filecoin stall
-      // must not park the refresh forever), then start a fresh read: joining the
-      // old pass would let the modal close onto a Config tab that still shows
-      // the pending state.
+      // Settle any pass that started BEFORE the record landed (bounded — a
+      // Filecoin stall must not park the refresh forever), then start a fresh
+      // read so the config/name records are in the store.
       await this.waitForRefresh();
       await this.fetchFreshData();
-    } finally {
+      if (this.lastFetchError !== null) throw this.lastFetchError;
+    } catch (error) {
+      console.error('[app] config step refresh failed:', error);
       // A stuck modal must never be the outcome: a failed/hung refresh still
       // hands the page back (the Config tab re-reads on the next pass).
       this.initPhase = null;
       this.initModalOpen = false;
       this.initError = '';
       this.configDismissible = false;
+      return;
     }
+
+    try {
+      await this.renderStarterHome();
+    } catch (error) {
+      const reason = describeError(error);
+      console.error(`[app] starter-home render failed: ${reason}`);
+      this.initPhase = 'awaiting-config';
+      this.initError = `The starter-home render failed: ${reason}. Retry to render the homepage again.`;
+      this.initModalOpen = true;
+      this.configDismissible = false;
+      this.persistInitPhase('awaiting-config');
+      return;
+    }
+
+    // The session is done once the config record AND starter home are on-chain:
+    // clear it only after the render succeeds, so a reload during the refresh
+    // or a failed render cannot lose the flow. A repair skipped earlier in this
+    // page load must get its chance now.
+    clearInitSession(window.localStorage, INIT_SESSION_KEY);
+    this.ensRepairDone.clear();
+    this.initPhase = null;
+    this.initModalOpen = false;
+    this.initError = '';
+    this.configDismissible = false;
     // The refresh above ran while this step still owned the modal (`initPhase`
-    // is only cleared in the finally), so the ENS repair could not run in it.
-    // Now that the flow is over, give the repair its chance: this is the last
-    // step, so a publication created before the ENS step existed would otherwise
+    // was only cleared just now), so the ENS repair could not run in it. Now
+    // that the flow is over, give the repair its chance: this is the last step,
+    // so a publication created before the ENS step existed would otherwise
     // never reach step 1 until a reload.
     const safeInfo = store.safeInfo;
     if (safeInfo) {

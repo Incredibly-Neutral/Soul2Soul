@@ -281,3 +281,70 @@ describe('prep — revoke removal targets the page the template renders', () => 
     expect(result.trace.join('\n')).toContain('nothing to remove');
   });
 });
+
+/**
+ * prep — the init homepage job.
+ *
+ * The new-publication flow asks for a homepage with the literal content id
+ * `init` (or an absent id defensively). Prep resolves the publication's `home`
+ * template and emits one job for `/`; it never fetches a manuscript, an old
+ * body, or ripples for it. Other ids in the same batch keep normal behaviour.
+ */
+describe('prep — init homepage job', () => {
+  const homeTemplateConfig = { reference: 'home', file: 'home.hbs', path: '/' };
+  const postTemplateConfig = { reference: 'post', file: 'post.hbs', path: '/{slug}' };
+
+  beforeEach(() => {
+    vi.mocked(getConfig).mockResolvedValue({
+      mapping: { templateConfig: [homeTemplateConfig, postTemplateConfig], ripples: [] },
+    } as never);
+  });
+
+  it('emits the init job from the home template without fetching a body', async () => {
+    const result = await main(input(['init']));
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.jobs).toEqual([
+      {
+        id: 'init',
+        templateConfig: homeTemplateConfig,
+        path: '/',
+        templateData: undefined,
+        html: '',
+      },
+    ]);
+    expect(evmRead).not.toHaveBeenCalled();
+    expect(catFile).not.toHaveBeenCalled();
+    expect(getTaskConfig).not.toHaveBeenCalled();
+  });
+
+  it('tolerates null and undefined content ids as init', async () => {
+    const result = await main(input([null as never, undefined as never]));
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.jobs.map((j) => j.id)).toEqual(['init']);
+  });
+
+  it('keeps normal behavior for other ids in the same batch', async () => {
+    const result = await main(input(['init', GOOD_GENESIS]));
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.jobs.map((j) => j.id)).toEqual(['init', GOOD_GENESIS]);
+    expect(result.data.jobs[1].path).toBe('/hello');
+    expect(evmRead).toHaveBeenCalled();
+  });
+
+  it('throws a clear string when the publication has no home template', async () => {
+    vi.mocked(getConfig).mockResolvedValue({
+      mapping: { templateConfig: [postTemplateConfig], ripples: [] },
+    } as never);
+
+    const result = await main(input(['init']));
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected failure');
+    expect(result.error).toContain("no templateConfig with reference 'home'");
+    expect(evmRead).not.toHaveBeenCalled();
+  });
+});
+

@@ -7,6 +7,7 @@ import { RECORDS_CHAIN, RECORDS_ADDRESS } from '../libs/records';
 import { getDomainOwnerAndModules } from '../libs/ens.factory';
 import { contenthashToIPFS } from '../libs/ipfs.factory';
 import { fetchWithTimeout, requireFields, setRpcAuth } from '../libs/helpers';
+import { INIT_ID, isInitId } from '../libs/init';
 import { authDigest, bindVerifyProof, canPublish, canReset } from '../libs/gates';
 import { getConfig } from '../render/config.ctrl';
 import {
@@ -500,15 +501,22 @@ async function main(input: EvmUpdateInput): Promise<ActionResult<EvmUpdateData>>
           trace.push(`skip cp ${job.path}: unresolved template placeholder`);
           return;
         }
-        const filePath = job.path === 'index.html' ? 'index.html' : `${job.path}/index.html`;
+        const trimmedPath = (typeof job.path === 'string' ? job.path : '').replace(/\/+$/, '');
+        const lowerTrimmed = trimmedPath.toLowerCase();
+        const filePath =
+          !trimmedPath || lowerTrimmed === 'index.html' || lowerTrimmed === '/index.html'
+            ? 'index.html'
+            : `${trimmedPath}/index.html`;
         const destPath = `${mfsPath}/${filePath}`;
         const sourceCid = job.html;
 
         // A collection member's job id is synthetic (`bundle:key`); the signed
         // on-chain item — and the identifier addAndSignMetadata writes — is the
         // bundle genesis. Everything that compares against the page's written
-        // identifier or asks the chain about the item uses it.
-        const signerId = job.sourceId ?? job.id;
+        // identifier or asks the chain about the item uses it. The init
+        // homepage has no genesis, so its identity normalizes to `init`.
+        const rawSignerId = job.sourceId ?? job.id;
+        const signerId = isInitId(rawSignerId) ? INIT_ID : rawSignerId;
 
         // Per-page gate: classify the job by the page already at its
         // destination. The same identifier means this is a REFRESH — a new

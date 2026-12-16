@@ -46,6 +46,7 @@ import {
   isCallerAuthor,
 } from '../libs/gates';
 import { requireFields, setRpcAuth } from '../libs/helpers';
+import { INIT_ID, buildInitTemplateData, isInitId } from '../libs/init';
 import { toBytes32Id } from '@s2s/soul2soul-shared/lit-actions';
 
 /**
@@ -225,12 +226,16 @@ async function main(
     const protocolInfo = await getManifest(rpcs);
     if (!protocolInfo) throw 'Failed to fetch protocol info';
 
+    // The init homepage has no manuscript behind it: its id is the literal
+    // `init` (or absent defensively), never a content genesis.
+    const initJob = isInitId(job.sourceId ?? job.id);
+
     // Per-publication content archive pointer (ENS text record). Mirrors
     // update/main.ts's namehash + getText read for contenthash_wrapped. Only
     // read when the template actually has collections (fetchCollections only
     // uses the archive then) — no collections ⇒ no pointer eth_call.
     let archiveCid = '';
-    if ((job.templateConfig.collections || []).length > 0) {
+    if (!initJob && (job.templateConfig.collections || []).length > 0) {
       const node = ethers.utils.namehash(publication);
       try {
         archiveCid = await evmRead(
@@ -282,12 +287,14 @@ async function main(
     // that must resolve on chain — the fetched bundle, the provenance genesis
     // and the metadata signature — uses the signed bundle genesis. job.id stays
     // the job's identity; job.path stays the member path.
-    const signerId = job.sourceId ?? job.id;
+    const rawSignerId = job.sourceId ?? job.id;
+    const signerId = initJob ? INIT_ID : rawSignerId;
+    if (initJob) job.id = INIT_ID;
     // The admission judges what the caller asked to render, not the destination
     // body. sequence.ts sends the caller's contentIds as renderedContentIds on
     // every job call, so a ripple/collection destination is admitted on the
     // requested manuscript, not on its own home genesis.
-    const admissionId = (renderedContentIds ?? [])[0] ?? signerId;
+    const admissionId = initJob ? INIT_ID : ((renderedContentIds ?? [])[0] ?? signerId);
 
     // GATES-4: one caller check governs the whole render. A publish asks
     // canPublish, which admits the author Safe and the publication's holders
@@ -309,7 +316,18 @@ async function main(
     // an open offer additionally needs the caller's own preview right
     // (GATES-2).
     let admitted: boolean;
-    if (preview) {
+    if (initJob) {
+      // The homepage is gated as a publication add only; it has no genesis to
+      // offer, draft, or revoke.
+      admitted = await canPublish(
+        authorSafeAddress,
+        publicationModule,
+        proof,
+        digest,
+        verifyProof,
+        rpcs?.L2,
+      );
+    } else if (preview) {
       const offered = await isOffered(toBytes32Id(admissionId), publicationModule, rpcs?.L2);
       admitted = offered
         ? await canPreview(admissionId, publicationModule, proof, digest, verifyProof, rpcs?.L2)
@@ -352,14 +370,12 @@ async function main(
     }
     if (!admitted) throw 'render refused: signer may neither publish nor preview this content';
 
-    let body: any | undefined | null = await fetchById(
-      signerId,
-      publicationModule,
-      rpcs?.L2,
-      gateway,
-    );
-    if (body == undefined || body == null || body.id == undefined) throw 'Post content not found';
-    trace.push(body);
+    let body: any | undefined | null;
+    if (!initJob) {
+      body = await fetchById(signerId, publicationModule, rpcs?.L2, gateway);
+      if (body == undefined || body == null || body.id == undefined) throw 'Post content not found';
+      trace.push(body);
+    }
 
     let config: any;
     try {
@@ -379,17 +395,23 @@ async function main(
     let t1 = Date.now();
     trace.push(`got body & config: ${((t1 - t0) / 1000).toFixed(3)} seconds`);
 
-    let templateData: any = await initTemplateData(
-      protocolInfo,
-      authorSafeAddress,
-      auth,
-      job.templateConfig,
-      body,
-      publicationModule,
-      rpcs?.L2,
-      config.localePaths,
-      { preview, collectionKey: job.collectionKey },
-    );
+    let templateData: any;
+    if (initJob) {
+      body = buildInitTemplateData(protocolInfo, job.templateConfig, publication);
+      templateData = body;
+    } else {
+      templateData = await initTemplateData(
+        protocolInfo,
+        authorSafeAddress,
+        auth,
+        job.templateConfig,
+        body,
+        publicationModule,
+        rpcs?.L2,
+        config.localePaths,
+        { preview, collectionKey: job.collectionKey },
+      );
+    }
     trace.push(templateData);
 
     // Revoke detection via on-chain agreement state: the decrypt-path
@@ -425,7 +447,7 @@ async function main(
     //      the orchestrator's runRenderActionWithRetry handles transient RPC
     //      failures.
     const renderedIds: string[] = renderedContentIds ?? [];
-    if (renderedIds.includes(signerId) && !templateData.revoked && templateData.path) {
+    if (!initJob && renderedIds.includes(signerId) && !templateData.revoked && templateData.path) {
       if (await isRevokedByAgreementState(signerId, publicationModule, rpcs?.L2, preview)) {
         console.log(
           `${preview ? 'canRead' : 'hasAgreement'} false for ${signerId.slice(0, 12)}… — treating as revoked`,
@@ -441,7 +463,7 @@ async function main(
       // decrypt an encrypted old version, and the render already holds the PKP
       // and the caller's gate. Only the rendered content job reports its own
       // moved page; ripple and collection member jobs do not duplicate it.
-      if (renderedIds.includes(job.id) && job.id === signerId) {
+      if (!initJob && renderedIds.includes(job.id) && job.id === signerId) {
         const currentSlug =
           (body.slug as string | undefined) || (templateData.slug as string | undefined);
         if (currentSlug) {
@@ -534,13 +556,23 @@ async function main(
         preview,
       });
 
-      const { collections, drift, skips } = await fetchCollections(
-        job.templateConfig,
-        publicationModule,
-        rpcs?.L2,
-        gateway,
-        archiveCid,
-      );
+      let collections: Record<string, any[]> = {};
+      let drift: any = null;
+      let skips: any[] = [];
+      if (initJob) {
+        collections = templateData.collections ?? {};
+      } else {
+        const fetched = await fetchCollections(
+          job.templateConfig,
+          publicationModule,
+          rpcs?.L2,
+          gateway,
+          archiveCid,
+        );
+        collections = fetched.collections;
+        drift = fetched.drift;
+        skips = fetched.skips;
+      }
       // Record each data-fetch skip as a structured availability entry.
       for (const s of skips) {
         availability.push({
