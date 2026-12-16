@@ -862,11 +862,12 @@ with no `shown`. A failed count or page read is `agreements_read_failed` with th
 
 The human form is the manifest block (`publication`, `safe`, `module`, then
 `agreements : <count>`, or `none`) followed by one line per agreement:
-`<N>  <label-or-genesis>  <author-name-or-address>  <short cid>  <unix seconds>`. `N` is the
-1-based position in the printed list. The genesis label and the author's pet name print as they
-are when present; the fallback shortens the genesis and the address. The timestamp is unix seconds
-on chain with no label. The JSON row keeps `position`, the full `genesis`, `author`, `cid`, and
-`since` as unix seconds, and adds `label` and `authorName` only when each exists.
+`<N>  <label-or-genesis>  <author-name-or-address>  <ISO UTC>`. `N` is the 1-based position in
+the printed list, and two spaces separate the columns. The full genesis label and the author's pet
+name print as they are when present; the fallback is the full genesis or address. The timestamp is
+unix seconds on chain and prints as ISO UTC, including milliseconds. The JSON row keeps
+`position`, the full `genesis`, `author`, `cid`, and `since` as unix seconds, and adds `label` and
+`authorName` only when each exists.
 
 The local facts degrade exactly like `pending`. The label is the genesis's label from the
 **author** Safe's drafts log when one exists, else the genesis. The author is the agreement's
