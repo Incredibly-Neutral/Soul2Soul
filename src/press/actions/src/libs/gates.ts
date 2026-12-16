@@ -213,6 +213,24 @@ export const isOffered = async (
     );
 };
 
+const IS_GENESIS_ABI = ['function isGenesis(bytes32 genesis) view returns (bool)'];
+
+/**
+ * Has this publication ever recorded this genesis? True means the genesis was
+ * offered to it at some point, whether or not an agreement or offer is in force
+ * now. `isOffered` answers the narrower current-standing question; this helper
+ * separates a draft the publication never saw from an offer that has ended.
+ * `genesis` is already bytes32; only a literal `true` counts and a failed read
+ * throws.
+ */
+export const hasPublicationRecord = async (
+    genesis: string,
+    publicationModule: string,
+    rpcs?: string[],
+): Promise<boolean> =>
+    (await evmRead('L2', publicationModule, IS_GENESIS_ABI, 'isGenesis', [genesis], rpcs)) ===
+    true;
+
 /**
  * Is this genesis out of force on this publication? `genesis` is already
  * bytes32 — the caller normalises, this gate hashes nothing.

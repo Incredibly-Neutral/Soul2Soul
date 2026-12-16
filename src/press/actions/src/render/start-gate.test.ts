@@ -5,10 +5,9 @@
  * body is fetched or decrypted. A publish asks `canPublish`, and when that is
  * false admits the author of content the site has carried: out of force AND
  * authored. A preview asks isOffered first: an offered genesis needs
- * `canPreview`, while an unheld one is content the publication once held and no
- * longer does, with nothing recorded to gate, so it is admitted without it. A
- * refusal is ok:false and
- * reaches nothing downstream — no fetchById, no decrypt, no render.
+ * `canPreview`; one the publication recorded but no longer offers is refused;
+ * one it never recorded is a draft and goes to `isCallerAuthor`. A refusal is
+ * ok:false and reaches nothing downstream — no fetchById, no decrypt, no render.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as ethers from 'ethers5'; // the action runs against ethers v5 semantics
@@ -45,6 +44,7 @@ vi.mock('../libs/gates', () => ({
   canPublish: vi.fn(),
   canPreview: vi.fn(),
   isOffered: vi.fn(),
+  hasPublicationRecord: vi.fn(async () => false),
   isOutOfForce: vi.fn(),
   canAuthorVerdict: vi.fn(),
   isCallerAuthor: vi.fn(),
@@ -76,6 +76,7 @@ import {
   canPublish,
   canPreview,
   isOffered,
+  hasPublicationRecord,
   isOutOfForce,
   canAuthorVerdict,
   isCallerAuthor,
@@ -213,11 +214,15 @@ describe('render start gate — preview', () => {
     // nothing to say, so the drafts log answers: it must record the caller as
     // the genesis author, and the caller's proof must verify.
     vi.mocked(isOffered).mockResolvedValue(false);
+    vi.mocked(hasPublicationRecord).mockResolvedValue(false);
     vi.mocked(isCallerAuthor).mockResolvedValue(true);
 
     await result(true);
 
     expect(vi.mocked(isOffered)).toHaveBeenCalledWith(GENESIS, PUBLICATION_MODULE, [
+      'https://rpc.l2',
+    ]);
+    expect(vi.mocked(hasPublicationRecord)).toHaveBeenCalledWith(GENESIS, PUBLICATION_MODULE, [
       'https://rpc.l2',
     ]);
     expect(vi.mocked(canPreview)).not.toHaveBeenCalled();
@@ -233,9 +238,10 @@ describe('render start gate — preview', () => {
   });
 
   it('refuses an id the publication was never offered and the caller did not author', async () => {
-    // A retracted or rejected offer leaves nothing to preview, and another
-    // author's genesis is not in the caller's drafts log.
+    // An unrecorded genesis outside the caller's drafts log has nothing to
+    // preview.
     vi.mocked(isOffered).mockResolvedValue(false);
+    vi.mocked(hasPublicationRecord).mockResolvedValue(false);
     vi.mocked(canPreview).mockResolvedValue(true);
     vi.mocked(isCallerAuthor).mockResolvedValue(false);
 
@@ -244,6 +250,37 @@ describe('render start gate — preview', () => {
     expect(out.ok).toBe(false);
     expect(out.error).toBe(REFUSAL);
     expect(vi.mocked(canPreview)).not.toHaveBeenCalled();
+    expect(vi.mocked(fetchById)).not.toHaveBeenCalled();
+  });
+
+  it('refuses a retracted or rejected offer before fetch even for its author', async () => {
+    // The publication recorded the genesis, so an ended offer is not a draft;
+    // isCallerAuthor must not rescue it.
+    vi.mocked(isOffered).mockResolvedValue(false);
+    vi.mocked(hasPublicationRecord).mockResolvedValue(true);
+    vi.mocked(isCallerAuthor).mockResolvedValue(true);
+
+    const out = await result(true);
+
+    expect(out.ok).toBe(false);
+    expect(out.error).toBe(REFUSAL);
+    expect(vi.mocked(hasPublicationRecord)).toHaveBeenCalledWith(GENESIS, PUBLICATION_MODULE, [
+      'https://rpc.l2',
+    ]);
+    expect(vi.mocked(isCallerAuthor)).not.toHaveBeenCalled();
+    expect(vi.mocked(canPreview)).not.toHaveBeenCalled();
+    expect(vi.mocked(fetchById)).not.toHaveBeenCalled();
+    expect(vi.mocked(getConfig)).not.toHaveBeenCalled();
+  });
+
+  it('refuses before fetch when the publication record read fails', async () => {
+    vi.mocked(isOffered).mockResolvedValue(false);
+    vi.mocked(hasPublicationRecord).mockRejectedValue(new Error('transport'));
+
+    const out = await result(true);
+
+    expect(out.ok).toBe(false);
+    expect(vi.mocked(isCallerAuthor)).not.toHaveBeenCalled();
     expect(vi.mocked(fetchById)).not.toHaveBeenCalled();
   });
 

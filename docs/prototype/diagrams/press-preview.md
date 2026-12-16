@@ -22,6 +22,7 @@ flowchart TD
   manifest["read the manifest"]
   discover["discover the publication module"]
   offered{"<b>isOffered</b>"}
+  recorded{"<b>hasPublicationRecord</b><br/>the publication's isGenesis"}
   previewGate{"<b>canPreview</b>"}
   ownDraft{"<b>isCallerAuthor()</b><br/>the drafts log names the caller"}
   refuse(["render refused<br/>no page, path untouched"])
@@ -63,7 +64,9 @@ flowchart TD
 
   job --> manifest --> discover --> offered
   offered -->|"yes"| previewGate
-  offered -->|"no"| ownDraft
+  offered -->|"no"| recorded
+  recorded -->|"yes: offer ended"| refuse
+  recorded -->|"no: draft"| ownDraft
   previewGate -->|"yes"| fetch
   previewGate -->|"no"| refuse
   ownDraft -->|"yes"| fetch

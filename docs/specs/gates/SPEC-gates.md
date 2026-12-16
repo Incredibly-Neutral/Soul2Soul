@@ -190,12 +190,12 @@ ledger.
 
 A preview admits its caller against the id it was asked to render, the first of
 `renderedContentIds`, falling back to the body id. It asks `isOffered` on that id first. A genesis
-the publication was never offered is a draft: only its author may open it, which
-`isCallerAuthor` decides from the caller's own drafts log and the author's proof. An id whose offer has
-ended by retraction or rejection is refused before the body is fetched: there is nothing to
-preview. An offered genesis, under an agreement or an open offer, needs `canPreview`. A note the
-publication has never seen reaches the render only as a direct job, since prep cannot fetch a
-version.
+the publication has never recorded (`isGenesis` false) is a draft: only its author may open it,
+which `isCallerAuthor` decides from the caller's own drafts log and the author's proof. An id the
+publication has recorded whose offer has ended by retraction or rejection is refused before the
+body is fetched: there is nothing to preview. An offered genesis, under an agreement or an open
+offer, needs `canPreview`. A note the publication has never seen reaches the render only as a
+direct job, since prep cannot fetch a version.
 
 Each collection item then faces its own genesis at the decrypt. An agreement admits it for every
 caller, because an agreed manuscript is public and lists for everyone (GATES-3). Only a genesis

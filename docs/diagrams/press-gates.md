@@ -23,10 +23,11 @@ a recovery over `authDigest()`.
 
 | question | method | where the run asks it |
 |---|---|---|
-| may this identity publish here | `canPublish(address)` `src/shared/src/gates/index.ts:229`, `S2SPublicationModuleV0_1.sol:502` | render `src/press/actions/src/render/main.ts:322`, `:343`; update `mayPublish` `src/press/actions/src/update/main.ts:253-255`, called at `:583` |
-| may this identity preview here | `canReview(genesis, who)`, `hasAgreement`, `hasOffer`, `authorOf`, `safe()` `src/shared/src/gates/index.ts:575-577`, `:595-596` | render `src/press/actions/src/render/main.ts:331-334`; item `src/press/actions/src/libs/decrypt.ts:109` |
+| may this identity publish here | `canPublish(address)` `src/shared/src/gates/index.ts:229`, `S2SPublicationModuleV0_1.sol:502` | render `src/press/actions/src/render/main.ts:324`, `:362`; update `mayPublish` `src/press/actions/src/update/main.ts:253-255`, called at `:583` |
+| may this identity preview here | `canReview(genesis, who)`, `hasAgreement`, `hasOffer`, `authorOf`, `safe()` `src/shared/src/gates/index.ts:575-577`, `:595-596` | render `src/press/actions/src/render/main.ts:334-343`; item `src/press/actions/src/libs/decrypt.ts:109` |
+| has this publication recorded this genesis | `isGenesis(genesis)` `S2SPublicationModuleV0_1.sol:492` | render preview admission `src/press/actions/src/render/main.ts:345-349`, through `hasPublicationRecord` |
 | is this manuscript under an agreement | `hasAgreement(genesis)` `S2SPublicationModuleV0_1.sol:404` | render `src/press/actions/src/libs/decrypt.ts:70`; update `src/press/actions/src/update/verify.ts:446` |
-| is this identity the drafts author | `authorOf(genesis)`, `blocksOf(genesis)` on the drafts log `src/shared/src/gates/index.ts:406`, `:419` | render `src/press/actions/src/render/main.ts:334`, `:360` |
+| is this identity the drafts author | `authorOf(genesis)`, `blocksOf(genesis)` on the drafts log `src/shared/src/gates/index.ts:406`, `:419` | render `src/press/actions/src/render/main.ts:352`, `:379` |
 | which module speaks for this Safe | `getModulesPaginated(start, pageSize)`, then `supportsInterface` `src/shared/src/gates/modules.ts:62`, `:149` | `canPreview` and the publish fallback, through `authorVerdict` `src/shared/src/gates/index.ts:394` |
 | did this identity sign | Safe `isValidSignature(digest, signature)`, or EOA recovery `src/shared/src/gates/index.ts:176`, `src/press/actions/src/libs/gates.ts:66-82` | every gate, through `ProofVerifier` |
 
