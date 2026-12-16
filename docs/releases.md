@@ -22,17 +22,17 @@ reads it, and the next release is judged against the last release rather than ag
 
 ### press
 
-- Press actions render a new publication's starter homepage from its `home` template; the changed
-  actions need a rebuild and release
-  ([b65704b3](https://github.com/Incredibly-Neutral/Soul2Soul/commit/b65704b3),
-  [08f3717e](https://github.com/Incredibly-Neutral/Soul2Soul/commit/08f3717e)).
+- Press actions render a new publication's starter homepage from its `home` template, with
+  colophon identifier `init` and no author node; the changed actions need a rebuild and release
+  ([d5771c19](https://github.com/Incredibly-Neutral/Soul2Soul/commit/d5771c19),
+  [548facea](https://github.com/Incredibly-Neutral/Soul2Soul/commit/548facea)).
 
 ### publication
 
 - The Safe app renders the starter homepage on new-publication completion, backs the new root up
   to Pinata, Filebase and Filecoin, and ignores a duplicate completion event after success
-  ([e3d4d591](https://github.com/Incredibly-Neutral/Soul2Soul/commit/e3d4d591),
-  [08f3717e](https://github.com/Incredibly-Neutral/Soul2Soul/commit/08f3717e)).
+  ([d5771c19](https://github.com/Incredibly-Neutral/Soul2Soul/commit/d5771c19),
+  [548facea](https://github.com/Incredibly-Neutral/Soul2Soul/commit/548facea)).
 
 ## 0.1.5 — 2026-12-11
 

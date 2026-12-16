@@ -95,7 +95,7 @@ own area.
   re-reading everything
 - `../diagrams/press-gates.md` — the press flow index, and what the runs share
 - `../diagrams/press-gate-map.md` — every gate and the contract methods it reads
-- `../prototype/press-publish.md`, `press-preview.md` — the publish and preview runs, render then
+- `../prototype/diagrams/press-publish.md`, `press-preview.md` — the publish and preview runs, render then
   update, followed step by step from job to result, with each gate where it runs
 - `author/` — nine invariants, ADR-001..003, RFC-001..002, RFC-003, RFC-004; branches:
   `identity`, `publishing`, `shared`, `hosts`, `cli`, `nvim`, `vscode`, `drafts`

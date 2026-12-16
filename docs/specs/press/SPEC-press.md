@@ -3,8 +3,8 @@
 Read against: `~/code/polyphony/whitepaper/press.md` (2026-10-29).
 
 Branch: [SPEC-protocol-actions](SPEC-protocol-actions.md) — PREP → RENDER → UPDATE, the I/O contract, the decision tree.
-Pictures: [publish](../prototype/press-publish.md) and [preview](../prototype/press-preview.md)
-— each run from job to result, render then update, and [what the runs share](../diagrams/press-gates.md).
+Pictures: [publish](../../prototype/diagrams/press-publish.md) and [preview](../../prototype/diagrams/press-preview.md)
+— each run from job to result, render then update, and [what the runs share](../../diagrams/press-gates.md).
 
 The press is the only party that must hold a manuscript decrypted, and it holds it in order to do
 two things: open it to the people a gate names, and turn it into pages. Everything else the press
@@ -113,7 +113,12 @@ entry at the block the gate judged it at, cats that entry's CID, parses the item
 parse, is refused), decrypts it, and releases the plaintext only if it hashes to
 `public.plaintextHash`. `maintain-cache` and `repoint-archive` maintain the per-publication cache
 pointer, and `render-dev` renders an injected template, partials and plaintext body with no chain,
-key or upload, for the starter dev kit.
+key or upload, for the starter dev kit. `prep` also accepts the id `init`: it selects the `home`
+template and emits one job for `/` with no manuscript. `render` admits that job through `canPublish`
+in both publish and preview, skips the body fetch, decrypt, revoke check, collections and
+slug-change detection, and renders empty template data with every collection slug as an empty array;
+its colophon has identifier `init` and no author node, while the publication node still names the
+publication Safe. `update` writes it through the normal root path and path gate.
 
 ## Readings
 
@@ -155,6 +160,14 @@ absent from the public docs.
   and a page naming a different genesis is refused while an agreement is in force. A page without
   the JCS marker never reaches this gate: verifyProvenance refuses it first. It is a repair, not an
   invariant.
+- **A starter homepage.** A new publication may receive a home page before any manuscript exists.
+  The render request names `init` in place of a manuscript; the press renders the `home` template
+  with empty fields and empty collections, signs the colophon with identifier `init` and no author
+  node, and the publication node still names the publication Safe. Update writes it to the root
+  through the same path gate: an existing `init` root is a refresh, a root carrying a different
+  genesis is refused while an agreement is in force over it and replaced when no agreement holds,
+  and other pages in the tree stay untouched. The protocol's PRESS-8 names a manuscript in the
+  colophon; this page has none, so the identifier is the literal `init`.
 - **One root, several names.** A publication may list aliases, and the same root is written to each
   name in a single batch; removing an alias clears its record. The protocol speaks of *the*
   publication's name; this treats extra names as additional doors to one root.

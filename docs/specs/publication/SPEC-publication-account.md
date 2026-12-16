@@ -125,6 +125,9 @@ selector. It does not scan or fall back to a log read.
 
 After batch 2 the flow waits on a human: poll `isModuleEnabled` every 2 s for up to **10 minutes**
 (`DEFAULT_ENABLE_TIMEOUT_MS = 600_000`). The app cannot confirm its own proposal; a holder has to.
+After the config record lands, the app signs as the Safe, renders the starter homepage with content
+id `init` in publish mode, and writes the site root to the rendered CID (backed up through Pinata,
+Filebase and Filecoin).
 
 ## What is hung on the Safe
 
