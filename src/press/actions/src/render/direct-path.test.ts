@@ -52,7 +52,10 @@ vi.mock('../libs/helpers', () => ({
   fetchWithTimeout: vi.fn(),
   addressToUserId: vi.fn(),
 }));
-vi.mock('./config.ctrl', () => ({ getConfig: vi.fn() }));
+vi.mock('./config.ctrl', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./config.ctrl')>();
+  return { ...actual, getConfig: vi.fn() };
+});
 vi.mock('./data.ctrlr', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./data.ctrlr')>();
   return {

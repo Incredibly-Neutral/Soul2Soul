@@ -62,8 +62,10 @@ vi.mock('../libs/module.factory', () => ({
   fetchByPublicationDetailed: vi.fn(),
   getAgreements: vi.fn(),
   getLatestEntry: vi.fn(),
+  readItemByEntry: vi.fn(),
   getVersion: vi.fn(),
   toBody: vi.fn(),
+  verifyDecryptedBody: vi.fn(),
 }));
 vi.mock('../libs/gates', () => ({
   authDigest: vi.fn(() => '0x' + 'dd'.repeat(32)),

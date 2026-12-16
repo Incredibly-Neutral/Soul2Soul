@@ -104,18 +104,9 @@ async function main(input: PrepInput): Promise<ActionResult<PrepData>> {
       if (!body?.id) throw `content not found: '${contentId}'`;
       bodies.set(body.id, body);
 
-      // Slug-change detection: compare the current path with the previous
-      // version's, both derived by createPath, so a moved page is removed at
-      // the path it actually had.
+      // Kept for collection planning: a bundle's members are diffed against
+      // the stored version's body.
       const oldBody = await getOldBody(contentId, publicationModule, rpcs?.L2, gateway!);
-      if (oldBody?.slug && body.slug && oldBody.slug !== body.slug) {
-        const oldTemplateConfig = getTaskConfig(config, oldBody).templateConfig;
-        const oldPath = oldTemplateConfig
-          ? createPath(oldBody, oldTemplateConfig, config.localePaths)
-          : `/${oldBody.slug}`;
-        remove.push({ path: oldPath, replacedBy: contentId });
-        trace.push(`slug change: ${oldBody.slug} → ${body.slug} (${contentId.slice(0, 12)}…)`);
-      }
 
       const { templateConfig, rippleConfigs } = await getTaskConfig(config, body);
 
