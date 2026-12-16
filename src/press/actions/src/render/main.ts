@@ -12,9 +12,17 @@ import { uploadFile, decodeArchiveCid } from '../libs/ipfs.factory';
 import { getManifest } from '../libs/protocol.factory';
 import { RECORDS_CHAIN, RECORDS_ADDRESS } from '../libs/records';
 import { evmChainId, evmRead, enableReadCache } from '../libs/evm';
-import { fetchById, verifyDecryptedBody } from '../libs/module.factory';
+import {
+  fetchById,
+  getLatestEntry,
+  getVersion,
+  readItemByEntry,
+  toBody,
+  verifyDecryptedBody,
+} from '../libs/module.factory';
+import { createPath } from '../libs/paths';
 
-import { getConfig } from './config.ctrl';
+import { getConfig, getTaskConfig } from './config.ctrl';
 import { expandCollection, isCollectionContainer } from '@s2s/soul2soul-shared/lit-actions';
 import {
   filterCollection,
@@ -160,12 +168,15 @@ const warnUnverifiedDecrypted = (verdict: string, genesis: string): void => {
 };
 
 
-async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
+async function main(
+  input: SingleInput,
+): Promise<ActionResult<SingleData & { remove?: { path: string; replacedBy?: string }[] }>> {
   // One invocation, one budget. Identical reads share one request for the rest
   // of this run: the author Safe's modules and the signer's ownership are the
   // same answer for every item a collection judges (see libs/evm.ts).
   enableReadCache();
   let html: string | undefined = undefined;
+  let remove: { path: string; replacedBy?: string }[] | undefined;
   let t0 = Date.now();
   console.log(`new render @ ${new Date()}`);
   let trace: any[] = [];
@@ -425,6 +436,91 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
 
     if (!templateData.revoked) {
       job.revoked = false;
+
+      // Slug-change detection lives in the render, not in prep: prep cannot
+      // decrypt an encrypted old version, and the render already holds the PKP
+      // and the caller's gate. Only the rendered content job reports its own
+      // moved page; ripple and collection member jobs do not duplicate it.
+      if (renderedIds.includes(job.id) && job.id === signerId) {
+        const currentSlug =
+          (body.slug as string | undefined) || (templateData.slug as string | undefined);
+        if (currentSlug) {
+          try {
+            const version = await getVersion(signerId, publicationModule, rpcs?.L2);
+            if (version?.cid) {
+              const latestEntry = await getLatestEntry(
+                signerId,
+                publicationModule,
+                rpcs?.L2,
+              );
+              const oldEntry = {
+                genesis: signerId,
+                author: latestEntry.author,
+                cid: version.cid,
+                timestamp: version.timestamp,
+              };
+              const read = await readItemByEntry(oldEntry, gateway);
+              if (!read.ok) {
+                trace.push(
+                  `slug change skipped for ${signerId.slice(0, 12)}…: old version ${read.kind}: ${read.reason}`,
+                );
+              } else {
+                let oldBody: any = toBody(oldEntry, read.item);
+                if (oldBody?.encryption) {
+                  const decrypted = await decryptRaw(
+                    protocolInfo.pkp,
+                    oldBody,
+                    authorSafeAddress,
+                    publicationModule,
+                    auth,
+                    rpcs?.L2,
+                    { preview },
+                  );
+                  if (!decrypted) {
+                    trace.push(
+                      `slug change skipped for ${signerId.slice(0, 12)}…: old version did not decrypt`,
+                    );
+                    oldBody = null;
+                  } else {
+                    const verdict = verifyDecryptedBody(read.item, decrypted.raw);
+                    if (verdict === 'mismatch') {
+                      trace.push(
+                        `slug change skipped for ${signerId.slice(0, 12)}…: old plaintext hash mismatch`,
+                      );
+                      oldBody = null;
+                    } else {
+                      oldBody = mergeDecrypted(oldBody, decrypted.parsed);
+                    }
+                  }
+                }
+                if (oldBody?.slug && oldBody.slug !== currentSlug) {
+                  const { templateConfig: oldTemplateConfig } = getTaskConfig(config, oldBody);
+                  const oldPath = oldTemplateConfig
+                    ? createPath(oldBody, oldTemplateConfig, config.localePaths)
+                    : undefined;
+                  if (
+                    oldPath &&
+                    oldPath !== '/' &&
+                    !oldPath.includes('{') &&
+                    oldPath !== templateData.path
+                  ) {
+                    remove = [{ path: oldPath, replacedBy: signerId }];
+                    trace.push(
+                      `slug change: ${oldBody.slug} → ${currentSlug} (${signerId.slice(0, 12)}…)`,
+                    );
+                  }
+                }
+              }
+            }
+          } catch (e) {
+            const reason = e instanceof Error ? e.message : String(e);
+            console.log(
+              `slug change lookup failed for ${signerId.slice(0, 12)}… — no removal: ${reason}`,
+            );
+            trace.push(`slug change skipped for ${signerId.slice(0, 12)}…: ${reason}`);
+          }
+        }
+      }
 
       let t2 = Date.now();
       trace.push(`decrypted body: ${((t2 - t0) / 1000).toFixed(3)} seconds`);
@@ -762,6 +858,7 @@ async function main(input: SingleInput): Promise<ActionResult<SingleData>> {
         timestamp: new Date().toISOString(),
         maintainCache: maintainCachePending,
         availability: availability.length > 0 ? availability : undefined,
+        remove,
       },
     };
   } catch (e) {

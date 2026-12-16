@@ -101,6 +101,8 @@ export interface SingleData {
   maintainCache?: boolean;
   /** Structured availability report: every data-fetch failure classified by kind. */
   availability?: DataAvailabilityEntry[];
+  /** Stale paths to remove, e.g. a slug change; optional for older render actions. */
+  remove?: { path: string; replacedBy?: string }[];
 }
 
 // ============================================================================

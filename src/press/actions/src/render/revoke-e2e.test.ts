@@ -66,9 +66,15 @@ vi.mock('../libs/evm', () => ({
 }));
 vi.mock('../libs/module.factory', () => ({
   fetchById: vi.fn(),
+  getLatestEntry: vi.fn(),
+  readItemByEntry: vi.fn(),
+  getVersion: vi.fn(),
+  toBody: vi.fn(),
+  verifyDecryptedBody: vi.fn(),
 }));
 vi.mock('./config.ctrl', () => ({
   getConfig: vi.fn(),
+  getTaskConfig: vi.fn(),
 }));
 vi.mock('../libs/protocol.factory', () => ({
   getManifest: vi.fn(),

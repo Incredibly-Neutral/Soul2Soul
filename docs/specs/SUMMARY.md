@@ -113,13 +113,13 @@ client ── signature over "lit actions auth" ───▶
 
 - **PREP** — cheap, **no signing**, runs on the Bun runner in every mode. Resolves the
   publication (ENS→modules), reads config, fetches content bodies, expands **ripples** (related
-  content that must re-render), emits a deduped `jobs[]`. For a single contentId it also detects
-  **slug changes** (diffs genesis slug vs current) and emits `remove[]` entries.
+  content that must re-render), emits a deduped `jobs[]`.
 - **RENDER/SINGLE** — one action per job; **this is where trust is enforced.** Recovers the
   caller's signer from a sig over `"lit actions auth"`; runs the on-chain gates; decrypts gated
   collections where a key is available (Lit only); renders Handlebars HTML; on publish signs and
   embeds provenance; uploads HTML to IPFS. Dev and preview pass `unsigned: true`, so the page is
-  uploaded with its colophon and no signature. Produces per-job HTML; it does **not** write the site root.
+  uploaded with its colophon and no signature. On a **slug change** (diffs genesis slug vs current)
+  it emits `remove[]` entries. Produces per-job HTML; it does **not** write the site root.
 - **UPDATE/MERGED** — assembles the IPFS MFS tree from the rendered jobs and pins it in every mode;
   only publish **writes `contenthash_wrapped`** (the new site root) on-chain via the PKP. The single
   privileged root write.

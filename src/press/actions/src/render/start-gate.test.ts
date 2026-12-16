@@ -30,6 +30,10 @@ vi.mock('../libs/ipfs.factory', () => ({
 vi.mock('../libs/decrypt', () => ({ decryptRaw: vi.fn() }));
 vi.mock('../libs/module.factory', () => ({
   fetchById: vi.fn(),
+  getLatestEntry: vi.fn(),
+  readItemByEntry: vi.fn(),
+  getVersion: vi.fn(),
+  toBody: vi.fn(),
   verifyDecryptedBody: vi.fn(),
 }));
 vi.mock('../libs/protocol.factory', () => ({ getManifest: vi.fn() }));
@@ -51,7 +55,7 @@ vi.mock('../libs/helpers', () => ({
   fetchWithTimeout: vi.fn(),
   addressToUserId: vi.fn(),
 }));
-vi.mock('./config.ctrl', () => ({ getConfig: vi.fn() }));
+vi.mock('./config.ctrl', () => ({ getConfig: vi.fn(), getTaskConfig: vi.fn() }));
 vi.mock('./data.ctrlr', () => ({
   initTemplateData: vi.fn(),
   fetchCollections: vi.fn(),

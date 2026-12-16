@@ -11,6 +11,7 @@ import {
   validatePrepOutput,
   validateSingleInput,
   validateSingleOutput,
+  sanitizeRenderRemove,
 } from './action-io';
 import { S2SJob, RenderMode } from './types';
 import type { RevokeTarget } from '../lit/actions/types';
@@ -421,25 +422,55 @@ export const renderwithLitActions = async (
       .filter((j: any) => j?.path && !j?.revoked);
 
     const revokedRemove: { path: string; replacedBy?: string }[] = [];
+    const renderRemove: { path: string; replacedBy?: string }[] = [];
     for (const r of successful) {
-      const job = (r as any).data?.data?.job;
+      const data = (r as any).data?.data;
+      const job = data?.job;
       if (job?.revoked && job?.path) {
         revokedRemove.push({ path: job.path });
       }
+      renderRemove.push(...sanitizeRenderRemove(data?.remove));
     }
 
-    // Merge: auto-detected (slug-change) removals from prep + revoked-job
-    // paths + caller-supplied removals (neutralpress revoke flow).
+    // Merge: prep removals + revoked-job paths + render-flagged removals
+    // (slug changes) + caller-supplied removals.
     //
     // A revoked job re-renders from a stored body that has lost its slug, so its
     // path can come back as the template itself (`/posts/{slug}/`). That names
     // no directory: dropping it here leaves prep's own entry, which it derived
     // with the slug the caller supplied, as the removal.
-    allRemove = [...(prepRemove ?? []), ...revokedRemove, ...(remove ?? [])].filter((entry) => {
-      if (!/\{[a-z_]+\}/i.test(entry.path)) return true;
-      console.warn(`drop remove ${entry.path}: unresolved template placeholder`);
-      return false;
-    });
+    //
+    // Drop placeholders and paths written by an active job in this run (a slug
+    // swap writes the old path), and deduplicate by path, preserving replacedBy
+    // if any duplicate carries it.
+    const activePaths = new Set(
+      activeJobs
+        .map((j: any) => j?.path)
+        .filter((path: unknown): path is string => typeof path === 'string' && path.length > 0),
+    );
+    const mergedRemove: { path: string; replacedBy?: string }[] = [];
+    const removeByPath = new Map<string, { path: string; replacedBy?: string }>();
+    for (const rawEntry of [...(prepRemove ?? []), ...revokedRemove, ...renderRemove, ...(remove ?? [])]) {
+      if (!rawEntry || typeof rawEntry.path !== 'string') continue;
+      if (/\{[a-z_]+\}/i.test(rawEntry.path)) {
+        console.warn(`drop remove ${rawEntry.path}: unresolved template placeholder`);
+        continue;
+      }
+      if (activePaths.has(rawEntry.path)) {
+        console.warn(`drop remove ${rawEntry.path}: written by an active job in this run`);
+        continue;
+      }
+      const existing = removeByPath.get(rawEntry.path);
+      if (!existing) {
+        const entry: { path: string; replacedBy?: string } = { path: rawEntry.path };
+        if (rawEntry.replacedBy) entry.replacedBy = rawEntry.replacedBy;
+        removeByPath.set(rawEntry.path, entry);
+        mergedRemove.push(entry);
+      } else if (!existing.replacedBy && rawEntry.replacedBy) {
+        existing.replacedBy = rawEntry.replacedBy;
+      }
+    }
+    allRemove = mergedRemove;
 
     // Primary job path (first active rendered job = the content the user asked for)
     primaryPath = activeJobs[0]?.path ?? '';
