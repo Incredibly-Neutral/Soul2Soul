@@ -18,6 +18,22 @@ A build under test is pinned as `d.<major>.<minor>` (`d.0.1`) and gets no sectio
 module keeps that lane out of the release order: it is never the live document, so nothing unpinned
 reads it, and the next release is judged against the last release rather than against the test.
 
+## 0.1.6 — unreleased
+
+### press
+
+- Press actions render a new publication's starter homepage from its `home` template, with
+  colophon identifier `init` and no author node; the changed actions need a rebuild and release
+  ([d5771c19](https://github.com/Incredibly-Neutral/Soul2Soul/commit/d5771c19),
+  [548facea](https://github.com/Incredibly-Neutral/Soul2Soul/commit/548facea)).
+
+### publication
+
+- The Safe app renders the starter homepage on new-publication completion, backs the new root up
+  to Pinata, Filebase and Filecoin, and ignores a duplicate completion event after success
+  ([d5771c19](https://github.com/Incredibly-Neutral/Soul2Soul/commit/d5771c19),
+  [548facea](https://github.com/Incredibly-Neutral/Soul2Soul/commit/548facea)).
+
 ## 0.1.5 — 2026-12-11
 
 Group `s2s@0.1.5`, id `32`. Batch

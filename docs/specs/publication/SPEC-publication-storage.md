@@ -93,7 +93,7 @@ Redundancy is a property of **which host published**, not of the publication's c
 | path | Kubo pin | Filebase | Pinata | Filecoin | copies |
 |---|---|---|---|---|---|
 | author-side publish (`neutralpress`) | yes | yes | yes | yes, ≥2 | up to 5 |
-| admin-app publish (Bulk Render / row Publish) | yes | yes | yes | yes, ≥2 | up to 5 |
+| admin-app publish (Bulk Render / row Publish / new-publication starter home) | yes | yes | yes | yes, ≥2 | up to 5 |
 | dev or preview render (either host) | yes | no | no | no | 1 |
 
 `backupToProviders(cid, …)` is a `Promise.allSettled` over `['filebase','pinata']` plus a Filecoin leg,
@@ -111,7 +111,8 @@ Pinata copies.
 **Both publish paths back up both rendered CIDs.** After the render returns, `backupRenderCids` takes
 `res.cid` (the site root) and `res.maintainCache.data.cid` (the archive the `content_cache_<publication>`
 pointer names), dedupes them when equal, and runs Filebase + Pinata pins plus a Filecoin `uploadTree` for
-each. The archive is included because a reader follows that pointer like any other CID; it is not a
+each. The Safe app's new-publication starter-home publish backs up its new root the same way through
+`backupSafeAppRender`; it has no archive CID. The archive is included because a reader follows that pointer like any other CID; it is not a
 second-class citizen. A failed publish still backs up the archive the maintain-cache action wrote, but
 never the partial root. Preview and dev renders mirror nothing. The calls are fire-and-forget and never
 block or fail the publish.
