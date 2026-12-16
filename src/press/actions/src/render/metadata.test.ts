@@ -282,6 +282,11 @@ describe('addAndSignMetadata — contentUrl', () => {
 });
 
 describe('addAndSignMetadata — author node', () => {
+  it('omits the author node when no author is supplied', async () => {
+    const { schema } = await render(contentInfo({ author: undefined }));
+    expect(schema).not.toHaveProperty('author');
+  });
+
   it('names the author as a CAIP-10 account id', async () => {
     const { schema } = await render(
       contentInfo({

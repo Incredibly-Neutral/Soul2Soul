@@ -15,8 +15,13 @@ import './s2s-website-tree-tab.js';
 import { ProtocolIntegration } from '@/lib/protocol-integration.js';
 import { store } from '@/state/store.js';
 import { saveUnpublished } from '@/state/storage.js';
-import { LitService, renderwithLitActions } from '@s2s/soul2soul-shared';
+import {
+  LitService,
+  renderwithLitActions,
+  type RenderDurabilityEnvelope,
+} from '@s2s/soul2soul-shared';
 import { FilecoinStorage } from '@s2s/soul2soul-shared/filecoin';
+import { backupSafeAppRender } from '../lib/render-durability.js';
 import { mainStyles } from '@/styles/main-styles.js';
 import { pillStyles } from '@/styles/pill-styles.js';
 import { buttonStyles } from '@/styles/button-styles.js';
@@ -197,6 +202,10 @@ export class S2SApp extends LitElement {
   private ensRepairDone = new Set<string>();
   /** Set once the user dismissed an init flow: never re-seed a repair over it. */
   private ensRepairSuppressed = false;
+  /** Key of the most recently completed init flow, so a stale duplicate
+   *  s2s-init-complete after success cannot drive a second on-chain publish.
+   *  Cleared by a reset so a new flow is never blocked. */
+  private completedInitKey: string | null = null;
 
   /** The standalone ENS step's L1 read for this page's Safe. Set once per Safe
    *  per page load by maybeCheckEnsStep; the card owns polling after that. */
@@ -557,6 +566,9 @@ export class S2SApp extends LitElement {
         );
         if (!stillInstalled(modules)) {
           console.log('[app] reset executed -> reloading to re-initialize');
+          // A cleared publication can start a new init flow; do not let the
+          // completed flow's duplicate-event guard apply after a teardown.
+          this.completedInitKey = null;
           this.reloadApp();
           return;
         }
@@ -948,6 +960,13 @@ export class S2SApp extends LitElement {
     this.initModalOpen = true;
   }
 
+  /** Stable key for one init flow (Safe + publication name). */
+  private initCompletionKey(name?: string | null): string {
+    const safeInfo = store.safeInfo;
+    const publication = (name || store.getRecord('name') || '').trim().toLowerCase();
+    return `${safeInfo?.chainId ?? 0}:${(safeInfo?.safeAddress ?? '').toLowerCase()}:${publication}`;
+  }
+
   /**
    * Fresh publication proposed by the init flow. The name/repo/branch records
    * are proposed but still pending Safe execution, so the chain read in
@@ -984,7 +1003,17 @@ export class S2SApp extends LitElement {
     // The init element's listener is never detached (lit keeps the EventPart on
     // the node), so a stale instance can deliver this event twice. A second
     // complete during/after the config step must not re-fetch and re-persist
-    // over the step that is already running.
+    // over the step that is already running. After success there is no config
+    // phase left, so also ignore a duplicate for the flow that just completed
+    // (otherwise it sees the config record on-chain and renders the homepage
+    // again, a second on-chain publish).
+    if (
+      this.completedInitKey !== null &&
+      this.completedInitKey === this.initCompletionKey(name)
+    ) {
+      console.log('[app] onInitComplete ignored: this init flow already completed');
+      return;
+    }
     if (this.initPhase !== null && isConfigPhase(this.initPhase)) {
       console.log(`[app] onInitComplete ignored: config phase already active (${this.initPhase})`);
       return;
@@ -1323,7 +1352,29 @@ export class S2SApp extends LitElement {
       'erc1271',
     );
     if (!res.success) throw new Error(String(res.error ?? 'starter home render failed'));
+    // The starter homepage is a publish: back its new root up the same way a
+    // deals-tab publish does. Fire-and-forget, success path only.
+    this.backupRender(res);
     if (res.cid) store.setRoot(res.cid);
+  }
+
+  /** Back up the CIDs a successful starter-home publish produced. */
+  private backupRender(result: RenderDurabilityEnvelope): void {
+    backupSafeAppRender(
+      {
+        storage: this.filecoinStorage,
+        gateway: store.protocolInfo?.gateway ?? 'https://ipfs.transport-union.dev',
+        publicationAddress: this.safeIntegration.getSafeInfo().s2sPublication ?? '',
+        pinataJwt: (import.meta.env.VITE_PINATA_JWT as string | undefined) ?? '',
+        pinataGateway: 'https://neutralpress.mypinata.cloud',
+        filebaseToken: (import.meta.env.VITE_FILEBASE_TOKEN as string | undefined) ?? '',
+        kuboToken: (import.meta.env.VITE_KUBO_TOKEN as string | undefined) ?? '',
+        onWarn: (message) => {
+          console.warn('[app]', message);
+        },
+      },
+      result,
+    );
   }
 
   /** Config record is on-chain: refresh so the Config tab shows the record it
@@ -1368,7 +1419,10 @@ export class S2SApp extends LitElement {
     // The session is done once the config record AND starter home are on-chain:
     // clear it only after the render succeeds, so a reload during the refresh
     // or a failed render cannot lose the flow. A repair skipped earlier in this
-    // page load must get its chance now.
+    // page load must get its chance now. Record the completed flow before
+    // clearing the phase so a stale duplicate completion is ignored even while
+    // the repair below awaits.
+    this.completedInitKey = this.initCompletionKey();
     clearInitSession(window.localStorage, INIT_SESSION_KEY);
     this.ensRepairDone.clear();
     this.initPhase = null;

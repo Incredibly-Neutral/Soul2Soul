@@ -761,16 +761,22 @@ async function main(
         // CID carried by toBody (the old `body.cid || body.id` fallback emitted
         // `ipfs://0x…` for the bytes32 genesis, which is not a CID).
         const metadata: S2SContentInfoWithDates = {
-          author: {
-            // The item's own `public.author`, passed through as stored: an item
-            // pinned before the author became a bare address still carries the
-            // old form here, and addAndSignMetadata normalises the value it
-            // writes into the page.
-            address: body.author || '',
-            // Genesis record time: the author node's dateCreated does not move
-            // when the document is republished.
-            createdAt: body.creationDate || '',
-          },
+          // The init homepage has no manuscript and no author; omit the node
+          // rather than emit `eip155:8453:` for an empty address.
+          ...(body.author
+            ? {
+                author: {
+                  // The item's own `public.author`, passed through as stored: an
+                  // item pinned before the author became a bare address still
+                  // carries the old form here, and addAndSignMetadata normalises
+                  // the value it writes into the page.
+                  address: body.author,
+                  // Genesis record time: the author node's dateCreated does not
+                  // move when the document is republished.
+                  createdAt: body.creationDate || '',
+                },
+              }
+            : {}),
           publisher: {
             // The publication's Safe, not the render signer. `multisig` is
             // non-null here: MODULES_UNRESOLVED already refused the render
