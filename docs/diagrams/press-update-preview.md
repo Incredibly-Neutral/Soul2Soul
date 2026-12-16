@@ -8,15 +8,15 @@ flowchart TD
   targets["resolve the write targets:<br/>name and aliases"]
   pages["for each page, in parallel:<br/>read the destination"]
   same{"destination already<br/>carries this CID"}
-  provenance{"verifyProvenance"}
-  pathGate{"verifyPathAvailable"}
+  provenance{"<b>verifyProvenance</b><br/>signature, page hash, genesis"}
+  pathGate{"<b>verifyPathAvailable</b><br/>same genesis, or no agreement<br/>on the occupying one"}
   refuse(["update refused<br/>name unchanged"])
   cp["copy the page into the tree"]
   skip["leave the path as it is"]
   removals["for each path to remove"]
-  replaced{"replacedBy"}
+  replaced{"<b>replacedBy</b><br/>names a genesis in this job set"}
   freed["the path is removed<br/>a page in this run takes it"]
-  revocable{"verifyRevocable"}
+  revocable{"<b>verifyRevocable</b><br/>no agreement on its genesis"}
   revoked["the path is removed<br/>a revoke"]
   kept["the path stays"]
   tree["copy the previous root,<br/>assets and root txt files"]

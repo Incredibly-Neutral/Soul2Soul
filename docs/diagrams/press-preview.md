@@ -6,17 +6,17 @@ flowchart TD
   job(["job: genesis, path, template config"])
   manifest["read the manifest"]
   discover["discover the publication module"]
-  offered{"isOffered"}
-  previewGate{"canPreview"}
-  ownDraft{"isCallerAuthor()"}
+  offered{"<b>isOffered</b>"}
+  previewGate{"<b>canPreview</b>"}
+  ownDraft{"<b>isCallerAuthor()</b><br/>the drafts log names the caller"}
   refuse(["render refused<br/>no page, path untouched"])
   fetch["fetch the body by CID"]
   config["read the config<br/>record or named CID"]
-  encrypted{"encryption"}
+  encrypted{"<b>encryption</b><br/>the body arrives encrypted"}
   decryptBody["decrypt through Lit"]
   bodyHash{"body hashes to<br/>its plaintextHash"}
   fail(["page fails<br/>no page stored"])
-  revoked{"isOffered"}
+  revoked{"<b>isOffered</b><br/>an offer or an agreement"}
   remove(["path returned for removal"])
   layout["lay out the page<br/>template and config"]
   colophon["insert the colophon<br/>no signature"]
@@ -24,8 +24,8 @@ flowchart TD
   page(["preview page CID<br/>name untouched"])
   subgraph items["for each item the page lists, in parallel"]
     fetchItem["fetch the item by CID"]
-    agreement{"hasAgreement"}
-    offer{"canPreview"}
+    agreement{"<b>hasAgreement</b><br/>on the item's genesis"}
+    offer{"<b>canPreview</b><br/>on the item's offer"}
     decrypt["decrypt through Lit"]
     hash{"plaintext matches<br/>the item's hash"}
     include["item joins the page"]
