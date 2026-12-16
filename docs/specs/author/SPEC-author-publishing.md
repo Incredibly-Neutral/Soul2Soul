@@ -3,8 +3,9 @@
 > **Parent:** [SPEC-author](SPEC-author.md) — the authoring front door. Basis sibling:
 > [SPEC-author-identity](SPEC-author-identity.md) (`oxo-core`), which this package runtime-depends on.
 >
-> **Audited against live code:** 2026-12-14 for the preview/publish link and the `remove[]` built on
-> revoke; 2026-08-03 otherwise (partial 2026-08-06 for the frontmatter `slug` override).
+> **Audited against live code:** 2026-12-14 for the preview/publish link and the `remove[]` contract
+> (revoke and slug change); 2026-08-03 otherwise (partial 2026-08-06 for the frontmatter `slug`
+> override).
 >
 > Component spec for `neutralpress/` — the Obsidian plugin for **publication lifecycle, content
 > authoring (encryption is parsed but not performed here — see Publish), and render triggering**.
@@ -146,14 +147,14 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
 - **Slug override:** `content/content.ctrlr.ts:parseNote` reads `frontmatter?.slug` and uses it
   in preference to `slug(title)`. The chosen slug propagates as `body.slug` through the pipeline
   into the Lit render action's `createPath` (which interpolates `{slug}`). A changed `slug`
-  frontmatter therefore moves the page to a new path — and leaves the old path in the IPFS tree;
-  `remove[]` is built for a revocation, not for a slug change (see next).
-- **`remove[]` on revoke, not on a slug change:** the update action accepts
+  frontmatter therefore moves the page to a new path; the render action detects the change and
+  emits a `remove[]` entry for the old path (see next).
+- **`remove[]` on revoke and on a slug change:** the update action accepts
   `remove?: { path; replacedBy? }[]` to delete stale MFS paths. `revoke.ts` builds the entry from
   `revokedPathFor(slug, locale, localePaths)` and passes it to `renderCalls`, so a revocation
-  removes the page from the rendered tree. A slug change still emits nothing, so a renamed page
-  leaves its old path in the published tree until something removes it. Cross-ref
-  SPEC-protocol-actions A3.
+  removes the page from the rendered tree. On a slug change the render action returns
+  `{ path: oldPath, replacedBy: contentId }` in its output, and the orchestrator merges it into the
+  update action's `remove[]`. Cross-ref SPEC-protocol-actions A2/A3.
 - **Preview and publish links use their gateways.** `render/render.helper.ts` builds the preview
   link as `https://${toPreviewLabel(res.cid)}.preview.transport-union.dev${pagePathFor(res.path, res.cid)}`
   (CIDv0→v1 conversion and a root-absolute path joined to the result), and the publish-time links

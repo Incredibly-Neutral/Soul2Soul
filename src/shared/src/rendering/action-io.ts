@@ -297,6 +297,34 @@ export const DataAvailabilityEntrySchema = z.object({
   fatal: z.boolean(),
 });
 
+export const RenderRemoveEntrySchema = z.object({
+  path: z.string().min(1, 'path is required'),
+  replacedBy: z.string().optional(),
+});
+
+export type RenderRemoveEntry = z.infer<typeof RenderRemoveEntrySchema>;
+
+/**
+ * Parse a render action's `data.remove`. Malformed entries are dropped with a
+ * warning rather than aborting the run; only successful render envelopes reach
+ * the orchestrator's remove merge.
+ */
+export function sanitizeRenderRemove(raw: unknown): RenderRemoveEntry[] {
+  if (!Array.isArray(raw)) {
+    if (raw !== undefined && raw !== null) {
+      console.warn('drop malformed render remove: expected an array');
+    }
+    return [];
+  }
+  const out: RenderRemoveEntry[] = [];
+  for (const item of raw) {
+    const parsed = RenderRemoveEntrySchema.safeParse(item);
+    if (parsed.success) out.push(parsed.data);
+    else console.warn(`drop malformed render remove: ${JSON.stringify(item)}`);
+  }
+  return out;
+}
+
 export const SingleActionOutputSchema = ActionResultSchema(
   z.object({
     job: jobSchema,
@@ -307,6 +335,8 @@ export const SingleActionOutputSchema = ActionResultSchema(
     maintainCache: z.boolean().optional(),
     // Structured availability report: every data-fetch failure classified.
     availability: z.array(DataAvailabilityEntrySchema).optional(),
+    // Stale paths the render action asks the orchestrator to remove.
+    remove: z.array(RenderRemoveEntrySchema).optional(),
   }),
 );
 

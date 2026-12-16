@@ -422,6 +422,40 @@ describe('validateSingleOutput — maintainCache drift signal', () => {
 });
 
 // ============================================================================
+// Single render output — optional slug-change removals
+// ============================================================================
+
+describe('validateSingleOutput — optional remove', () => {
+  it('accepts data.remove entries with path and replacedBy', () => {
+    const base: any = validSingleOutput;
+    const remove = [{ path: '/posts/old-slug', replacedBy: 'lens-post-1' }];
+    const result: any = validateSingleOutput({
+      ...base,
+      data: { ...base.data, remove },
+    } as any);
+    expect(result.ok).toBe(true);
+    expect(result.data.remove).toEqual(remove);
+  });
+
+  it('accepts data.remove omitted (backward compatible)', () => {
+    const result: any = validateSingleOutput(validSingleOutput);
+    expect(result.data.remove).toBeUndefined();
+  });
+
+  it('rejects a remove entry without path', () => {
+    const base: any = validSingleOutput;
+    assertFieldNamed(
+      () =>
+        validateSingleOutput({
+          ...base,
+          data: { ...base.data, remove: [{ replacedBy: 'lens-post-1' }] },
+        } as any),
+      'path',
+    );
+  });
+});
+
+// ============================================================================
 // s2sPublicContentSchema — one union, two envelope versions
 // ============================================================================
 
