@@ -13,9 +13,12 @@ flowchart TD
   refuse(["update refused<br/>name unchanged"])
   cp["copy the page into the tree"]
   skip["leave the path as it is"]
-  removals["for each path to remove:<br/>a replacedBy genesis in the job set,<br/>else verifyRevocable"]
-  revoke["the path is left out<br/>of the new tree"]
-  kept["the path stays:<br/>an agreement is active"]
+  removals["for each path to remove"]
+  replaced{"replacedBy names<br/>a genesis in this job set"}
+  freed["the path is removed<br/>a page in this run takes it"]
+  revocable{"verifyRevocable:<br/>no agreement on its genesis"}
+  revoked["the path is removed<br/>a revoke"]
+  kept["the path stays"]
   tree["copy the previous root,<br/>assets and root txt files"]
   pin["pin the new root on IPFS"]
   preview(["preview tree at its CID<br/>name untouched"])
@@ -30,9 +33,13 @@ flowchart TD
   pathGate -->|"passes"| cp
   cp --> removals
   skip --> removals
-  removals -->|"refused"| kept
-  removals -->|"accepted"| revoke
-  revoke --> tree
+  removals --> replaced
+  replaced -->|"yes"| freed
+  replaced -->|"no"| revocable
+  revocable -->|"yes"| revoked
+  revocable -->|"no"| kept
+  freed --> tree
+  revoked --> tree
   kept --> tree
   tree --> pin --> preview
 ```
