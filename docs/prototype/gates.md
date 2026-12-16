@@ -5,11 +5,11 @@ position: 6
 slug: gates
 publications:
   - about
-modified_date: 2026-12-08T13:37:04
+modified_date: 2026-12-16T09:22:37
 creation_date: 2026-11-02T10:14:38
 genesis: "0xb7e664833b351810bc60ad8a9e00dc4f516285b891c6b362e03a3857b53a27a9"
 author: "0x977F806D84667A205250688631f4791b1d2Aa05B"
-cid: QmSzPFX8NKRx7HyhGUKQJMDRpUcaNfGJgoyAAqNM46T6dW
+cid: QmXuTCGN7b7sMKWZpLXD4ASkkF67BKY2xBy6YG4SC8G5S5
 encrypted: true
 ---
 # The gates
