@@ -2,6 +2,8 @@
 
 ```mermaid
 flowchart TD
+  classDef gate stroke:#c9a227,stroke-width:3px
+  classDef check stroke:#5b8dd6,stroke-width:3px
   jobs(["jobs: pages to write,<br/>paths to remove"])
   manifest["read the manifest"]
   config["read the publication's config"]
@@ -46,4 +48,7 @@ flowchart TD
   revoked --> tree
   kept --> tree
   tree --> pin --> write --> site
+
+  class admit,provenance,pathGate,revocable gate
+  class provenance,pathGate,revocable check
 ```

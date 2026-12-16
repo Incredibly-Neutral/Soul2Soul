@@ -2,6 +2,8 @@
 
 ```mermaid
 flowchart TD
+  classDef gate stroke:#c9a227,stroke-width:3px
+  classDef check stroke:#5b8dd6,stroke-width:3px
   job(["job: genesis, path, template config"])
   manifest["read the manifest"]
   discover["discover the publication module"]
@@ -56,4 +58,6 @@ flowchart TD
   include --> layout
   omit --> layout
   layout --> colophon --> store --> page
+
+  class offered,previewGate,ownDraft,revoked,agreement,offer gate
 ```
