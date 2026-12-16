@@ -45,6 +45,5 @@ flowchart TD
   kept --> tree
   tree --> pin --> preview
 
-  class provenance,pathGate,revocable gate
   class provenance,pathGate,revocable check
 ```

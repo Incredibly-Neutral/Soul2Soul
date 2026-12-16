@@ -49,6 +49,6 @@ flowchart TD
   kept --> tree
   tree --> pin --> write --> site
 
-  class admit,provenance,pathGate,revocable gate
+  class admit gate
   class provenance,pathGate,revocable check
 ```
