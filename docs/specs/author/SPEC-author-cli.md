@@ -127,7 +127,7 @@ s2s publication owners [add <address>] [--threshold <n>] [--name <ens>] [--json]
 s2s publication pending [--name <ens>] [--json]                                                   # the publication module's pending offers, first 1000
 s2s publication accept  <offer> [--name <ens>] [--json]                                            # admit the Nth pending offer, or the named genesis (one userOp from the publication Safe)
 s2s publication agreed [--name <ens>] [--json]                                                     # the agreements in force, first 1000
-s2s publication publish <n> [--name <ens>] [--json]                                                # republish the manuscript of row n and the listing pages its ripples touch
+s2s publication publish <n>[,<n>...] [--name <ens>] [--json]                                       # republish the manuscripts of rows n in one render; a single row also rebuilds the listing pages its ripples touch
 s2s setup            [--accept-defaults] [--json]                                               # guided first-run config: keep the defaults or paste your own
 s2s config set       <key> <value> [--local] [--json]                                             # write a config value
 s2s config get       <key> [--json]                                                               # effective value for a key
@@ -837,10 +837,10 @@ never fails the listing. The author name is the pet name from `authors.json` (`r
 `safe.toLowerCase()`), else the address; a row whose `safe` is null maps nothing. That read is local
 and reaches no network.
 
-The chain walk and both lookups live in `core/publication-offers.ts`, with seams for the contract
-read, the Safe and module resolvers, the per-Safe label read and the author-name map. `publication
-accept` reads the same list through the same function, so a number printed here is the row accept
-sends.
+The chain walk lives in `core/publication-offers.ts`, with seams for the contract read and the Safe
+and module resolvers; both local lookups live in `core/publication-enrichment.ts`, with seams for
+the per-Safe label read and the author-name map. `publication accept` reads the same list through
+the same function, so a number printed here is the row accept sends.
 
 ### The publication's agreements in force (`s2s publication agreed`)
 
@@ -862,12 +862,25 @@ with no `shown`. A failed count or page read is `agreements_read_failed` with th
 
 The human form is the manifest block (`publication`, `safe`, `module`, then
 `agreements : <count>`, or `none`) followed by one line per agreement:
-`<N>  <genesis>  <author>  <cid>  <unix seconds>`. `N` is the 1-based position in the printed list;
-the genesis and the addresses are shortened in the human line, and the timestamp is unix seconds
+`<N>  <label-or-genesis>  <author-name-or-address>  <short cid>  <unix seconds>`. `N` is the
+1-based position in the printed list. The genesis label and the author's pet name print as they
+are when present; the fallback shortens the genesis and the address. The timestamp is unix seconds
 on chain with no label. The JSON row keeps `position`, the full `genesis`, `author`, `cid`, and
-`since` as unix seconds. The walk lives in `core/publication-agreements.ts`, with seams for the
-contract read and the Safe and module resolvers; `publication publish` reads the same list through
-the same function.
+`since` as unix seconds, and adds `label` and `authorName` only when each exists.
+
+The local facts degrade exactly like `pending`. The label is the genesis's label from the
+**author** Safe's drafts log when one exists, else the genesis. The author is the agreement's
+author Safe; each distinct author is read once, an author Safe with no code is skipped silently,
+and a failed drafts read costs that author its labels with one warning naming the Safe, never the
+listing. The author pet name comes from `authors.json` (`readAuthors`, keyed by
+`safe.toLowerCase()`), else the address, with no network read. The shared lookups and seams live in
+`core/publication-enrichment.ts`; `publication pending` uses the same function. The chain walk
+lives in `core/publication-agreements.ts`, with seams for the contract read and the Safe and module
+resolvers; `publication publish` reads the same list through the same function without the local
+lookups. When `publication publish` is given multiple rows it passes them as a bulk render: the
+press action expands ripples only when exactly one content id is rendered, so ripples are not
+expanded, matching the Safe App's Render site and the press spec. Duplicate rows collapse, keeping
+the first occurrence.
 
 ### Admitting an offer (`s2s publication accept`)
 
@@ -904,27 +917,36 @@ address), and `tx` when present. The JSON is `action: 'publication.accept'`, `na
 
 ### Republishing from an agreement (`s2s publication publish`)
 
-`s2s publication publish` republishes one agreement's manuscript from chain state, naming that
-agreement. Its argument is the 1-based row of the list `publication agreed` prints, read at call
-time through `core/publication-agreements.ts`. The number is a position, not an identifier: the set
-is unordered and removal swap-pops, so a row can change between the read that printed it and this
-run. The publication resolves like `agreed`. A missing argument is a usage error.
+`s2s publication publish` republishes one or more agreements' manuscripts from chain state, naming
+those agreements. Its argument is a comma-separated list of 1-based rows of the list
+`publication agreed` prints, e.g. `1,2,3,4`; surrounding whitespace around each token is trimmed.
+The list is read once at call time through `core/publication-agreements.ts`. A number is a
+position, not an identifier: the set is unordered and removal swap-pops, so a row can change
+between the read that printed it and this run. The publication resolves like `agreed`. A missing
+argument is a usage error.
 
-The refusals happen before anything is sent. An argument that is not a positive integer, zero, or a
-number above the count is `agreement_not_found`, naming the count the module answered. A number
-inside the count but past the rows this run read (the 1000-row cap, or a walk that came up short)
-is the same code, naming the count and the rows read. A short walk also prints its one `read again`
-warning. The resolved genesis is checked with `hasAgreement`; false is `agreement_not_in_force`,
-naming the genesis and the publication.
+The refusals happen before anything is sent. Every token is validated against the one list read. A
+token that is not a positive integer (including an empty token from a leading, trailing or doubled
+comma), zero, or a number above the count is `agreement_not_found`, naming the token and the count
+the module answered. A number inside the count but past the rows this run read (the 1000-row cap,
+or a walk that came up short) is the same code, naming the count and the rows read. Duplicate rows
+are collapsed, keeping the first occurrence, and are not an error. A short walk also prints its one
+`read again` warning. Every resolved genesis is checked with `hasAgreement`; false is
+`agreement_not_in_force`, naming the genesis and the publication, and refuses the whole set.
 
-The write is one incremental render through the press action, not a userOp from the publication
-Safe. It calls `republishManuscript` in `core/author.ts`: `renderwithLitActions` in `publish` mode
-with the agreement's genesis as the only content id, no reset, the publication Safe as
-`authorSafeAddress`, the Lit signature and usage key, the protocol manifest, the gateway's kubo URL
-and bearer when one is configured, and both RPCs. Prep resolves the body from chain and IPFS, so no
-local note is needed, and derives the page job from the publication config plus the ripple jobs
-(index and listing pages) that the same config names. The action renders those and writes the new
-root CID to the name on both chains; the rest of the tree is left as it stands.
+The write is one incremental render through the press action for the whole set, not a userOp from
+the publication Safe. Duplicate rows collapse before the ids are built, keeping the first
+occurrence and its argument position. It calls `republishManuscript` in `core/author.ts` with every
+resolved genesis as content ids in argument order (after duplicate collapse); that helper accepts
+one id or an array and passes the full array to `renderwithLitActions` in `publish` mode in a
+single call, so prep, render and the root update run once. A single content id expands the ripple
+jobs (index and listing pages) the config names. With two or more ids the call is a bulk render and
+the press action does not expand ripples, matching the Safe App's Render site and
+`SPEC-protocol-actions`; each page job is derived from the publication config alone. No reset, the
+publication Safe as `authorSafeAddress`, the Lit signature and usage key, the protocol manifest,
+the gateway's kubo URL and bearer when one is configured, and both RPCs. Prep resolves each body
+from chain and IPFS, so no local note is needed. The action renders the set and writes the new root
+CID to the name once on both chains; the rest of the tree is left as it stands.
 
 The identity is the publication Safe, the same one the Safe App signs as, so the operator publishes
 on the publication's behalf and an agreement outlives the key that made it. The page ADD is gated
@@ -942,10 +964,17 @@ author is reported, never signed for.
 
 A render that throws or reports failure is `publish_failed` with the action's own words. A root-CID
 write the trace does not report, or reports as failed, is one warning and never fails the command.
-The human block is `publication`, `safe`, `agreement` (`#N <short genesis>`), `manuscript` (short
-cid), `root`, and `tx` when present. The JSON is `action: 'publication.publish'`, `name`, `safe`,
-`genesis`, `agreement: { position, author, cid }`, `rootCid`, and `txHash` only
-when the trace carried one.
+A single selected row (including a duplicate list that collapses to one row) keeps the original
+single-row output: the human block is `publication`, `safe`, `agreement` (`#N <short genesis>`),
+`manuscript` (short cid), `root`, and `tx` when present; the JSON is
+`action: 'publication.publish'`, `name`, `safe`, `genesis`, `agreement: { position, author, cid }`,
+`rootCid`, and `txHash` only when the trace carried one.
+
+For more than one selected row, the human form is the header block (`publication`, `safe`,
+`agreements : <count>`), one line per row `<#position>  <short genesis>  <short cid>` in argument
+order, then the `root` block and `tx` when present. The JSON is `action: 'publication.publish'`,
+`name`, `safe`, `agreements: [{ position, genesis, author, cid }]`, `rootCid`, and `txHash` only
+when the trace carried one; it omits the single-row `genesis` and `agreement` fields.
 
 ### Joining a Safe from a machine with no owner key
 
@@ -2010,21 +2039,25 @@ envelope carries the status and not the action's words.
 
 // s2s publication agreed [--name <ens>] [--json]   — read only; still needs a key and both RPCs
 // count is the module's count at the first read; shown appears only when the 1000-row cap cut the walk;
-// short is true and shown is absent when the walk ended before the count.
+// short is true and shown is absent when the walk ended before the count; label/authorName only when present.
 { action: 'publication.agreed'; name: string; safe: string; publicationModule: string;
   count: number; agreements: { position: number; genesis: string; author: string; cid: string;
-    since: number }[];
+    since: number; label?: string; authorName?: string }[];
   shown?: number; short?: true }
 
 // s2s publication accept <offer> [--name <ens>] [--json]   — one admit userOp from the publication Safe
 { action: 'publication.accept'; name: string; safe: string; publicationModule: string;
   genesis: string; author: string; number?: number; txHash?: string }
 
-// s2s publication publish <n> [--name <ens>] [--json]   — one manuscript render through the press action
-// position is the row read in this run; txHash is present only when the trace carried a root write.
+// s2s publication publish <n>[,<n>...] [--name <ens>] [--json]   — one manuscript render through the press action
+// One selected row keeps the single-row shape; two or more rows return `agreements` in argument order.
+// txHash is present only when the trace carried a root write.
 { action: 'publication.publish'; name: string; safe: string; genesis: string;
   agreement: { position: number; author: string; cid: string }; rootCid: string;
   txHash?: string }
+| { action: 'publication.publish'; name: string; safe: string;
+  agreements: { position: number; genesis: string; author: string; cid: string }[];
+  rootCid: string; txHash?: string }
 ```
 
 `feed` is the zero address when Lens feed wiring is not present (current stub). `new` writes the row

@@ -30,8 +30,11 @@ import { S2SPublicationModuleV0_1 } from '@s2s/publication-contracts';
 
 import { CliError, errorText } from '../lib/errors';
 import type { CliContext } from './context';
-import { draftsFactory, readDrafts, resolveDraftsModule } from './drafts';
-import { readAuthors } from './authors';
+import {
+  defaultPublicationLocalSeams,
+  resolvePublicationLocalFacts,
+  type PublicationLocalSeams,
+} from './publication-enrichment';
 
 /** Offers per `getOffers` call. */
 const PAGE_SIZE = 100;
@@ -69,7 +72,7 @@ export interface PublicationOffer {
 }
 
 /** The chain and local work a run needs, exposed so tests never reach a network. */
-export interface PublicationOffersSeams {
+export interface PublicationOffersSeams extends PublicationLocalSeams {
   readContract: (ctx: CliContext, call: PublicationContractCall) => Promise<unknown>;
   resolveSafe: (
     l1: CliContext['l1'],
@@ -80,48 +83,13 @@ export interface PublicationOffersSeams {
     l2: CliContext['l2'],
     safe: Address,
   ) => Promise<{ configModule: Address | undefined; publicationModule: Address | undefined }>;
-  /** The labels a Safe's drafts log holds, keyed by `genesis.toLowerCase()`. */
-  draftsFor: (ctx: CliContext, safe: Address) => Promise<Map<string, string>>;
-  /** The pet names, keyed by `safe.toLowerCase()`. */
-  authors: () => Map<string, string>;
-}
-
-/**
- * One author Safe's labels. A Safe with no code has no module and no log, so the
- * read is skipped rather than sent: viem reports its empty returns as raw errors.
- */
-async function draftsForSafe(ctx: CliContext, safe: Address): Promise<Map<string, string>> {
-  const rpcUrl = ctx.rpcs.L2[0];
-  if (!rpcUrl) throw new CliError('missing L2 RPC endpoint', 1, 'rpc_missing');
-  const code = await ctx.l2.getCode({ address: safe });
-  if (code === undefined || code === '0x') return new Map();
-
-  const module = await resolveDraftsModule({ safe, rpcUrl, factory: draftsFactory(ctx.config) });
-  const drafts = await readDrafts({ address: module.address, rpcUrl });
-  const labels = new Map<string, string>();
-  for (const draft of drafts) {
-    if (draft.label) labels.set(draft.genesis.toLowerCase(), draft.label);
-  }
-  return labels;
-}
-
-/** Every stored author Safe and its pet name. A row with no Safe maps nothing. */
-function authorNames(): Map<string, string> {
-  const names = new Map<string, string>();
-  for (const [name, record] of Object.entries(readAuthors().authors)) {
-    if (typeof record.safe === 'string' && record.safe.trim() !== '') {
-      names.set(record.safe.toLowerCase(), name);
-    }
-  }
-  return names;
 }
 
 export const defaultPublicationOffersSeams: PublicationOffersSeams = {
   readContract: (ctx, call) => ctx.l2.readContract(call as never) as Promise<unknown>,
   resolveSafe: resolvePublicationSafe,
   resolveModules: resolvePublicationModules,
-  draftsFor: draftsForSafe,
-  authors: authorNames,
+  ...defaultPublicationLocalSeams,
 };
 
 /** Resolve the name to the Safe and the module the offers live on. */
@@ -223,30 +191,14 @@ async function enrich(
   offers: readonly ChainOffer[],
   seams: PublicationOffersSeams,
 ): Promise<PublicationOffer[]> {
-  const authors = [...new Set(offers.map((offer) => offer.author.toLowerCase()))];
-  const labels = new Map<string, Map<string, string>>();
-  for (const author of authors) {
-    try {
-      labels.set(author, await seams.draftsFor(ctx, author as Address));
-    } catch (error) {
-      ctx.out.warn(`could not read the drafts log of Safe ${author}: ${errorText(error)}`);
-      labels.set(author, new Map());
-    }
-  }
-  const names = seams.authors();
-
-  return offers.map((offer, index) => {
-    const label = labels.get(offer.author.toLowerCase())?.get(offer.genesis.toLowerCase());
-    const authorName = names.get(offer.author.toLowerCase());
-    return {
-      number: index + 1,
-      genesis: offer.genesis,
-      author: offer.author,
-      timestamp: offer.timestamp,
-      ...(label === undefined ? {} : { label }),
-      ...(authorName === undefined ? {} : { authorName }),
-    };
-  });
+  const facts = await resolvePublicationLocalFacts(ctx, offers, seams);
+  return offers.map((offer, index) => ({
+    number: index + 1,
+    genesis: offer.genesis,
+    author: offer.author,
+    timestamp: offer.timestamp,
+    ...facts[index],
+  }));
 }
 
 /**

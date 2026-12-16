@@ -1,25 +1,30 @@
 // ============================================================================
-// s2s publication publish — republish one agreement's manuscript from chain.
+// s2s publication publish — republish one or more agreements' manuscripts from
+// chain.
 //
-// The argument is the 1-based row of the list `publication agreed` prints, read
-// at call time. The number is a position, not an identifier: the agreement set
-// is unordered and removal swap-pops, so the row can change between the read
-// that printed it and this run.
+// The argument is a comma-separated list of 1-based rows of the list
+// `publication agreed` prints, read at call time. A number is a position, not an
+// identifier: the agreement set is unordered and removal swap-pops, so a row can
+// change between the read that printed it and this run.
 //
-// The read is cheap and the checks are ordered so a refusal sends nothing. A
-// number below 1 or above the chain's count is `agreement_not_found`, naming the
-// count. A number inside the count but past the rows this run read (the 1000-row
-// cap, or a walk that came up short) is the same code, naming the count and the
-// rows read. The resolved genesis is then checked with `hasAgreement`; false is
-// `agreement_not_in_force`, naming the genesis and the publication.
+// The read is cheap and the checks are ordered so a refusal sends nothing. The
+// agreement list is read once, then every token is validated against it. A token
+// that is not a positive integer, is zero, or is above the chain's count is
+// `agreement_not_found`, naming the token and the count. A number inside the
+// count but past the rows this run read (the 1000-row cap, or a walk that came
+// up short) is the same code, naming the count and the rows read. Duplicate rows
+// are collapsed, keeping the first occurrence. Every resolved genesis is checked
+// with `hasAgreement`; false is `agreement_not_in_force`, naming the genesis and
+// the publication.
 //
 // The write is one incremental render through the press action: no note, no
-// offer, no removal. The genesis is the only content id, so prep resolves the
-// body from chain and IPFS and derives that page and the listing pages its
-// ripples touch; the action renders those and writes the new root CID to the
-// name. Nothing is reset and the rest of the tree is left as it stands. A render
-// failure is `publish_failed`; a root-CID write that the trace does not report,
-// or reports as failed, is a warning rather than a failed command.
+// offer, no removal. Every resolved genesis is passed as a content id in the
+// same call, so prep resolves the bodies from chain and IPFS, derives each page
+// and the listing pages their ripples touch, and the action renders the set and
+// writes the new root CID to the name once. Nothing is reset and the rest of the
+// tree is left as it stands. A render failure is `publish_failed`; a root-CID
+// write that the trace does not report, or reports as failed, is a warning
+// rather than a failed command.
 //
 // The page is added as the publication Safe, the identity the Safe App signs
 // as: `canPublish` admits the publication itself, and a publication Safe owned
@@ -126,7 +131,7 @@ function notInForce(target: ResolvedAgreementTarget, genesis: Hex): CliError {
   );
 }
 
-/** `s2s publication publish <n> [--name <ens>] [--json]` — one manuscript render. */
+/** `s2s publication publish <n>[,<n>...] [--name <ens>] [--json]` — one manuscript render. */
 export async function runPublicationPublish(
   ctx: CliContext,
   args: ParsedArgs,
@@ -135,7 +140,7 @@ export async function runPublicationPublish(
   const raw = args.positionals[0];
   if (raw === undefined || raw.trim() === '') {
     throw new UsageError(
-      'missing required argument: <n> (the row number from `s2s publication agreed`)',
+      'missing required argument: <n>[,<n>...] (the row numbers from `s2s publication agreed`, comma-separated)',
     );
   }
   const text = raw.trim();
@@ -152,21 +157,34 @@ export async function runPublicationPublish(
     );
   }
 
-  const value = /^\d+$/.test(text) ? Number(text) : Number.NaN;
-  if (!Number.isSafeInteger(value) || value < 1 || value > count) {
-    throw agreementNotFound(text, count);
+  const tokens = text.split(',').map((token) => token.trim());
+  const selected: PublicationAgreement[] = [];
+  const seen = new Set<number>();
+  for (const token of tokens) {
+    const value = /^\d+$/.test(token) ? Number(token) : Number.NaN;
+    if (!Number.isSafeInteger(value) || value < 1 || value > count) {
+      throw agreementNotFound(token, count);
+    }
+    const row: PublicationAgreement | undefined = agreements[value - 1];
+    if (!row) throw agreementPastRead(value, count, agreements.length);
+    if (seen.has(value)) continue;
+    seen.add(value);
+    selected.push(row);
   }
-  const row: PublicationAgreement | undefined = agreements[value - 1];
-  if (!row) throw agreementPastRead(value, count, agreements.length);
 
-  const genesis = toBytes32Id(row.genesis) as Hex;
-  const inForce = await seams.readContract(ctx, {
-    address: target.publicationModule,
-    abi: S2SPublicationModuleV0_1,
-    functionName: 'hasAgreement',
-    args: [genesis],
-  });
-  if (inForce !== true) throw notInForce(target, genesis);
+  const entries = selected.map((row) => ({
+    row,
+    genesis: toBytes32Id(row.genesis) as Hex,
+  }));
+  for (const entry of entries) {
+    const inForce = await seams.readContract(ctx, {
+      address: target.publicationModule,
+      abi: S2SPublicationModuleV0_1,
+      functionName: 'hasAgreement',
+      args: [entry.genesis],
+    });
+    if (inForce !== true) throw notInForce(target, entry.genesis);
+  }
 
   const service = await seams.openService(ctx, target);
   // The proof signs as the publication Safe, nested through this machine's
@@ -177,7 +195,7 @@ export async function runPublicationPublish(
     ctx,
     service,
     target.name,
-    genesis,
+    entries.map((entry) => entry.genesis),
     getAddress(target.safe),
     { render: seams.render },
     owner,
@@ -187,39 +205,79 @@ export async function runPublicationPublish(
     typeof outcome.rootTx?.hash === 'string' && outcome.rootTx.hash.trim() !== ''
       ? outcome.rootTx.hash
       : undefined;
-  const lines: [string, string][] = [
-    ['publication', target.name],
-    ['safe', target.safe],
-    ['agreement', `#${String(row.position)} ${short(row.genesis)}`],
-    ['manuscript', short(row.cid)],
-    ['root', outcome.cid],
+
+  if (entries.length === 1) {
+    const [only] = entries;
+    if (only !== undefined) {
+      const row = only.row;
+      const lines: [string, string][] = [
+        ['publication', target.name],
+        ['safe', target.safe],
+        ['agreement', `#${String(row.position)} ${short(row.genesis)}`],
+        ['manuscript', short(row.cid)],
+        ['root', outcome.cid],
+      ];
+      if (txHash !== undefined) lines.push(['tx', txHash]);
+
+      ctx.out.result(
+        {
+          action: 'publication.publish',
+          name: target.name,
+          safe: target.safe,
+          genesis: row.genesis,
+          agreement: {
+            position: row.position,
+            author: row.author,
+            cid: row.cid,
+          },
+          rootCid: outcome.cid,
+          ...(txHash === undefined ? {} : { txHash }),
+        },
+        block(lines),
+      );
+      return;
+    }
+  }
+
+  const lines = [
+    block([
+      ['publication', target.name],
+      ['safe', target.safe],
+      ['agreements', String(entries.length)],
+    ]),
+    ...entries.map(
+      ({ row }) => `  #${String(row.position)}  ${short(row.genesis)}  ${short(row.cid)}`,
+    ),
+    block([
+      ['root', outcome.cid],
+      ...(txHash === undefined ? [] : ([['tx', txHash]] as [string, string][])),
+    ]),
   ];
-  if (txHash !== undefined) lines.push(['tx', txHash]);
 
   ctx.out.result(
     {
       action: 'publication.publish',
       name: target.name,
       safe: target.safe,
-      genesis: row.genesis,
-      agreement: {
+      agreements: entries.map(({ row }) => ({
         position: row.position,
+        genesis: row.genesis,
         author: row.author,
         cid: row.cid,
-      },
+      })),
       rootCid: outcome.cid,
       ...(txHash === undefined ? {} : { txHash }),
     },
-    block(lines),
+    lines.join('\n'),
   );
 }
 
 export const publicationPublish: CommandSpec = {
   name: 'publish',
-  summary: "Republish the active publication's manuscript for an agreement row.",
-  params: '<n>',
+  summary: "Republish the active publication's manuscript for one or more agreement rows.",
+  params: '<n>[,<n>...]',
   detail:
-    'The row number `publication agreed` printed. One incremental render through the press action: that agreement\'s manuscript and the listing pages its ripples touch are rebuilt and the new root CID written to the name.',
+    "Comma-separated row numbers `publication agreed` printed (e.g. 1,2,3,4). One incremental render through the press action for the whole set: each agreement's manuscript is rebuilt and the new root CID written to the name once. A single row also rebuilds the listing pages its ripples touch; multiple rows are a bulk render and ripples are not expanded.",
   flags: {
     name: {
       type: 'string',

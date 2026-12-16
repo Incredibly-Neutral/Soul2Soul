@@ -443,3 +443,189 @@ describe('publication publish', () => {
     expect(h.readContract).not.toHaveBeenCalled();
   });
 });
+
+describe('publication publish multiple rows', () => {
+  it('publishes every row in one render call, in argument order, with multi-row output', async () => {
+    upsertPublication(record());
+    const state: ChainState = {
+      agreements: [agreement(1700000000, 0), agreement(1700000060, 1), agreement(1700000120, 2)],
+    };
+    const sink = capture();
+    const h = harness(state);
+
+    await run(['3, 1'], context(sink, { readContract: h.readContract }), h.seams);
+
+    expect(h.render).toHaveBeenCalledTimes(1);
+    const call = h.render.mock.calls[0] as unknown[];
+    expect(call[0]).toBe('publish');
+    expect(call[8]).toEqual([state.agreements[2]?.genesis, state.agreements[0]?.genesis]);
+
+    const reads = h.readContract.mock.calls.map(
+      (entry) => entry[0] as { functionName: string; args?: unknown[] },
+    );
+    expect(reads.filter((read) => read.functionName === 'getAgreementCount')).toHaveLength(1);
+    expect(reads.filter((read) => read.functionName === 'hasAgreement')).toHaveLength(2);
+    expect(h.openService).toHaveBeenCalledTimes(1);
+    expect(h.openService).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        name: NAME,
+        publicationModule: PUBLICATION_MODULE,
+      }),
+    );
+
+    expect(sink.data).toEqual({
+      action: 'publication.publish',
+      name: NAME,
+      safe: SAFE,
+      agreements: [
+        {
+          position: 3,
+          genesis: state.agreements[2]?.genesis,
+          author: AUTHOR,
+          cid: state.agreements[2]?.cid,
+        },
+        {
+          position: 1,
+          genesis: state.agreements[0]?.genesis,
+          author: AUTHOR,
+          cid: state.agreements[0]?.cid,
+        },
+      ],
+      rootCid: ROOT,
+      txHash: '0xrootwrite',
+    });
+    expect(sink.data).not.toHaveProperty('genesis');
+    expect(sink.data).not.toHaveProperty('agreement');
+    const first = state.agreements[0] ?? agreement(0, 0);
+    const third = state.agreements[2] ?? agreement(0, 2);
+    expect(sink.human.split('\n')).toEqual([
+      '  publication : demo.soul2soul.eth',
+      `  safe        : ${SAFE}`,
+      '  agreements  : 2',
+      `  #3  ${third.genesis.slice(0, 10)}…${third.genesis.slice(-4)}  ${third.cid.slice(0, 10)}…${third.cid.slice(-4)}`,
+      `  #1  ${first.genesis.slice(0, 10)}…${first.genesis.slice(-4)}  ${first.cid.slice(0, 10)}…${first.cid.slice(-4)}`,
+      `  root        : ${ROOT}`,
+      '  tx          : 0xrootwrite',
+    ]);
+  });
+
+  it('collapses duplicates in first-occurrence order and sends only the deduped ids in one render call', async () => {
+    upsertPublication(record());
+    const first = agreement(1700000000, 0);
+    const second = agreement(1700000060, 1);
+    const third = agreement(1700000120, 2);
+    const state: ChainState = { agreements: [first, second, third] };
+    const sink = capture();
+    const h = harness(state);
+
+    await run(['3,1,3, 2,1,2'], context(sink, { readContract: h.readContract }), h.seams);
+
+    expect(h.render).toHaveBeenCalledTimes(1);
+    const call = h.render.mock.calls[0] as unknown[];
+    expect(call[8]).toEqual([third.genesis, first.genesis, second.genesis]);
+    const hasAgreementIds = h.readContract.mock.calls
+      .map((entry) => entry[0] as { functionName: string; args?: unknown[] })
+      .filter((read) => read.functionName === 'hasAgreement')
+      .map((read) => String(read.args?.[0]));
+    expect(hasAgreementIds).toEqual([third.genesis, first.genesis, second.genesis]);
+    expect(sink.data.agreements).toEqual([
+      { position: 3, genesis: third.genesis, author: AUTHOR, cid: third.cid },
+      { position: 1, genesis: first.genesis, author: AUTHOR, cid: first.cid },
+      { position: 2, genesis: second.genesis, author: AUTHOR, cid: second.cid },
+    ]);
+  });
+
+  it('keeps the single-row JSON and human shape when duplicates collapse to one row', async () => {
+    upsertPublication(record());
+    const state: ChainState = { agreements: [agreement(1700000000, 0)] };
+    const sink = capture();
+    const h = harness(state);
+
+    await run(['1,1'], context(sink, { readContract: h.readContract }), h.seams);
+
+    expect(sink.data).toMatchObject({
+      genesis: state.agreements[0]?.genesis,
+      agreement: { position: 1, author: AUTHOR, cid: state.agreements[0]?.cid },
+    });
+    expect(sink.data).not.toHaveProperty('agreements');
+    expect(sink.human).toContain('  agreement   : #1 ');
+  });
+
+  it.each([
+    ['1,abc', 'abc'],
+    ['1,0', '0'],
+    ['1,3', '3'],
+    ['1,,2', ''],
+  ])(
+    'refuses malformed token list %s with agreement_not_found before any render',
+    async (arg, token) => {
+      upsertPublication(record());
+      const state: ChainState = {
+        agreements: [agreement(1700000000, 0), agreement(1700000060, 1)],
+      };
+      const sink = capture();
+      const h = harness(state);
+
+      const failure = await failureOf(
+        run([arg], context(sink, { readContract: h.readContract }), h.seams),
+      );
+
+      expect(failure).toBeInstanceOf(CliError);
+      expect((failure as CliError).code).toBe('agreement_not_found');
+      expect((failure as CliError).message).toContain(token === '' ? "''" : token);
+      expect((failure as CliError).message).toContain('2');
+      const reads = h.readContract.mock.calls.map((entry) => entry[0] as { functionName: string });
+      expect(reads.map((read) => read.functionName)).toEqual([
+        'getAgreementCount',
+        'getAgreements',
+      ]);
+      expect(h.openService).not.toHaveBeenCalled();
+      expect(h.render).not.toHaveBeenCalled();
+    },
+  );
+
+  it('refuses a list with any row past the rows read, naming the row, the count and the read rows', async () => {
+    upsertPublication(record());
+    const agreements = Array.from({ length: 1000 }, (_, index) =>
+      agreement(1700000000 + index, index),
+    );
+    const state: ChainState = { agreements, count: 1500 };
+    const sink = capture();
+    const h = harness(state);
+
+    const failure = await failureOf(
+      run(['1,1200'], context(sink, { readContract: h.readContract }), h.seams),
+    );
+
+    expect(failure).toBeInstanceOf(CliError);
+    expect((failure as CliError).code).toBe('agreement_not_found');
+    expect((failure as CliError).message).toContain('1200');
+    expect((failure as CliError).message).toContain('1500');
+    expect((failure as CliError).message).toContain('1000');
+    expect(h.openService).not.toHaveBeenCalled();
+    expect(h.render).not.toHaveBeenCalled();
+  });
+
+  it('refuses the whole set when one resolved genesis is no longer in force', async () => {
+    upsertPublication(record());
+    const first = agreement(1700000000, 0);
+    const second = agreement(1700000060, 1);
+    const state: ChainState = {
+      agreements: [first, second],
+      ended: new Set([toBytes32Id(second.genesis).toLowerCase()]),
+    };
+    const sink = capture();
+    const h = harness(state);
+
+    const failure = await failureOf(
+      run(['1,2'], context(sink, { readContract: h.readContract }), h.seams),
+    );
+
+    expect(failure).toBeInstanceOf(CliError);
+    expect((failure as CliError).code).toBe('agreement_not_in_force');
+    expect((failure as CliError).message).toContain(second.genesis);
+    expect(h.openService).not.toHaveBeenCalled();
+    expect(h.render).not.toHaveBeenCalled();
+  });
+});

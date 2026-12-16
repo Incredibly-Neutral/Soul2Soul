@@ -42,7 +42,7 @@ export interface ResolvedAgreementTarget {
   publicationModule: Address;
 }
 
-/** One agreement as the list names it. */
+/** One agreement as the list names it, with any local facts resolved. */
 export interface PublicationAgreement {
   /** 1-based position in the printed list, the same order `getAgreements` returns. */
   position: number;
@@ -51,6 +51,10 @@ export interface PublicationAgreement {
   cid: string;
   /** Unix seconds, as the module recorded it. */
   since: number;
+  /** The genesis's label from the author's drafts log, when one exists. */
+  label?: string;
+  /** The author Safe's pet name from `authors.json`, when one is filed. */
+  authorName?: string;
 }
 
 /** The chain work a run needs, exposed so tests never reach a network. */
