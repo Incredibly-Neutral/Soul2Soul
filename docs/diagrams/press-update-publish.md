@@ -52,5 +52,4 @@ flowchart TD
   revoked --> tree
   kept --> tree
   tree --> pin --> write --> site
-  class provenance,pathGate,revocable check
 ```
