@@ -2,8 +2,7 @@
 
 ```mermaid
 flowchart TD
-  classDef gate stroke:#c9a227,stroke-width:3px
-  classDef check stroke:#5b8dd6,stroke-width:3px
+
   job(["job: genesis, path, template config"])
   manifest["read the manifest"]
   discover["discover the publication module"]
@@ -13,7 +12,7 @@ flowchart TD
   refuse(["render refused<br/>no page, path untouched"])
   fetch["fetch the body by CID"]
   config["read the config<br/>record or named CID"]
-  encrypted{"body encrypted"}
+  encrypted{"encryption"}
   decryptBody["decrypt through Lit"]
   bodyHash{"body hashes to<br/>its plaintextHash"}
   fail(["page fails<br/>no page stored"])
@@ -25,8 +24,8 @@ flowchart TD
   page(["preview page CID<br/>name untouched"])
   subgraph items["for each item the page lists, in parallel"]
     fetchItem["fetch the item by CID"]
-    agreement{"hasAgreement<br/>on the item's genesis"}
-    offer{"canPreview<br/>on the item's offer"}
+    agreement{"hasAgreement"}
+    offer{"canPreview"}
     decrypt["decrypt through Lit"]
     hash{"plaintext matches<br/>the item's hash"}
     include["item joins the page"]
@@ -58,6 +57,4 @@ flowchart TD
   include --> layout
   omit --> layout
   layout --> colophon --> store --> page
-
-  class offered,previewGate,ownDraft,revoked,agreement,offer gate
 ```
