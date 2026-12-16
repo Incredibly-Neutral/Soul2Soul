@@ -4,11 +4,11 @@ post_type: home
 subtitle: null
 publications:
   - about
-modified_date: 2026-12-08T13:37:21
+modified_date: 2026-12-16T12:26:33
 genesis: "0xf11e4d231952a20d885c3d13b1a4284e5e7af45b3e99c7f1dc88eab2dc804c90"
 author: "0x977F806D84667A205250688631f4791b1d2Aa05B"
 creation_date: 2026-11-03T14:21:51
-cid: QmQhN58rWu2xpdsTL1y3mtMd7DVuePHPhLTTwBdJFMrEqx
+cid: QmYpn36BSWc4uuGyrzy72ZrfYhxdwUmdHUcmdA5XkAzKiQ
 encrypted: true
 ---
 # Soul2Soul

@@ -5,11 +5,11 @@ position: 7
 slug: press
 publications:
   - about
-modified_date: 2026-12-08T13:45:34
+modified_date: 2026-12-16T12:28:03
 creation_date: 2026-11-02T10:01:22
 genesis: "0x621d7b85424699f51bbbcb2516c2bd9c7ef2a0e5e8dbd0ed2aeba2ff7e0b353c"
 author: "0x977F806D84667A205250688631f4791b1d2Aa05B"
-cid: QmYU8UYwkUC8uFKejRJDuwbjG8PG1MQL5HPb8ADDQ2Sexx
+cid: QmY7975gU5EiNvVfQzq5qsCPduSKqaKX7zaKo17R8gxRrc
 encrypted: true
 ---
 # The press
