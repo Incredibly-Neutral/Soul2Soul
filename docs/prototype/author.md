@@ -5,11 +5,11 @@ position: 2
 slug: author
 publications:
   - about
-modified_date: 2026-12-08T13:36:44
+modified_date: 2026-12-16T10:48:39
 creation_date: 2026-10-30T13:29:37
 genesis: "0xc351563ad237ea6d86135f83e2015ddac9608f3ece0cc6e27906566bd7d92b35"
 author: "0x977F806D84667A205250688631f4791b1d2Aa05B"
-cid: QmdmcZ1dMzCezT4XUXBvRmYXMYJvkwwGFPLFq6RD9QZfd8
+cid: QmczNi2dv7hgtvUW7syCm2KiUAhC4LuXUcCYzdWLJ7RE9w
 encrypted: true
 ---
 # The author

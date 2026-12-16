@@ -5,11 +5,11 @@ position: 5
 slug: agreement
 publications:
   - about
-modified_date: 2026-12-08T13:36:15
+modified_date: 2026-12-16T10:48:05
 genesis: "0x28bca6d973ac9e9087d16b158abdfa47693cbda395100bb9711968cff2ae1f8f"
 author: "0x977F806D84667A205250688631f4791b1d2Aa05B"
 creation_date: 2026-11-05T12:03:09
-cid: QmWcUKJyehhPef2RMtLZT3MVnJx7mkdn18CgaERxMhPD41
+cid: QmaQVJHCc3D9UiaJHkrQa3A84V1p8BTmeGcNipJTTDpMoP
 encrypted: true
 ---
 # The agreement
