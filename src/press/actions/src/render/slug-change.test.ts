@@ -71,10 +71,12 @@ import { fetchCollections } from './data.ctrlr';
 import { addAndSignMetadata } from './metadata';
 import { renderHTML } from '../renderer/html.ctrlr';
 import type { SingleInput } from '@s2s/soul2soul-shared/lit-actions';
+import { COLLECTION_MEDIA_TYPE } from '@s2s/soul2soul-shared/lit-actions';
 import { buildSigningView } from '../../../../shared/dist/manuscript/identity/signing-view';
 import { S2S_DOMAIN, S2S_TYPES } from '../../../../shared/dist/manuscript/types';
 
 const GENESIS = '0x' + '9a'.repeat(32);
+const RIPPLE_ID = '0x' + 'bb'.repeat(32);
 const CURRENT_CID = 'bafy-current';
 const OLD_CID = 'bafy-old';
 const PUBLICATION = 'test.soul2soul.eth';
@@ -87,12 +89,15 @@ const currentPlaintext = JSON.stringify({ content: 'New', slug: 'new-slug', titl
 const oldPlaintext = JSON.stringify({ content: 'Old', slug: 'old-slug', title: 'Old' });
 const hashOf = (raw: string) => ethers.utils.keccak256(ethers.utils.toUtf8Bytes(raw));
 
-const mintItem = (body: string, opts: { encryption?: boolean; hash?: string } = {}) => {
+const mintItem = (
+  body: string,
+  opts: { encryption?: boolean; hash?: string; mediaType?: string } = {},
+) => {
   const pub = {
     specVersion: '1',
     author: AUTHOR,
     postType: 'post',
-    mediaType: 'text/markdown',
+    mediaType: opts.mediaType ?? 'text/markdown',
     parent: '',
     position: '0',
     publication: PUBLICATION,
@@ -173,10 +178,11 @@ function setupHappyDeps() {
     _address: string,
     _abi: unknown,
     fn: string,
+    args?: unknown[],
   ): Promise<unknown> => {
     if (fn === 'getLatest') {
       return Promise.resolve({
-        genesis: GENESIS,
+        genesis: String((args ?? [])[0] ?? GENESIS),
         author: AUTHOR,
         cid: CURRENT_CID,
         timestamp: 1700000000,
@@ -286,5 +292,104 @@ describe('render — slug-change removal detection', () => {
 
     if (!result.ok) throw new Error(result.error);
     expect(result.data.remove).toBeUndefined();
+  });
+
+  it('emits no removal for a forged plaintext old version with a hash mismatch', async () => {
+    oldItem = {
+      ...mintItem(oldPlaintext),
+      body: JSON.stringify({ content: 'Forged', slug: 'evil-slug', title: 'Forged' }),
+    };
+
+    const result = await main(input());
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.remove).toBeUndefined();
+    expect(
+      result.trace.some(
+        (line: unknown) => typeof line === 'string' && line.includes('old version integrity'),
+      ),
+    ).toBe(true);
+  });
+
+  it('emits no removal for a forged plaintext old version with an author mismatch', async () => {
+    const otherAuthor = new ethers.Wallet('0x' + '22'.repeat(32)).address;
+    const item = mintItem(oldPlaintext);
+    oldItem = {
+      ...item,
+      public: { ...(item.public as Record<string, unknown>), author: otherAuthor },
+    };
+
+    const result = await main(input());
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.remove).toBeUndefined();
+    expect(
+      result.trace.some(
+        (line: unknown) => typeof line === 'string' && line.includes('author-mismatch'),
+      ),
+    ).toBe(true);
+  });
+
+  it('emits no removal when decryption of the old encrypted version is denied', async () => {
+    oldItem = mintItem(oldPlaintext, { encryption: true });
+    vi.mocked(decryptRaw).mockResolvedValue(undefined);
+
+    const result = await main(input());
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.remove).toBeUndefined();
+    expect(vi.mocked(decryptRaw)).toHaveBeenCalledTimes(1);
+    expect(
+      result.trace.some(
+        (line: unknown) => typeof line === 'string' && line.includes('old version did not decrypt'),
+      ),
+    ).toBe(true);
+  });
+
+  it('emits no duplicate removal from a ripple destination job', async () => {
+    const rippleInput = input();
+    rippleInput.job = { ...rippleInput.job, id: RIPPLE_ID };
+    rippleInput.renderedContentIds = [GENESIS];
+
+    const result = await main(rippleInput);
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.remove).toBeUndefined();
+    expect(vi.mocked(evmRead).mock.calls.some((c) => c[3] === 'getVersion')).toBe(false);
+  });
+
+  it('emits no duplicate removal from a collection member job', async () => {
+    const collectionPlaintext = JSON.stringify({
+      content: '',
+      slug: 'folder',
+      title: 'Folder',
+      collection: {
+        slug: 'folder',
+        items: [{ key: 'one', slug: 'member-one', title: 'One', content: 'Member' }],
+      },
+    });
+    const collectionItem = mintItem(collectionPlaintext, {
+      mediaType: COLLECTION_MEDIA_TYPE,
+    });
+    vi.mocked(catFile).mockImplementation(((gateway: string, cid: string) => {
+      if (cid === CURRENT_CID) return Promise.resolve(JSON.stringify(collectionItem));
+      if (cid === OLD_CID) return Promise.resolve(JSON.stringify(oldItem));
+      return Promise.reject(new Error(`unexpected cat: ${cid}`));
+    }) as never);
+
+    const memberInput = input();
+    memberInput.job = {
+      ...memberInput.job,
+      id: `${GENESIS}:one`,
+      sourceId: GENESIS,
+      collectionKey: 'one',
+    };
+    memberInput.renderedContentIds = [GENESIS, `${GENESIS}:one`];
+
+    const result = await main(memberInput);
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.remove).toBeUndefined();
+    expect(vi.mocked(evmRead).mock.calls.some((c) => c[3] === 'getVersion')).toBe(false);
   });
 });
