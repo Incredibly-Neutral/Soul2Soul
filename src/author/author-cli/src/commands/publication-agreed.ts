@@ -6,8 +6,8 @@
 // pages. The chain walk lives in `core/publication-agreements.ts`, because
 // `publication publish` reads the same list in the same order. This command
 // prints it: one line per agreement with its position, its genesis label (or the
-// genesis), its author's pet name (or the address), a short cid and the
-// agreement time in unix seconds. The local lookups live in
+// genesis), its author's pet name (or the address), and the agreement time as
+// ISO UTC. The local lookups live in
 // `core/publication-enrichment.ts`, shared with `publication pending`.
 //
 // The set is unordered and removal swap-pops, so a page walk can double-count
@@ -48,19 +48,14 @@ function block(lines: [string, string][]): string {
   return lines.map(([label, value]) => `  ${label.padEnd(LABEL_WIDTH)} : ${value}`).join('\n');
 }
 
-/** `0x1234…abcd` — enough to recognise a value, not enough to type it. */
-function short(value: string): string {
-  return value.length > 15 ? `${value.slice(0, 10)}…${value.slice(-4)}` : value;
-}
-
-/** The genesis label when the author's log has one, else the short genesis. */
+/** The genesis label when the author's log has one, else the genesis. */
 function labelOf(agreement: PublicationAgreement): string {
-  return agreement.label ?? short(agreement.genesis);
+  return agreement.label ?? agreement.genesis;
 }
 
-/** The author's pet name when `authors.json` has one, else the short address. */
+/** The author's pet name when `authors.json` has one, else the address. */
 function authorOf(agreement: PublicationAgreement): string {
-  return agreement.authorName ?? short(agreement.author);
+  return agreement.authorName ?? agreement.author;
 }
 
 /** The header block, then one line per agreement. */
@@ -80,7 +75,7 @@ function agreedLines(
 
   for (const agreement of agreements) {
     lines.push(
-      `  ${String(agreement.position)}  ${labelOf(agreement)}  ${authorOf(agreement)}  ${short(agreement.cid)}  ${String(agreement.since)}`,
+      `  ${String(agreement.position)}  ${labelOf(agreement)}  ${authorOf(agreement)}  ${new Date(agreement.since * 1000).toISOString()}`,
     );
   }
 
@@ -130,7 +125,7 @@ export const publicationAgreed: CommandSpec = {
   name: 'agreed',
   summary: "List the active publication's agreements in force.",
   detail:
-    "Read-only: the publication module's agreement list, first 1000 agreements, each with its position, genesis label or genesis, author name or address, short cid and agreement time in unix seconds.",
+    "Read-only: the publication module's agreement list, first 1000 agreements, each with its position, genesis label or genesis, author name or address, and agreement time as ISO UTC.",
   flags: {
     name: {
       type: 'string',

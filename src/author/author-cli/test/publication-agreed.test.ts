@@ -224,9 +224,10 @@ describe('publication agreed', () => {
       `  safe        : ${SAFE}`,
       `  module      : ${PUBLICATION_MODULE}`,
       '  agreements  : 2',
-      `  1  0x00000000…0000  ${AUTHOR.slice(0, 10)}…${AUTHOR.slice(-4)}  ${`${CID}0`.slice(0, 10)}…${`${CID}0`.slice(-4)}  1700000000`,
-      `  2  0x00000000…0001  ${AUTHOR.slice(0, 10)}…${AUTHOR.slice(-4)}  ${`${CID}1`.slice(0, 10)}…${`${CID}1`.slice(-4)}  1700000060`,
+      `  1  ${state.agreements[0]?.genesis}  ${AUTHOR}  2023-11-14T22:13:20.000Z`,
+      `  2  ${state.agreements[1]?.genesis}  ${AUTHOR}  2023-11-14T22:14:20.000Z`,
     ]);
+    expect(sink.human).not.toContain(CID);
   });
 
   it('prints none for an empty agreement list', async () => {
@@ -390,8 +391,9 @@ describe('publication agreed local facts', () => {
       },
     ]);
     expect(sink.human.split('\n').at(-1)).toBe(
-      `  1  My Story  zomi  ${row.cid.slice(0, 10)}…${row.cid.slice(-4)}  1700000000`,
+      '  1  My Story  zomi  2023-11-14T22:13:20.000Z',
     );
+    expect(sink.human).not.toContain(row.cid);
   });
 
   it('resolves each distinct author once and skips the local fields when absent', async () => {
@@ -415,7 +417,9 @@ describe('publication agreed local facts', () => {
     ]);
     const rows = sink.data.agreements as { authorName?: string; label?: string }[];
     expect(rows.every((row) => row.authorName === undefined && row.label === undefined)).toBe(true);
-    expect(sink.human.split('\n')[4]).toContain(`${AUTHOR.slice(0, 10)}…${AUTHOR.slice(-4)}`);
+    expect(sink.human.split('\n')[4]).toBe(
+      `  1  ${first.genesis}  ${AUTHOR}  2023-11-14T22:13:20.000Z`,
+    );
   });
 
   it('degrades an unreadable drafts log to no labels with one warning naming the Safe', async () => {
