@@ -3,8 +3,7 @@
 Read against: `~/code/polyphony/whitepaper/gates.md` (2026-10-29).
 
 No branch: the gates are small enough to read at `src/shared/src/gates`.
-Pictures: [publish](../diagrams/press-publish.md), [preview](../diagrams/press-preview.md),
-[update, publish](../diagrams/press-update-publish.md), [update, preview](../diagrams/press-update-preview.md)
+Pictures: [publish](../prototype/press-publish.md) and [preview](../prototype/press-preview.md)
 — each gate where it runs; [gates to methods](../diagrams/press-gate-map.md) — the contract calls
 behind each gate.
 
