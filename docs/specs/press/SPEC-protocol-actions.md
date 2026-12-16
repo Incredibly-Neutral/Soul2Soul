@@ -64,6 +64,7 @@ by CID, executed on Lit nodes or on the Bun runner by the render mode. Globals: 
 | `libs/author-draft.ts`     | `decryptAuthorDraft` — the draft decision with injected reads, cat, decryptor and signature recovery                                                              | live                                                                               |
 | ~~`libs/constants.ts`~~     | ~~endpoints + hardcoded API keys~~                                                                                                                                | **gone** — extracted to action input `endpoints` 2026-08-07 (GAP-9 action-side resolved; `renderer/constants.ts` also deleted). `rpcs`/`gateway` now threaded through `evm.ts` / `ipfs.factory.ts` / etc. Orchestrator `rpcs` source still unwired (handoff §6). |
 | `libs/helpers.ts`          | `fetchWithTimeout`, `addressToUserId`                                                                                                                             | live                                                                               |
+| `libs/init.ts`             | `INIT_ID`, `isInitId`, `buildInitTemplateData` — the new-publication homepage job and its empty template data                                                    | live                                                                               |
 
 ---
 
@@ -197,11 +198,11 @@ needs that one. The two are filed together by the release, so one pin enables th
 | ------------------- | ----------------- | ------------------------------- | -------------------------------------------- |
 | `publication`       | ENS name          | caller                          | e.g. `alice.soul2soul.eth`                   |
 | `configCid`         | `string?`         | caller                          | if absent, `getConfig` reads `config` record |
-| `contentIds`        | `string[]`        | caller                          | bytes32 genesis ids                          |
+| `contentIds`        | `string[]`        | caller                          | bytes32 genesis ids; `init` (or a nullish id defensively) selects the `home` template and emits one `/` job without fetching a body |
 | `revoke`            | `RevokeTarget[]?` | caller                          | ids to withdraw; the path is the publication's template's |
 | `endpoints`         | `{ ipfsGateway?, ipfsGatewayAuth?, rpcs }` | caller | gateway and RPC lists |
 
-**Produces** `data: { jobs: S2SJob[], remove?: { path, replacedBy? }[] }` — deduped by `id`. `remove` covers caller-named revocations (slug-change removals come from the render action, see A2). For a **single** contentId
+**Produces** `data: { jobs: S2SJob[], remove?: { path, replacedBy? }[] }` — deduped by `id`. `remove` covers caller-named revocations (slug-change removals come from the render action, see A2). An `init` content id reads the `home` template from the config (throwing if absent) and emits `{ id: 'init', templateConfig, path: '/', templateData: undefined, html: '' }`; it does not call `fetchById`, read an old body, or ripple. For a **single** contentId
 (`contentIds.length === 1`), also expands **ripples** — i.e. appends _additional re-render jobs_
 for pages whose output depends on the published content (see "Ripples vs collections" below).
 An item whose stored bytes fail the integrity check is skipped, not thrown: `trace` carries
@@ -281,7 +282,7 @@ The orchestrator merges `remove` from successful render envelopes into the updat
    disagrees with the one asked for fails here with that reason stated
 3. `getDomainOwnerAndModules(publication, rpcs, protocolInfo.moduleFactory)` → `{ multisig, configModule, publicationModule }` (INV-4). The factory names both kinds and each answer is kept only when code sits at it.
 4. caller admission, once per run: a publish asks `canPublish`, and only when that is false admits the revocation path, which needs `isOutOfForce(genesis)`, so no agreement or offer holds it, and `isCallerAuthor`, so the caller's drafts log records the genesis and the proof verifies, for the author whose page the site has carried. The ids differ: the admission judges the requested id, `renderedContentIds[0]` (falling back to the body id), not the ripple destination. A preview asks `isOffered` on the requested id first. An offered one asks `canPreview` on that id with the caller's proof. One the publication was never offered is a draft, and only its author may open it: `isCallerAuthor` admits it when the caller's drafts log records the genesis as theirs and the proof verifies. A genesis whose offer has ended by retraction or rejection answers neither and is refused. A caller admitted by neither is refused before the body is fetched
-5. `fetchById(signerId)` → body, where `signerId = job.sourceId ?? job.id`
+5. `fetchById(signerId)` → body, where `signerId = job.sourceId ?? job.id`. For an init job (`isInitId` on that id) this is skipped; the job is normalized to `init` for metadata/colophon, admitted by `canPublish` alone, and uses `buildInitTemplateData` (path `/`, empty fields, every template collection slug as `[]`) instead of fetching a body
 6. `getConfig(configCid, configModule)` → config
 7. `initTemplateData(...)` → decrypts body if `body.encryption` (a publish gates on `hasAgreement`
    for the genesis, the renderer's GATES-3; a preview admits an agreed genesis for everyone and an
@@ -290,10 +291,10 @@ The orchestrator merges `remove` from successful render envelopes into the updat
    revoked: `isRevokedByAgreementState(signerId, publicationModule, rpcs, preview)`. A publish
    revokes when `hasAgreement` is false. A preview reads the module's `safe()` and then one
    `canRead(genesis, safe)`, which answers agreement-or-offer in a single execution, and revokes
-   on a definitive false. A failed read revokes nothing
+   on a definitive false. A failed read revokes nothing. The init job skips this check and the archive pointer read
 9. if not revoked: `fetchCollections` → per-item `decrypt` (a publish gates on `hasAgreement`; a
    preview gates on `hasAgreement` first, then `canPreview` for an offer; one decrypt per
-   `(genesis, cid)`) →
+   `(genesis, cid)`) → (the init job skips `fetchCollections` and uses its empty `collections`, `drift: null`, `skips: []`) →
    `renderHTML` → `addAndSignMetadata` (the colophon; PKP sign unless
    `unsigned`, INV-5) → `uploadFile` → CID. A throw on either gate fails the page job; a collection
    item that fails it drops through `decryptCollectionItem`. A failed template bundle, a failed
@@ -367,7 +368,7 @@ maintain-cache gate reported `cannot publish` on a run whose update had already 
 **Sequence:** recover signer (INV-1) → `getManifest` (the document, whose `publicationFactory` is the factory discovery asks for) → modules (INV-4, with that factory) →
 read prev `contenthash_wrapped` via `getText` on the L1 records contract (`libs/records.ts`) →
 `contenthashToIPFS` (INV-6) → copy prev root into temp MFS → `cp` each job's html CID to
-`{path}/index.html` →
+`{path}/index.html` (an init-ish job identity normalizes to `init` for the gate, provenance and path gate; a root path `/`, `index.html` or a trailing-slash root writes root `index.html`, not `//index.html`, and trailing slashes on page paths collapse) →
 **`remove` loop** (delete stale paths — see below) → `cp` `config.assetsCid` → `/assets` (INV-11) →
 mirror every file in `assets/txt/` to the tree root and drop the stale root txt →
 `files/stat` new root → `pin/add` →

@@ -11,6 +11,7 @@ import {
   type InitSession,
 } from '../../src/lib/init-session';
 import { S2S_MODULE_KIND_RECORDS } from '@s2s/soul2soul-shared/safe-app';
+import { renderwithLitActions } from '@s2s/soul2soul-shared';
 import { mountLit } from '../helpers/mount';
 
 // ---------------------------------------------------------------------------
@@ -52,7 +53,10 @@ const safeIntMocks = vi.hoisted(() => ({
   evmRead: vi.fn(),
   setModuleFactory: vi.fn(),
   moduleAddress: vi.fn(),
+  signAsSafe: vi.fn(),
 }));
+
+const sharedMocks = vi.hoisted(() => ({ renderwithLitActions: vi.fn() }));
 
 const protocolMocks = vi.hoisted(() => ({ initialize: vi.fn(), load: vi.fn() }));
 
@@ -186,6 +190,7 @@ vi.mock('@/lib/safe-integration.js', () => ({
     evmRead = safeIntMocks.evmRead;
     setModuleFactory = safeIntMocks.setModuleFactory;
     moduleAddress = safeIntMocks.moduleAddress;
+    signAsSafe = safeIntMocks.signAsSafe;
   },
 }));
 
@@ -201,7 +206,11 @@ vi.mock('@s2s/soul2soul-shared', async () => {
   // rather than a stub, so the mock does not have to know the form.
   const { authorAddress } =
     await import('../../../../shared/src/manuscript/identity/author-address.js');
-  return { LitService: class {}, authorAddress };
+  return {
+    LitService: class {},
+    authorAddress,
+    renderwithLitActions: sharedMocks.renderwithLitActions,
+  };
 });
 
 vi.mock('@s2s/soul2soul-shared/filecoin', () => ({
@@ -392,6 +401,8 @@ describe('s2s-app (shell)', () => {
     protocolMocks.load.mockReset();
     filecoinMocks.initWithSessionKey.mockReset();
     filecoinMocks.listPublicationStorage.mockReset();
+    safeIntMocks.signAsSafe.mockReset();
+    sharedMocks.renderwithLitActions.mockReset();
 
     // Default deterministic "connected app" state.
     safeIntMocks.initialize.mockResolvedValue(SAFE_INFO);
@@ -447,6 +458,11 @@ describe('s2s-app (shell)', () => {
     );
     recordsTabMocks.updateConfig.mockReset();
     recordsTabMocks.updateConfig.mockResolvedValue('bafyconfig');
+    safeIntMocks.signAsSafe.mockResolvedValue({
+      signature: '0xsig',
+      signer: SAFE_INFO.safeAddress,
+    });
+    sharedMocks.renderwithLitActions.mockResolvedValue({ success: true, cid: 'bafyhome' });
     protocolMocks.initialize.mockResolvedValue(undefined);
     filecoinMocks.initWithSessionKey.mockResolvedValue(undefined);
     filecoinMocks.listPublicationStorage.mockResolvedValue([]);
@@ -824,6 +840,7 @@ describe('s2s-app (shell)', () => {
       expect(el.shadowRoot?.querySelector('s2s-publication-init')).toBeTruthy(),
     );
     const init = el.shadowRoot?.querySelector('s2s-publication-init') as HTMLElement;
+    protocolMocks.initialize.mockResolvedValue({ moduleFactory: MODULE_FACTORY });
 
     // A stale root from a previous publication lingers in the store.
     storeMock.store.setRoot('bafystale');
@@ -867,8 +884,8 @@ describe('s2s-app (shell)', () => {
     await vi.waitFor(() => expect(storeMock.store.getRecord('name')).toBe('my-pub.soul2soul.eth'));
     expect(storeMock.store.getRecord('repo')).toBe('https://github.com/Joera/website-starter');
     expect(storeMock.store.getRecord('branch')).toBe('main');
-    // The stale previous-publication root is dropped.
-    expect(storeMock.store.getRoot()).toBe('');
+    // The stale previous-publication root is dropped before the starter home renders.
+    expect(storeMock.store.getRoot()).not.toBe('bafystale');
 
     // The shell switched to the Config tab so the automatic build is visible.
     await vi.waitFor(() => expect(el.shadowRoot?.querySelector('s2s-records-tab')).toBeTruthy());
@@ -889,6 +906,101 @@ describe('s2s-app (shell)', () => {
     await vi.waitFor(() => expect(modal?.open).toBe(false));
     expect(window.localStorage.getItem(INIT_SESSION_KEY)).toBeNull();
     expect(storeMock.store.getRecord('config')).toBe('bafyconfig');
+    expect(storeMock.store.getRoot()).toBe('bafyhome');
+  });
+
+  it('renders the starter homepage on new-publication completion with contentId init', async () => {
+    safeIntMocks.hasPublicationModule.mockReturnValue(false);
+    safeIntMocks.hasRecordsModule.mockReturnValue(false);
+    safeIntMocks.getRecord.mockImplementation(async (key: string) =>
+      key === 'config' && recordsTabMocks.updateConfig.mock.calls.length > 0 ? 'bafyconfig' : '',
+    );
+    safeIntMocks.getAllRecords.mockResolvedValue([
+      ['name', 'repo', 'branch', 'config'],
+      ['my-pub.soul2soul.eth', 'https://github.com/Joera/website-starter', 'main', 'bafyconfig'],
+    ]);
+    sharedMocks.renderwithLitActions.mockResolvedValueOnce({ success: true, cid: 'bafyhome' });
+
+    const el = await mountLit<S2SApp>('s2s-app', {});
+    await vi.waitFor(() =>
+      expect(el.shadowRoot?.querySelector('s2s-publication-init')).toBeTruthy(),
+    );
+    const init = el.shadowRoot?.querySelector('s2s-publication-init') as HTMLElement;
+    protocolMocks.initialize.mockResolvedValue({ moduleFactory: MODULE_FACTORY });
+    safeIntMocks.hasPublicationModule.mockReturnValue(true);
+    safeIntMocks.hasRecordsModule.mockReturnValue(true);
+    init.dispatchEvent(initComplete());
+
+    await vi.waitFor(() => expect(renderwithLitActions).toHaveBeenCalledTimes(1));
+    expect(safeIntMocks.signAsSafe).toHaveBeenCalledWith('lit actions auth');
+    const call = vi.mocked(renderwithLitActions).mock.calls[0];
+    expect(call[0]).toBe('publish');
+    expect(call[7]).toBe('my-pub.soul2soul.eth');
+    expect(call[8]).toEqual(['init']);
+    expect(call[9]).toBe('bafyconfig');
+    expect(call[16]).toBe('erc1271');
+
+    const modal = el.shadowRoot?.querySelector(
+      's2s-init-progress-modal',
+    ) as S2SInitProgressModal;
+    await vi.waitFor(() => expect(modal.open).toBe(false));
+    expect(storeMock.store.getRoot()).toBe('bafyhome');
+    expect(window.localStorage.getItem(INIT_SESSION_KEY)).toBeNull();
+  });
+
+  it('keeps the modal open on a starter-home render failure and retries the render without re-proposing config', async () => {
+    safeIntMocks.hasPublicationModule.mockReturnValue(false);
+    safeIntMocks.hasRecordsModule.mockReturnValue(false);
+    safeIntMocks.getRecord.mockImplementation(async (key: string) =>
+      key === 'config' && recordsTabMocks.updateConfig.mock.calls.length > 0 ? 'bafyconfig' : '',
+    );
+    safeIntMocks.getAllRecords.mockResolvedValue([
+      ['name', 'repo', 'branch', 'config'],
+      ['my-pub.soul2soul.eth', 'https://github.com/Joera/website-starter', 'main', 'bafyconfig'],
+    ]);
+    sharedMocks.renderwithLitActions
+      .mockResolvedValueOnce({ success: false, error: 'lit exploded' })
+      .mockResolvedValueOnce({ success: true, cid: 'bafyhome' });
+
+    const el = await mountLit<S2SApp>('s2s-app', {});
+    await vi.waitFor(() =>
+      expect(el.shadowRoot?.querySelector('s2s-publication-init')).toBeTruthy(),
+    );
+    const init = el.shadowRoot?.querySelector('s2s-publication-init') as HTMLElement;
+    protocolMocks.initialize.mockResolvedValue({ moduleFactory: MODULE_FACTORY });
+    safeIntMocks.hasPublicationModule.mockReturnValue(true);
+    safeIntMocks.hasRecordsModule.mockReturnValue(true);
+    init.dispatchEvent(initComplete());
+
+    const modal = el.shadowRoot?.querySelector(
+      's2s-init-progress-modal',
+    ) as S2SInitProgressModal;
+    await vi.waitFor(() =>
+      expect(modal.shadowRoot?.querySelector('#init-progress-error')).toBeTruthy(),
+    );
+    const errorText = modal.shadowRoot?.querySelector('#init-progress-error')?.textContent ?? '';
+    expect(errorText).toContain('starter-home render failed');
+    expect(errorText).toContain('lit exploded');
+    expect(errorText).toContain('Retry');
+    expect(modal.open).toBe(true);
+    expect(modal.phase).toBe('awaiting-config');
+    expect(modal.canDismiss).toBe(false);
+    expect(loadInitSession(window.localStorage, INIT_SESSION_KEY)?.phase).toBe('awaiting-config');
+    expect(renderwithLitActions).toHaveBeenCalledTimes(1);
+    expect(recordsTabMocks.updateConfig).toHaveBeenCalledTimes(1);
+
+    await vi.waitFor(() => {
+      const internal = el as unknown as { configStepActive: boolean; configWaitActive: boolean };
+      expect(internal.configStepActive).toBe(false);
+      expect(internal.configWaitActive).toBe(false);
+    });
+    (modal.shadowRoot?.querySelector('#init-retry') as HTMLElement).click();
+    await vi.waitFor(() => expect(renderwithLitActions).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(modal.open).toBe(false));
+    expect(storeMock.store.getRoot()).toBe('bafyhome');
+    expect(window.localStorage.getItem(INIT_SESSION_KEY)).toBeNull();
+    expect(recordsTabMocks.updateConfig).toHaveBeenCalledTimes(1);
+    expect(safeIntMocks.signAsSafe).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the modal open until the config record is on-chain AND in the store, then closes it', async () => {
@@ -921,6 +1033,7 @@ describe('s2s-app (shell)', () => {
       expect(el.shadowRoot?.querySelector('s2s-publication-init')).toBeTruthy(),
     );
     const init = el.shadowRoot?.querySelector('s2s-publication-init') as HTMLElement;
+    protocolMocks.initialize.mockResolvedValue({ moduleFactory: MODULE_FACTORY });
     safeIntMocks.hasPublicationModule.mockReturnValue(true);
     safeIntMocks.hasRecordsModule.mockReturnValue(true);
     init.dispatchEvent(initComplete());
@@ -1559,6 +1672,11 @@ describe('s2s-app (shell)', () => {
       if (key === 'name') return 'polyphony.soul2soul.eth';
       return '';
     });
+    protocolMocks.initialize.mockResolvedValue({ moduleFactory: MODULE_FACTORY });
+    safeIntMocks.getAllRecords.mockResolvedValue([
+      ['name', 'config'],
+      ['polyphony.soul2soul.eth', 'bafyconfig'],
+    ]);
     safeIntMocks.evmRead.mockImplementation(
       async (_chainId: number, _contract: string, _abi: unknown, method: string) => {
         switch (method) {
@@ -1591,7 +1709,7 @@ describe('s2s-app (shell)', () => {
     // refresh must give the earlier skipped repair a second chance.
     configOnChain = true;
     await vi.waitFor(
-      () => expect(loadInitSession(window.localStorage, INIT_SESSION_KEY)?.phase).toBe('ens'),
+      () => expect(loadInitSession(window.localStorage, INIT_SESSION_KEY)?.phase).toBe('awaiting-ens'),
       { timeout: 10_000 },
     );
     const seeded = loadInitSession(window.localStorage, INIT_SESSION_KEY)!;
@@ -1601,7 +1719,7 @@ describe('s2s-app (shell)', () => {
 
     const modal = el.shadowRoot?.querySelector('s2s-init-progress-modal') as S2SInitProgressModal;
     await vi.waitFor(() => expect(modal.open).toBe(true));
-    expect(modal.phase).toBe('ens');
+    expect(modal.phase).toBe('awaiting-ens');
   });
 
   it('the repair stands down on both config flags even with no session on disk', async () => {
@@ -1868,13 +1986,46 @@ describe('s2s-app (shell)', () => {
     seedInitSession({ phase: 'awaiting-config' });
     safeIntMocks.hasRecordsModule.mockReturnValue(true);
     safeIntMocks.getRecord.mockResolvedValue('bafyconfig');
+    protocolMocks.initialize.mockResolvedValue({ moduleFactory: MODULE_FACTORY });
+    safeIntMocks.getAllRecords.mockResolvedValue([
+      ['name', 'config'],
+      ['my-pub.soul2soul.eth', 'bafyconfig'],
+    ]);
 
     const el = await mountLit<S2SApp>('s2s-app', {});
     await vi.waitFor(() => expect(el.shadowRoot?.querySelector('#deals-tab')).toBeTruthy());
 
     const modal = el.shadowRoot?.querySelector('s2s-init-progress-modal') as S2SInitProgressModal;
     await vi.waitFor(() => expect(modal.open).toBe(false));
+    await flush();
     expect(window.localStorage.getItem(INIT_SESSION_KEY)).toBeNull();
+    expect(renderwithLitActions).toHaveBeenCalledTimes(1);
+    expect(safeIntMocks.signAsSafe).toHaveBeenCalledTimes(1);
+    expect(storeMock.store.getRoot()).toBe('bafyhome');
+  });
+
+  it('treats a refresh failure while finishing config as a refresh failure, not a starter-home render failure', async () => {
+    seedInitSession({ phase: 'awaiting-config' });
+    safeIntMocks.hasRecordsModule.mockReturnValue(true);
+    safeIntMocks.getRecord.mockResolvedValue('bafyconfig');
+    protocolMocks.initialize.mockResolvedValue({ moduleFactory: MODULE_FACTORY });
+    safeIntMocks.getAllRecords
+      .mockResolvedValueOnce([
+        ['name', 'config'],
+        ['my-pub.soul2soul.eth', 'bafyconfig'],
+      ])
+      .mockRejectedValueOnce(new Error('rpc down'));
+
+    const el = await mountLit<S2SApp>('s2s-app', {});
+    await vi.waitFor(() => expect(safeIntMocks.getAllRecords).toHaveBeenCalledTimes(2));
+    await flush();
+    const modal = el.shadowRoot?.querySelector(
+      's2s-init-progress-modal',
+    ) as S2SInitProgressModal;
+
+    expect(renderwithLitActions).not.toHaveBeenCalled();
+    expect(modal.open).toBe(false);
+    expect(loadInitSession(window.localStorage, INIT_SESSION_KEY)?.phase).toBe('awaiting-config');
   });
 
   it('drops a stale config-phase session when the modules are gone (post-reset)', async () => {
