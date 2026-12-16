@@ -1709,10 +1709,7 @@ describe('s2s-app (shell)', () => {
     // refresh must give the earlier skipped repair a second chance.
     configOnChain = true;
     await vi.waitFor(
-      () =>
-        expect(['ens', 'awaiting-ens']).toContain(
-          loadInitSession(window.localStorage, INIT_SESSION_KEY)?.phase,
-        ),
+      () => expect(loadInitSession(window.localStorage, INIT_SESSION_KEY)?.phase).toBe('awaiting-ens'),
       { timeout: 10_000 },
     );
     const seeded = loadInitSession(window.localStorage, INIT_SESSION_KEY)!;
@@ -1722,7 +1719,7 @@ describe('s2s-app (shell)', () => {
 
     const modal = el.shadowRoot?.querySelector('s2s-init-progress-modal') as S2SInitProgressModal;
     await vi.waitFor(() => expect(modal.open).toBe(true));
-    expect(['ens', 'awaiting-ens']).toContain(modal.phase);
+    expect(modal.phase).toBe('awaiting-ens');
   });
 
   it('the repair stands down on both config flags even with no session on disk', async () => {
@@ -2000,7 +1997,35 @@ describe('s2s-app (shell)', () => {
 
     const modal = el.shadowRoot?.querySelector('s2s-init-progress-modal') as S2SInitProgressModal;
     await vi.waitFor(() => expect(modal.open).toBe(false));
+    await flush();
     expect(window.localStorage.getItem(INIT_SESSION_KEY)).toBeNull();
+    expect(renderwithLitActions).toHaveBeenCalledTimes(1);
+    expect(safeIntMocks.signAsSafe).toHaveBeenCalledTimes(1);
+    expect(storeMock.store.getRoot()).toBe('bafyhome');
+  });
+
+  it('treats a refresh failure while finishing config as a refresh failure, not a starter-home render failure', async () => {
+    seedInitSession({ phase: 'awaiting-config' });
+    safeIntMocks.hasRecordsModule.mockReturnValue(true);
+    safeIntMocks.getRecord.mockResolvedValue('bafyconfig');
+    protocolMocks.initialize.mockResolvedValue({ moduleFactory: MODULE_FACTORY });
+    safeIntMocks.getAllRecords
+      .mockResolvedValueOnce([
+        ['name', 'config'],
+        ['my-pub.soul2soul.eth', 'bafyconfig'],
+      ])
+      .mockRejectedValueOnce(new Error('rpc down'));
+
+    const el = await mountLit<S2SApp>('s2s-app', {});
+    await vi.waitFor(() => expect(safeIntMocks.getAllRecords).toHaveBeenCalledTimes(2));
+    await flush();
+    const modal = el.shadowRoot?.querySelector(
+      's2s-init-progress-modal',
+    ) as S2SInitProgressModal;
+
+    expect(renderwithLitActions).not.toHaveBeenCalled();
+    expect(modal.open).toBe(false);
+    expect(loadInitSession(window.localStorage, INIT_SESSION_KEY)?.phase).toBe('awaiting-config');
   });
 
   it('drops a stale config-phase session when the modules are gone (post-reset)', async () => {

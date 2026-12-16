@@ -137,6 +137,9 @@ export class S2SApp extends LitElement {
   // rejected it. Joining is no longer a correctness requirement — it just keeps
   // the store from being read half-refreshed.
   private fetchInFlight: Promise<void> | null = null;
+  // Set by runFetchFreshData when a pass catches; fetchFreshData resolves either
+  // way, so callers that care (finishConfigStep) inspect this after awaiting it.
+  private lastFetchError: unknown = null;
   // Upper bound on joining that pass from step 3 (see waitForRefresh): the pass
   // ends with the Filecoin init + list calls, which can stall rather than fail.
   // Readonly by contract; the component test narrows it through a cast so the
@@ -308,6 +311,7 @@ export class S2SApp extends LitElement {
 
   private async runFetchFreshData(): Promise<void> {
     this.fetching = true;
+    this.lastFetchError = null;
 
     try {
       // Protocol first: the module factory it carries is the only thing
@@ -374,19 +378,23 @@ export class S2SApp extends LitElement {
       const publication = store.getRecord('name');
 
       if (publication) {
-        const node = window.ethers.namehash(publication);
-        const onchainHash = await evmRead(
-          RECORDS_CHAIN_ID,
-          L1_RECORDS_ADDRESS,
-          RECORDS_CONTRACT_ABI,
-          'getText',
-          [node, 'contenthash_wrapped'],
-        );
+        try {
+          const node = window.ethers.namehash(publication);
+          const onchainHash = await evmRead(
+            RECORDS_CHAIN_ID,
+            L1_RECORDS_ADDRESS,
+            RECORDS_CONTRACT_ABI,
+            'getText',
+            [node, 'contenthash_wrapped'],
+          );
 
-        const hex = onchainHash.slice(6); // strip 0x + ipfs-ns(0xe3) + contenthash-version(0x01)
-        const bytes = window.ethers.getBytes('0x' + hex);
-        const rootCid = CID.decode(bytes).toV1().toString();
-        store.setRoot(rootCid);
+          const hex = onchainHash.slice(6); // strip 0x + ipfs-ns(0xe3) + contenthash-version(0x01)
+          const bytes = window.ethers.getBytes('0x' + hex);
+          const rootCid = CID.decode(bytes).toV1().toString();
+          store.setRoot(rootCid);
+        } catch (error) {
+          console.warn('[app] root read failed, keeping cached root:', error);
+        }
       }
 
       // === Fetch Filecoin storage pieces (store already has cache from constructor) ===
@@ -450,6 +458,7 @@ export class S2SApp extends LitElement {
         }
       }
     } catch (error) {
+      this.lastFetchError = error;
       console.error('Failed to fetch fresh data:', error);
     }
 
@@ -1321,12 +1330,17 @@ export class S2SApp extends LitElement {
    * just built, render the starter homepage, and only then clear the session
    * and close the modal. */
   private async finishConfigStep(): Promise<void> {
+    // Mark the config step active before refreshing: the session stays on disk
+    // until the starter home renders, so syncInitProgress inside the refresh
+    // must see the config phase already in flight and skip a second resume.
+    if (this.initPhase === null) this.initPhase = 'awaiting-config';
     try {
       // Settle any pass that started BEFORE the record landed (bounded — a
       // Filecoin stall must not park the refresh forever), then start a fresh
       // read so the config/name records are in the store.
       await this.waitForRefresh();
       await this.fetchFreshData();
+      if (this.lastFetchError !== null) throw this.lastFetchError;
     } catch (error) {
       console.error('[app] config step refresh failed:', error);
       // A stuck modal must never be the outcome: a failed/hung refresh still
