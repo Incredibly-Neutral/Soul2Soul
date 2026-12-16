@@ -24,6 +24,7 @@ import { requireFields, setRpcAuth } from '../libs/helpers';
 import { catFile } from '../libs/ipfs.factory';
 import { storedBody } from '../libs/item-integrity';
 import { createPath } from '../libs/paths';
+import { INIT_ID, isInitId } from '../libs/init';
 import { planCollectionJobs } from './collection-plan';
 import { rippleFiresForBody } from './ripple-gate';
 
@@ -92,6 +93,23 @@ async function main(input: PrepInput): Promise<ActionResult<PrepData>> {
     const bodies = new Map<string, any>();
 
     for (const contentId of contentIds) {
+      if (isInitId(contentId)) {
+        const homeTemplateConfig = config?.mapping?.templateConfig?.find(
+          (m: S2STemplateConfig) => m.reference === 'home',
+        );
+        if (!homeTemplateConfig) {
+          throw `config: no templateConfig with reference 'home' for init`;
+        }
+        jobs.push({
+          id: INIT_ID,
+          templateConfig: homeTemplateConfig,
+          path: '/',
+          templateData: undefined,
+          html: '',
+        });
+        continue;
+      }
+
       let body: any;
       try {
         body = await fetchById(contentId, publicationModule, rpcs?.L2, gateway);
