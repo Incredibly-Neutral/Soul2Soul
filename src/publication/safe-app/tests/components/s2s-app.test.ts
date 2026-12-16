@@ -58,6 +58,8 @@ const safeIntMocks = vi.hoisted(() => ({
 
 const sharedMocks = vi.hoisted(() => ({ renderwithLitActions: vi.fn() }));
 
+const durabilityMocks = vi.hoisted(() => ({ backupSafeAppRender: vi.fn() }));
+
 const protocolMocks = vi.hoisted(() => ({ initialize: vi.fn(), load: vi.fn() }));
 
 // The records-tab module is mocked away below, so the host's duck-typed call
@@ -222,6 +224,9 @@ vi.mock('@s2s/soul2soul-shared/filecoin', () => ({
 }));
 
 vi.mock('@/lib/evm.js', () => ({ evmRead: vi.fn(), getRpcUrl: vi.fn() }));
+vi.mock('@/lib/render-durability.js', () => ({
+  backupSafeAppRender: durabilityMocks.backupSafeAppRender,
+}));
 
 vi.mock('@s2s/soul2soul-shared/filecoin/car-builder/browser', () => ({
   browserFilecoinBuilder: {},
@@ -403,6 +408,7 @@ describe('s2s-app (shell)', () => {
     filecoinMocks.listPublicationStorage.mockReset();
     safeIntMocks.signAsSafe.mockReset();
     sharedMocks.renderwithLitActions.mockReset();
+    durabilityMocks.backupSafeAppRender.mockReset();
 
     // Default deterministic "connected app" state.
     safeIntMocks.initialize.mockResolvedValue(SAFE_INFO);
@@ -944,6 +950,59 @@ describe('s2s-app (shell)', () => {
       's2s-init-progress-modal',
     ) as S2SInitProgressModal;
     await vi.waitFor(() => expect(modal.open).toBe(false));
+    expect(storeMock.store.getRoot()).toBe('bafyhome');
+    expect(window.localStorage.getItem(INIT_SESSION_KEY)).toBeNull();
+    expect(durabilityMocks.backupSafeAppRender).toHaveBeenCalledTimes(1);
+    expect(durabilityMocks.backupSafeAppRender).toHaveBeenCalledWith(
+      expect.objectContaining({
+        publicationAddress: SAFE_INFO.s2sPublication,
+        gateway: 'https://ipfs.transport-union.dev',
+      }),
+      expect.objectContaining({ cid: 'bafyhome' }),
+    );
+  });
+
+  it('ignores a duplicate init-complete after the starter homepage flow completed', async () => {
+    safeIntMocks.hasPublicationModule.mockReturnValue(false);
+    safeIntMocks.hasRecordsModule.mockReturnValue(false);
+    safeIntMocks.getRecord.mockImplementation(async (key: string) =>
+      key === 'config' && recordsTabMocks.updateConfig.mock.calls.length > 0 ? 'bafyconfig' : '',
+    );
+    safeIntMocks.getAllRecords.mockResolvedValue([
+      ['name', 'repo', 'branch', 'config'],
+      ['my-pub.soul2soul.eth', 'https://github.com/Joera/website-starter', 'main', 'bafyconfig'],
+    ]);
+    sharedMocks.renderwithLitActions.mockResolvedValue({ success: true, cid: 'bafyhome' });
+
+    const el = await mountLit<S2SApp>('s2s-app', {});
+    await vi.waitFor(() =>
+      expect(el.shadowRoot?.querySelector('s2s-publication-init')).toBeTruthy(),
+    );
+    const init = el.shadowRoot?.querySelector('s2s-publication-init') as HTMLElement;
+    protocolMocks.initialize.mockResolvedValue({ moduleFactory: MODULE_FACTORY });
+    safeIntMocks.hasPublicationModule.mockReturnValue(true);
+    safeIntMocks.hasRecordsModule.mockReturnValue(true);
+    init.dispatchEvent(initComplete());
+
+    await vi.waitFor(() => expect(renderwithLitActions).toHaveBeenCalledTimes(1));
+    const modal = el.shadowRoot?.querySelector(
+      's2s-init-progress-modal',
+    ) as S2SInitProgressModal;
+    await vi.waitFor(() => expect(modal.open).toBe(false));
+    expect(recordsTabMocks.updateConfig).toHaveBeenCalledTimes(1);
+    expect(durabilityMocks.backupSafeAppRender).toHaveBeenCalledTimes(1);
+    expect(storeMock.store.getRoot()).toBe('bafyhome');
+
+    // The detached init element's listener still fires: a second completion
+    // must not see the on-chain config record and render/publish the homepage
+    // again.
+    init.dispatchEvent(initComplete());
+    await flush();
+    await flush();
+
+    expect(renderwithLitActions).toHaveBeenCalledTimes(1);
+    expect(recordsTabMocks.updateConfig).toHaveBeenCalledTimes(1);
+    expect(durabilityMocks.backupSafeAppRender).toHaveBeenCalledTimes(1);
     expect(storeMock.store.getRoot()).toBe('bafyhome');
     expect(window.localStorage.getItem(INIT_SESSION_KEY)).toBeNull();
   });

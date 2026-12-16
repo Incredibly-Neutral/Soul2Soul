@@ -37,6 +37,7 @@ vi.mock('../libs/gates', () => ({
   canPublish: vi.fn(),
   canPreview: vi.fn(),
   isOffered: vi.fn(),
+  hasPublicationRecord: vi.fn(async () => false),
   isOutOfForce: vi.fn(),
   canAuthorVerdict: vi.fn(),
   isCallerAuthor: vi.fn(),
@@ -166,9 +167,35 @@ describe('render — init homepage job', () => {
     expect(identifier).toBe('init');
     expect(html).toBe('<html><body>home</body></html>');
     expect(metadata?.contentGenesis).toBe('init');
+    expect(metadata?.author).toBeUndefined();
     expect(options).toEqual({ unsigned: undefined });
 
     expect(uploadFile).toHaveBeenCalledWith('https://ipfs.example', '<html><body>signed</body></html>');
+  });
+
+  it('publishes the init homepage with preview:false and omits the author node', async () => {
+    const result = await main(input({ preview: false }));
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error('expected success');
+    expect(result.data.job.id).toBe('init');
+    expect(result.data.job.html).toBe('QmInitHtml');
+    expect(canPublish).toHaveBeenCalledTimes(1);
+    expect(fetchById).not.toHaveBeenCalled();
+    expect(fetchCollections).not.toHaveBeenCalled();
+
+    const [identifier, , , metadata, options] = vi.mocked(addAndSignMetadata).mock.calls[0];
+    expect(identifier).toBe('init');
+    expect(metadata?.author).toBeUndefined();
+    expect(metadata?.publisher).toEqual({
+      address: '0x' + '11'.repeat(20),
+      url: PUBLICATION,
+    });
+    expect(options).toEqual({ unsigned: undefined });
+    expect(uploadFile).toHaveBeenCalledWith(
+      'https://ipfs.example',
+      '<html><body>signed</body></html>',
+    );
   });
 
   it('normalizes a nullish job id to init', async () => {

@@ -42,6 +42,7 @@ import {
   canPublish,
   canPreview,
   isOffered,
+  hasPublicationRecord,
   isOutOfForce,
   isCallerAuthor,
 } from '../libs/gates';
@@ -304,12 +305,13 @@ async function main(
     // the author's own proof admits them.
     //
     // A preview asks isOffered first. An offered genesis (open offer or
-    // agreement) goes to canPreview, which judges the caller. A genesis the
-    // publication was never offered is a draft, and isCallerAuthor decides it:
-    // the caller's own drafts log must record the genesis as theirs, and the
-    // proof must be the author's. That is the case where an author previews a
-    // manuscript before offering it. An id whose offer has ended answers
-    // neither, and is refused.
+    // agreement) goes to canPreview, which judges the caller. When it is not
+    // offered, the publication's genesis record separates a draft it never saw
+    // from an offer that has ended: a recorded id is refused before fetch; an
+    // unrecorded one is a draft, and isCallerAuthor decides it: the caller's
+    // own drafts log must record the genesis as theirs, and the proof must be
+    // the author's. That is the case where an author previews a manuscript
+    // before offering it.
     //
     // The individual collection items are not caller-gated again: their decrypt
     // admits an agreed genesis for everyone (GATES-3), and a preview item under
@@ -328,17 +330,34 @@ async function main(
         rpcs?.L2,
       );
     } else if (preview) {
-      const offered = await isOffered(toBytes32Id(admissionId), publicationModule, rpcs?.L2);
-      admitted = offered
-        ? await canPreview(admissionId, publicationModule, proof, digest, verifyProof, rpcs?.L2)
-        : await isCallerAuthor(
+      const admissionGenesis = toBytes32Id(admissionId);
+      const offered = await isOffered(admissionGenesis, publicationModule, rpcs?.L2);
+      if (offered) {
+        admitted = await canPreview(
+          admissionId,
+          publicationModule,
+          proof,
+          digest,
+          verifyProof,
+          rpcs?.L2,
+        );
+      } else {
+        const recorded = await hasPublicationRecord(
+          admissionGenesis,
+          publicationModule,
+          rpcs?.L2,
+        );
+        admitted =
+          !recorded &&
+          (await isCallerAuthor(
             admissionId,
             authorSafeAddress,
             proof,
             digest,
             verifyProof,
             rpcs?.L2,
-          );
+          ));
+      }
     } else {
       admitted = await canPublish(
         authorSafeAddress,
@@ -761,16 +780,22 @@ async function main(
         // CID carried by toBody (the old `body.cid || body.id` fallback emitted
         // `ipfs://0x…` for the bytes32 genesis, which is not a CID).
         const metadata: S2SContentInfoWithDates = {
-          author: {
-            // The item's own `public.author`, passed through as stored: an item
-            // pinned before the author became a bare address still carries the
-            // old form here, and addAndSignMetadata normalises the value it
-            // writes into the page.
-            address: body.author || '',
-            // Genesis record time: the author node's dateCreated does not move
-            // when the document is republished.
-            createdAt: body.creationDate || '',
-          },
+          // The init homepage has no manuscript and no author; omit the node
+          // rather than emit `eip155:8453:` for an empty address.
+          ...(body.author
+            ? {
+                author: {
+                  // The item's own `public.author`, passed through as stored: an
+                  // item pinned before the author became a bare address still
+                  // carries the old form here, and addAndSignMetadata normalises
+                  // the value it writes into the page.
+                  address: body.author,
+                  // Genesis record time: the author node's dateCreated does not
+                  // move when the document is republished.
+                  createdAt: body.creationDate || '',
+                },
+              }
+            : {}),
           publisher: {
             // The publication's Safe, not the render signer. `multisig` is
             // non-null here: MODULES_UNRESOLVED already refused the render

@@ -9,7 +9,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { evmRead } from './evm';
-import { isOffered, hasAgreement } from './gates';
+import { isOffered, hasPublicationRecord, hasAgreement } from './gates';
 
 vi.mock('./evm', () => ({
   evmRead: vi.fn(),
@@ -114,6 +114,44 @@ describe('isOffered', () => {
       .mockRejectedValueOnce(new Error('transport'));
 
     await expect(isOffered(GENESIS, PUBLICATION_MODULE, RPCS)).rejects.toThrow('transport');
+  });
+});
+
+const IS_GENESIS_ABI = ['function isGenesis(bytes32 genesis) view returns (bool)'];
+
+describe('hasPublicationRecord', () => {
+  beforeEach(() => {
+    vi.mocked(evmRead).mockReset();
+  });
+
+  it('asks the publication isGenesis for the bytes32 genesis', async () => {
+    vi.mocked(evmRead).mockResolvedValue(true);
+
+    expect(await hasPublicationRecord(GENESIS, PUBLICATION_MODULE, RPCS)).toBe(true);
+    expect(evmRead).toHaveBeenCalledWith(
+      'L2',
+      PUBLICATION_MODULE,
+      IS_GENESIS_ABI,
+      'isGenesis',
+      [GENESIS],
+      RPCS,
+    );
+  });
+
+  it('treats only a literal true as recorded', async () => {
+    for (const answer of [false, 1, 'true']) {
+      vi.mocked(evmRead).mockReset();
+      vi.mocked(evmRead).mockResolvedValue(answer as unknown as boolean);
+      expect(await hasPublicationRecord(GENESIS, PUBLICATION_MODULE, RPCS)).toBe(false);
+    }
+  });
+
+  it('lets a failed read throw', async () => {
+    vi.mocked(evmRead).mockRejectedValue(new Error('transport'));
+
+    await expect(hasPublicationRecord(GENESIS, PUBLICATION_MODULE, RPCS)).rejects.toThrow(
+      'transport',
+    );
   });
 });
 

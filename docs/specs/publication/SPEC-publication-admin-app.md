@@ -20,9 +20,10 @@
 ## Responsibility
 
 `safe-app/` is a Safe{Wallet} app: a Vite build of vanilla Web Components, loaded in the Safe UI iframe,
-holding **no key and no server**. It reads chain state directly over RPC and **proposes** every mutation
-as a Safe transaction. It renders nothing and never writes the site root; the only thing it signs is
-the press's auth message, off-chain and as the Safe itself, when it runs a preview or publish.
+holding **no key and no server**. It reads chain state directly over RPC and **proposes** its records and
+other mutations as Safe transactions. It signs the press's auth message off-chain as the Safe itself
+when it runs a preview, a publish, or the starter-home publish at new-publication completion. The press
+writes the site root; the app moves its local root to the CID that render returns.
 
 Five tabs: **Agreements · Whitelists · Records · Storage · Website Tree**. The tab is named
 Agreements; its ids keep the older word (`deals-tab`, `s2s-deals-tab`, `currentTab: 'deals'`) because
@@ -57,6 +58,7 @@ the ipfs-check batch endpoint.
 | Safe transaction proposals (`safeSdk.txs.send`) | every records / agreement / whitelist mutation                                                   |
 | a built `S2SPublicationConfig` → `configCid`    | config tab → `setRecord('config')`                                                               |
 | an `assetsCid`                                  | `AssetsBuilder`                                                                                  |
+| a starter-home render                           | new-publication completion → `renderwithLitActions` in publish mode with `['init']`, then `setRoot` |
 | **direct** Filecoin transactions                | piece delete / dataset terminate, via the session-key `FilecoinStorage` — **not** Safe proposals |
 
 That last row is the one asymmetry in the write model, and it is deliberate: Filecoin Onchain Cloud has
@@ -66,7 +68,7 @@ its own transaction path and its own key. Do not "fix" it by routing it through 
 
 | path                                                                                                                           | role                                                                                                             |
 | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `components/s2s-app.ts`                                                                                                        | root element; five tabs; reads the site root via `getText(node, "contenthash_wrapped")`; boots `FilecoinStorage` |
+| `components/s2s-app.ts`                                                                                                        | root element; five tabs; drives new-publication completion (config step, starter-home publish, backup); reads the site root via `getText(node, "contenthash_wrapped")`; boots `FilecoinStorage` |
 | `components/s2s-deals-tab.ts`                                                                                                  | deals and offers (`getAllDealsAndOffers`), row actions (Preview, Publish/Remove page), per-row render checkboxes, Render site with a dev/publish toggle |
 | `components/s2s-whitelist-tab.ts`                                                                                              | author/dev/reviewer lists                                                                                                 |
 | `components/s2s-records-tab.ts`                                                                                                | view/edit records; config + asset build entry; alias editing                                                     |
@@ -77,6 +79,7 @@ its own transaction path and its own key. Do not "fix" it by routing it through 
 | `state/store.ts`, `observable.ts`, `*.store.ts`, `storage.ts`                                                                  | observable store, localStorage-backed                                                                            |
 | `lib/safe-integration.ts`                                                                                                      | Safe SDK wrapper: module discovery, reads, **proposal** encoding                                                 |
 | `lib/publication-init.ts`                                                                                                      | the two-batch initialisation and the teardown batch ([account child](SPEC-publication-account.md))               |
+| `lib/render-durability.ts`                                                                                                     | post-render backup glue: booted `FilecoinStorage` and Pinata/Filebase/Filecoin via shared `backupRenderCids`; used by the deals tab, website-tree reset and new-publication starter home |
 | `lib/protocol-integration.ts`                                                                                                  | `getManifest(L1, L2)` via viem, then `getManifest(L1, L2, pinned)` once the records are in                   |
 | `lib/cid-view/`                                                                                                                | safe-app adapter over the shared cid-view surface                                                                |
 | `lib/ens-registration.ts`                                                                                                      | L1 subname registration, NameWrapper branch                                                                      |
@@ -120,6 +123,21 @@ factory already recorded.
 merged enable, name and `manifest_version` batch — each address read back from the factory and
 accepted only once it has code, then a 10-minute human wait. Detailed in
 [the account child](SPEC-publication-account.md#route-b--admin-app).
+
+**New-publication completion (starter homepage):** the config record is a third Safe execution.
+Once it is on-chain and the store has been refreshed, `safe-app` signs the press's auth message as
+the Safe (`signAsSafe`, `erc1271`) and calls `renderwithLitActions` in `publish` mode with content id
+`['init']` and the config CID. On success it sets the local root to the returned CID and calls
+`backupSafeAppRender` to back the new root up to Pinata, Filebase and Filecoin; the backup is
+fire-and-forget, warns when Filecoin storage has not loaded, and still pins where it can. A render
+failure keeps the modal and session open at `awaiting-config` with the error; Retry waits on the
+config record already on-chain and renders the homepage again, without re-proposing the config
+record. The config step's refresh runs before the home render: a refresh failure closes the modal
+and clears the error without rendering, so it is not reported as a home-render failure, while the
+session stays at `awaiting-config` for a later reload; a failed root read during refresh logs and
+keeps the cached root instead of aborting the pass. After success the app records the completed flow
+key (chain, Safe, publication name) and ignores a duplicate `s2s-init-complete` for that flow; a
+reset clears the key so a new init flow is not blocked.
 
 **Accept / refuse / revoke:** `admit(genesis)` accepts an offer, `reject(genesis)` declines an offer or
 demotes an agreement back to one; the contract distinguishes the two by whether the genesis is in the

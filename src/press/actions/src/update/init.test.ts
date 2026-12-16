@@ -13,9 +13,13 @@ import * as ethers from 'ethers5';
 
 const mocks = vi.hoisted(() => ({
   prevEncoded: '',
+  prevAliasesJson: '',
   gatewayUrls: [] as string[],
   config: {} as any,
   evmWriteResult: { success: true } as any,
+  canPublish: true,
+  hasAgreement: true,
+  pages: {} as Record<string, string>,
 }));
 
 vi.mock('../libs/ens.factory', () => ({
@@ -39,7 +43,8 @@ vi.mock('../libs/evm', () => ({
   evmChainId: vi.fn(async () => 8453),
   enableReadCache: vi.fn(),
   evmRead: vi.fn(async (_chain: string, _addr: string, _abi: unknown, method: string, args: any[]) => {
-    if (method === 'getText' && args?.[1] === 'aliases') return '';
+    if (method === 'getText' && args?.[1] === 'aliases') return mocks.prevAliasesJson;
+    if (method === 'hasAgreement') return mocks.hasAgreement;
     return mocks.prevEncoded;
   }),
   evmWrite: vi.fn(async () => mocks.evmWriteResult),
@@ -52,7 +57,7 @@ vi.mock('../libs/gates', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../libs/gates')>();
   return {
     ...actual,
-    canPublish: vi.fn(async () => true),
+    canPublish: vi.fn(async () => mocks.canPublish),
     canReset: vi.fn(async () => true),
     isOutOfForce: vi.fn(async () => true),
   };
@@ -68,12 +73,15 @@ vi.mock('./verify', async (importOriginal) => {
       signed: true,
       sha256: 'deadbeef',
     })),
-    verifyPathAvailable: vi.fn(async () => {}),
+    // Real path gate (with the real hasAgreement read) wrapped so call history
+    // stays observable in the existing test.
+    verifyPathAvailable: vi.fn(actual.verifyPathAvailable),
   };
 });
 
 import { main } from './main';
 import { verifyProvenance, verifyPathAvailable } from './verify';
+import { canPublish } from '../libs/gates';
 
 const gateway = 'http://gateway.test';
 const PUB_MODULE = '0x' + '44'.repeat(20);
@@ -87,6 +95,25 @@ const argsOf = (url: string): string[] =>
 
 const relOf = (mfsPath: string): string =>
   mfsPath.replace(/^\/temp-\d+/, '').replace(/\/{2,}/g, '/');
+
+const pageHtml = (identifier: string): string =>
+  `<html><head><script type="application/ld+json">${JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    identifier,
+    proof: {
+      type: 'DataIntegrityProof',
+      canonicalization: 'JCS-RFC8785',
+      proofValue: '0x' + 'aa'.repeat(65),
+    },
+    encoding: { sha256: 'deadbeef' },
+  })}</script></head><body>page</body></html>`;
+
+const rootPageCps = (): string[][] =>
+  mocks.gatewayUrls
+    .filter((u) => u.includes('files/cp'))
+    .map(argsOf)
+    .filter((args) => relOf(args[1] ?? '') === '/index.html');
 
 const baseInput = {
   publication: 'alice.soul2soul.eth',
@@ -113,8 +140,12 @@ const job = (id: any, path: string, sourceId?: any) => ({
 beforeEach(() => {
   mocks.gatewayUrls = [];
   mocks.prevEncoded = '';
+  mocks.prevAliasesJson = '';
   mocks.config = {};
   mocks.evmWriteResult = { success: true };
+  mocks.canPublish = true;
+  mocks.hasAgreement = true;
+  mocks.pages = {};
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
@@ -130,6 +161,8 @@ beforeEach(() => {
         return new Response(JSON.stringify({ Entries: [] }), { status: 200 });
       }
       if (url.includes('files/read')) {
+        const html = mocks.pages[relOf(arg)];
+        if (html) return new Response(html, { status: 200 });
         return new Response(JSON.stringify({ Message: 'file does not exist' }), { status: 500 });
       }
       return new Response('{}', { status: 200 });
@@ -199,6 +232,55 @@ describe('evm-update — init homepage and root path', () => {
       expect.any(Array),
       expect.any(Promise),
     );
+  });
+
+  it('refuses to overwrite an occupied root under an active agreement', async () => {
+    mocks.prevEncoded = '0xe30101701220' + 'ab'.repeat(32);
+    mocks.pages = { '/index.html': pageHtml('0x' + '88'.repeat(32)) };
+    mocks.hasAgreement = true;
+
+    const result: any = await main({
+      ...baseInput,
+      jobs: [job('init', '/')],
+      signature: await makeSignature(),
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('active agreement');
+    expect(rootPageCps()).toHaveLength(0);
+  });
+
+  it('overwrites an occupied root whose existing agreement is not in force', async () => {
+    mocks.prevEncoded = '0xe30101701220' + 'ab'.repeat(32);
+    mocks.pages = { '/index.html': pageHtml('0x' + '88'.repeat(32)) };
+    mocks.hasAgreement = false;
+
+    const result: any = await main({
+      ...baseInput,
+      jobs: [job('init', '/')],
+      signature: await makeSignature(),
+    });
+
+    expect(result.ok).toBe(true);
+    expect(rootPageCps()).toHaveLength(1);
+    expect(relOf(rootPageCps()[0][1])).toBe('/index.html');
+  });
+
+  it('refreshes an existing init root without asking canPublish', async () => {
+    mocks.prevEncoded = '0xe30101701220' + 'ab'.repeat(32);
+    mocks.pages = { '/index.html': pageHtml('init') };
+    mocks.canPublish = false;
+
+    const result: any = await main({
+      ...baseInput,
+      jobs: [job('init', '/')],
+      signature: await makeSignature(),
+    });
+
+    expect(result.ok).toBe(true);
+    expect(canPublish).not.toHaveBeenCalled();
+    expect(result.trace.some((t: string) => t.includes('refresh: index.html'))).toBe(true);
+    expect(rootPageCps()).toHaveLength(1);
   });
 
   it('collapses a trailing slash on a normal page path without changing its trace', async () => {
