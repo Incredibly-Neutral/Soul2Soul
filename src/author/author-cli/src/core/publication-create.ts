@@ -50,8 +50,8 @@ export interface CreatePublicationInput {
   repo: string;
   branch?: string;
   /**
-   * The author Safe that becomes the only L2 owner. Creation still deploys and
-   * signs as the EOA; the handover is the last write.
+   * The author Safe that becomes the only owner on L1 and L2. Creation still
+   * deploys and signs as the EOA; the handover is the last write.
    */
   owners: string[];
 }
@@ -273,53 +273,59 @@ export async function createPublication(
   const authorSafe = extraOwners[0];
 
   if (authorSafe !== undefined) {
-    await deps.runners.l2.genericTx(
-      safeL2,
-      SAFE_ABI,
-      'addOwnerWithThreshold',
-      [authorSafe, 1],
-      false,
-    );
-    await waitForOwner(deps.runners.l2, safeL2, authorSafe, sleep);
-
-    const afterAdd = await readOwners(deps.runners.l2, safeL2);
-    if (
-      afterAdd.length !== 2 ||
-      !afterAdd.some((owner) => sameAddress(owner, authorSafe)) ||
-      !afterAdd.some((owner) => sameAddress(owner, eoa))
-    ) {
-      throw new CliError(
-        `after adding ${authorSafe}, publication Safe ${safeL2} has owners [${afterAdd.join(', ')}]; expected ${authorSafe} and ${eoa}`,
-        1,
-        'publication_owners',
+    const twins = [
+      { label: 'L1', runner: deps.runners.l1, safe: safeL1 },
+      { label: 'L2', runner: deps.runners.l2, safe: safeL2 },
+    ] as const;
+    for (const { label, runner, safe } of twins) {
+      await runner.genericTx(
+        safe,
+        SAFE_ABI,
+        'addOwnerWithThreshold',
+        [authorSafe, 1],
+        false,
       );
-    }
+      await waitForOwner(runner, safe, authorSafe, sleep);
 
-    const predecessor = predecessorOf(afterAdd as Address[], eoa);
-    await deps.runners.l2.genericTx(
-      safeL2,
-      SAFE_ABI,
-      'removeOwner',
-      [predecessor, eoa, 1],
-      false,
-    );
-    await waitForOwnerRemoved(deps.runners.l2, safeL2, eoa, sleep);
+      const afterAdd = await readOwners(runner, safe);
+      if (
+        afterAdd.length !== 2 ||
+        !afterAdd.some((owner) => sameAddress(owner, authorSafe)) ||
+        !afterAdd.some((owner) => sameAddress(owner, eoa))
+      ) {
+        throw new CliError(
+          `after adding ${authorSafe}, the ${label} Safe ${safe} has owners [${afterAdd.join(', ')}]; expected ${authorSafe} and ${eoa}`,
+          1,
+          'publication_owners',
+        );
+      }
+
+      const predecessor = predecessorOf(afterAdd as Address[], eoa);
+      await runner.genericTx(
+        safe,
+        SAFE_ABI,
+        'removeOwner',
+        [predecessor, eoa, 1],
+        false,
+      );
+      await waitForOwnerRemoved(runner, safe, eoa, sleep);
+    }
   }
 
   const l1Owners = (await readOwners(deps.runners.l1, safeL1)).map((owner) => getAddress(owner));
   const l2Owners = (await readOwners(deps.runners.l2, safeL2)).map((owner) => getAddress(owner));
+  const expectedOwner = authorSafe === undefined ? eoa : getAddress(authorSafe);
 
-  if (l1Owners.length !== 1 || !sameAddress(l1Owners[0] ?? '', eoa)) {
+  if (l1Owners.length !== 1 || !sameAddress(l1Owners[0] ?? '', expectedOwner)) {
     throw new CliError(
-      `the L1 Safe ${safeL1} has owners [${l1Owners.join(', ')}]; expected the creating EOA ${eoa}`,
+      `the L1 Safe ${safeL1} has owners [${l1Owners.join(', ')}]; expected ${expectedOwner}`,
       1,
       'publication_owners',
     );
   }
-  const expectedL2 = authorSafe === undefined ? eoa : getAddress(authorSafe);
-  if (l2Owners.length !== 1 || !sameAddress(l2Owners[0] ?? '', expectedL2)) {
+  if (l2Owners.length !== 1 || !sameAddress(l2Owners[0] ?? '', expectedOwner)) {
     throw new CliError(
-      `publication Safe ${safeL2} has owners [${l2Owners.join(', ')}]; expected ${expectedL2}`,
+      `the L2 Safe ${safeL2} has owners [${l2Owners.join(', ')}]; expected ${expectedOwner}`,
       1,
       'publication_owners',
     );
