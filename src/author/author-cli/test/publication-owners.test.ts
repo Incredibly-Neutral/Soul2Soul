@@ -438,7 +438,7 @@ describe('publication owners add', () => {
     expect(findRow().owners.l2).toEqual([SAFE, OWNER]);
   });
 
-  it('reports an empty txHashes array and no tx line when the runner returns no hash', async () => {
+  it('omits txHashes and the tx line when the runner returns no hash', async () => {
     upsertPublication(record());
     const sink = capture();
     const state = chainStates();
@@ -458,9 +458,10 @@ describe('publication owners add', () => {
       addresses: [OWNER],
       chain: 'l2',
       changed: true,
-      l2: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHashes: [] },
+      l2: { changed: true, threshold: 1, owners: [SAFE, OWNER] },
     });
     expect(sink.data.l2).not.toHaveProperty('txHash');
+    expect(sink.data.l2).not.toHaveProperty('txHashes');
     expect(sink.human).not.toContain('tx (');
     expect(findRow().owners.l2).toEqual([SAFE, OWNER]);
   });
@@ -1012,6 +1013,20 @@ describe('publication owners add', () => {
       expect(h.createRunner).not.toHaveBeenCalled();
       expect(h.calls).toHaveLength(0);
     }
+  });
+
+  it('refuses extra positional arguments and tells the user to separate addresses with commas', async () => {
+    upsertPublication(record());
+    const sink = capture();
+    const state = chainStates();
+    const h = harness();
+
+    const failure = await rejection(run(['add', OWNER, OWNER2], context(sink, state), h.seams));
+
+    expect(failure).toBeInstanceOf(UsageError);
+    expect((failure as UsageError).message).toContain('comma');
+    expect(h.createRunner).not.toHaveBeenCalled();
+    expect(h.calls).toHaveLength(0);
   });
 
   it('uses the current threshold for intermediate adds and the explicit threshold on the final add', async () => {

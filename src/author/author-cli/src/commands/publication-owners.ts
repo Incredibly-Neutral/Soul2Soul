@@ -235,6 +235,11 @@ function rememberOwners(
 
 /** Parse and validate the comma-separated owner list, deduped in first order. */
 function ownerArguments(args: ParsedArgs): Address[] {
+  if (args.positionals.length > 2) {
+    throw new UsageError(
+      `unexpected extra argument '${args.positionals.slice(2).join(' ')}' — separate multiple addresses with commas, e.g. <address>,<address>`,
+    );
+  }
   const raw = args.positionals[1];
   if (raw === undefined || raw.trim() === '') {
     throw new UsageError(
@@ -320,9 +325,7 @@ async function addOnChain(
     chain,
   );
   const txHashes: string[] = [];
-  for (let index = 0; index < missing.length; index += 1) {
-    const owner = missing[index];
-    if (owner === undefined) continue;
+  for (const [index, owner] of missing.entries()) {
     const isFinal = index === missing.length - 1;
     const threshold = isFinal ? expectedThreshold : current.threshold;
     const hash: unknown = await runner.genericTx(
@@ -360,7 +363,7 @@ async function addOnChain(
     changed: true,
     threshold: after.threshold,
     owners: after.owners,
-    txHashes,
+    ...(txHashes.length > 0 ? { txHashes } : {}),
   };
 }
 
