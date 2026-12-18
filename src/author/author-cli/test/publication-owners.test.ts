@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getAddress } from 'viem';
 
 import {
   publicationOwners,
@@ -39,6 +40,8 @@ const BUNDLER = 'https://bundler.example';
 const PAYMASTER = 'https://paymaster.example';
 const NAME = 'demo.soul2soul.eth';
 const OWNER = '0x0000000000000000000000000000000000001234';
+const OWNER2 = '0x0000000000000000000000000000000000005678';
+const OWNER3 = '0x0000000000000000000000000000000000009876';
 
 type ChainKey = 'l1' | 'l2';
 
@@ -168,22 +171,33 @@ interface Harness {
   calls: TxCall[];
 }
 
+type TxHashOption =
+  | string
+  | null
+  | Partial<Record<ChainKey, string | null>>
+  | ((chain: ChainKey, index: number) => string | null | undefined);
+
 interface HarnessOptions {
   onTx?: (chain: ChainKey, args: unknown[]) => void;
   /** A string per chain, null for no hash, or omitted for the default hashes. */
-  txHash?: string | null | Partial<Record<ChainKey, string | null>>;
+  txHash?: TxHashOption;
 }
 
 function harness(options: HarnessOptions = {}): Harness {
   const calls: TxCall[] = [];
+  const hashIndex: Record<ChainKey, number> = { l1: 0, l2: 0 };
   const createRunner = vi.fn((opts: { chain: { id: number } }) => {
     const chain: ChainKey = opts.chain.id === 1 ? 'l1' : 'l2';
     const genericTx = vi.fn(
       (address: string, abi: string, method: string, args: unknown[], flag: unknown) => {
         calls.push({ chain, address, abi, method, args, flag });
         options.onTx?.(chain, args);
+        const index = hashIndex[chain];
+        hashIndex[chain] = index + 1;
         let hash: string | null | undefined;
-        if (typeof options.txHash === 'string' || options.txHash === null) {
+        if (typeof options.txHash === 'function') {
+          hash = options.txHash(chain, index);
+        } else if (typeof options.txHash === 'string' || options.txHash === null) {
           hash = options.txHash;
         } else if (options.txHash !== undefined) {
           hash = options.txHash[chain];
@@ -382,11 +396,11 @@ describe('publication owners add', () => {
       action: 'publication.owners',
       name: NAME,
       safe: SAFE,
-      owner: OWNER,
+      addresses: [OWNER],
       chain: 'both',
       changed: true,
-      l1: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHash: '0xbeef' },
-      l2: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHash: '0xfeed' },
+      l1: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHashes: ['0xbeef'] },
+      l2: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHashes: ['0xfeed'] },
     });
     expect(sink.human).toContain(`publication`);
     expect(sink.human).toContain(`safe`);
@@ -417,14 +431,14 @@ describe('publication owners add', () => {
     expect(sink.data).toMatchObject({
       chain: 'both',
       changed: true,
-      l1: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHash: '0xbeef' },
-      l2: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHash: '0xfeed' },
+      l1: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHashes: ['0xbeef'] },
+      l2: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHashes: ['0xfeed'] },
     });
     expect(findRow().owners.l1).toEqual([SAFE, OWNER]);
     expect(findRow().owners.l2).toEqual([SAFE, OWNER]);
   });
 
-  it('omits txHash and the tx line when the runner returns no hash', async () => {
+  it('reports an empty txHashes array and no tx line when the runner returns no hash', async () => {
     upsertPublication(record());
     const sink = capture();
     const state = chainStates();
@@ -441,10 +455,10 @@ describe('publication owners add', () => {
       action: 'publication.owners',
       name: NAME,
       safe: SAFE,
-      owner: OWNER,
+      addresses: [OWNER],
       chain: 'l2',
       changed: true,
-      l2: { changed: true, threshold: 1, owners: [SAFE, OWNER] },
+      l2: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHashes: [] },
     });
     expect(sink.data.l2).not.toHaveProperty('txHash');
     expect(sink.human).not.toContain('tx (');
@@ -471,10 +485,10 @@ describe('publication owners add', () => {
       action: 'publication.owners',
       name: NAME,
       safe: SAFE,
-      owner: OWNER,
+      addresses: [OWNER],
       chain: 'l1',
       changed: true,
-      l1: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHash: '0xbeef' },
+      l1: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHashes: ['0xbeef'] },
     });
     expect(sink.data).not.toHaveProperty('l2');
     expect(sink.human).toContain('tx (l1)');
@@ -504,10 +518,10 @@ describe('publication owners add', () => {
       action: 'publication.owners',
       name: NAME,
       safe: SAFE,
-      owner: OWNER,
+      addresses: [OWNER],
       chain: 'l2',
       changed: true,
-      l2: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHash: '0xfeed' },
+      l2: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHashes: ['0xfeed'] },
     });
     expect(sink.data).not.toHaveProperty('l1');
     expect(sink.human).toContain('tx (l2)');
@@ -605,11 +619,11 @@ describe('publication owners add', () => {
       action: 'publication.owners',
       name: NAME,
       safe: SAFE,
-      owner: OWNER,
+      addresses: [OWNER],
       chain: 'both',
       changed: true,
       l1: { changed: false, threshold: 2, owners: [SAFE, OWNER] },
-      l2: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHash: '0xfeed' },
+      l2: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHashes: ['0xfeed'] },
     });
     expect(sink.data.l1).not.toHaveProperty('txHash');
     expect(sink.human).toContain(`threshold 2, owners [${SAFE}, ${OWNER}]`);
@@ -634,15 +648,17 @@ describe('publication owners add', () => {
       action: 'publication.owners',
       name: NAME,
       safe: SAFE,
-      owner: OWNER,
+      addresses: [OWNER],
       chain: 'l2',
       changed: false,
       l2: { changed: false, threshold: 2, owners: [SAFE, OWNER] },
     });
     expect(sink.data.l2).not.toHaveProperty('txHash');
+    expect(sink.data.l2).not.toHaveProperty('txHashes');
     expect(sink.warnings).toHaveLength(1);
     expect(sink.warnings[0]).toContain('already an owner');
     expect(sink.warnings[0]).toContain('l2');
+    expect(sink.warnings[0]).toContain('skipped');
     expect(h.createRunner).not.toHaveBeenCalled();
     expect(h.calls).toHaveLength(0);
     expect(sink.human).toContain(`threshold 2, owners [${SAFE}, ${OWNER}]`);
@@ -665,7 +681,7 @@ describe('publication owners add', () => {
       action: 'publication.owners',
       name: NAME,
       safe: SAFE,
-      owner: OWNER,
+      addresses: [OWNER],
       chain: 'both',
       changed: false,
       l1: { changed: false, threshold: 2, owners: [SAFE, OWNER] },
@@ -698,8 +714,8 @@ describe('publication owners add', () => {
     expect(l1Call?.args).toEqual([OWNER, 1n]);
     expect(l2Call?.args).toEqual([OWNER, 2n]);
     expect(sink.data).toMatchObject({
-      l1: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHash: '0xbeef' },
-      l2: { changed: true, threshold: 2, owners: [SAFE, EOA, OWNER], txHash: '0xfeed' },
+      l1: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHashes: ['0xbeef'] },
+      l2: { changed: true, threshold: 2, owners: [SAFE, EOA, OWNER], txHashes: ['0xfeed'] },
     });
   });
 
@@ -718,8 +734,8 @@ describe('publication owners add', () => {
     expect(h.calls).toHaveLength(2);
     for (const call of h.calls) expect(call.args).toEqual([OWNER, 2n]);
     expect(sink.data).toMatchObject({
-      l1: { changed: true, threshold: 2, owners: [SAFE, OWNER], txHash: '0xbeef' },
-      l2: { changed: true, threshold: 2, owners: [SAFE, OWNER], txHash: '0xfeed' },
+      l1: { changed: true, threshold: 2, owners: [SAFE, OWNER], txHashes: ['0xbeef'] },
+      l2: { changed: true, threshold: 2, owners: [SAFE, OWNER], txHashes: ['0xfeed'] },
     });
     expect(findRow().owners.l1).toEqual([SAFE, OWNER]);
     expect(findRow().owners.l2).toEqual([SAFE, OWNER]);
@@ -870,6 +886,312 @@ describe('publication owners add', () => {
     expect(h.calls[0]?.chain).toBe('l1');
     expect(findRow().owners.l1).toEqual([SAFE]);
     expect(findRow().owners.l2).toEqual([SAFE, OWNER]);
+  });
+
+  it('adds multiple comma-separated addresses sequentially on both chains', async () => {
+    upsertPublication(record());
+    const sink = capture();
+    const state = chainStates();
+    const h = harness({
+      txHash: (chain, index) =>
+        chain === 'l1' ? `0xbeef${String(index)}` : `0xfeed${String(index)}`,
+      onTx: (chain, args) => {
+        appendOwner(chain === 'l1' ? state.l1 : state.l2, args);
+      },
+    });
+
+    await run(['add', `${OWNER},${OWNER2}`], context(sink, state), h.seams);
+
+    expect(h.calls).toHaveLength(4);
+    for (const chainKey of ['l1', 'l2'] as const) {
+      expect(h.calls.filter((call) => call.chain === chainKey).map((call) => call.args)).toEqual([
+        [OWNER, 1n],
+        [OWNER2, 1n],
+      ]);
+    }
+    expect(sink.data).toEqual({
+      action: 'publication.owners',
+      name: NAME,
+      safe: SAFE,
+      addresses: [OWNER, OWNER2],
+      chain: 'both',
+      changed: true,
+      l1: {
+        changed: true,
+        threshold: 1,
+        owners: [SAFE, OWNER, OWNER2],
+        txHashes: ['0xbeef0', '0xbeef1'],
+      },
+      l2: {
+        changed: true,
+        threshold: 1,
+        owners: [SAFE, OWNER, OWNER2],
+        txHashes: ['0xfeed0', '0xfeed1'],
+      },
+    });
+    expect(findRow().owners.l1).toEqual([SAFE, OWNER, OWNER2]);
+    expect(findRow().owners.l2).toEqual([SAFE, OWNER, OWNER2]);
+
+    const lines = sink.human.split('\n');
+    const l2ChainLine = lines.findIndex((line) => /^\s+l2\s+:/.test(line));
+    const l1ChainLine = lines.findIndex((line) => /^\s+l1\s+:/.test(line));
+    expect(l2ChainLine).toBeGreaterThan(-1);
+    expect(l1ChainLine).toBeGreaterThan(l2ChainLine);
+    const l2TxLines = lines.filter((line) => line.includes('tx (l2)'));
+    const l1TxLines = lines.filter((line) => line.includes('tx (l1)'));
+    expect(l2TxLines).toHaveLength(2);
+    expect(l2TxLines[0]).toContain('0xfeed0');
+    expect(l2TxLines[1]).toContain('0xfeed1');
+    expect(l1TxLines).toHaveLength(2);
+    expect(l1TxLines[0]).toContain('0xbeef0');
+    expect(l1TxLines[1]).toContain('0xbeef1');
+  });
+
+  it('trims whitespace around comma-separated addresses', async () => {
+    upsertPublication(record());
+    const sink = capture();
+    const state = chainStates();
+    const h = harness({
+      onTx: (_chain, args) => {
+        appendOwner(state.l2, args);
+      },
+    });
+
+    await run(['add', `  ${OWNER} , ${OWNER2}  `, '--chain', 'l2'], context(sink, state), h.seams);
+
+    expect(sink.data).toMatchObject({ addresses: [OWNER, OWNER2] });
+    expect(h.calls.map((call) => call.args)).toEqual([
+      [OWNER, 1n],
+      [OWNER2, 1n],
+    ]);
+  });
+
+  it('dedupes addresses case-insensitively preserving first order', async () => {
+    upsertPublication(record());
+    const sink = capture();
+    const state = chainStates();
+    const h = harness({
+      onTx: (_chain, args) => {
+        appendOwner(state.l2, args);
+      },
+    });
+    const upperEoa = EOA.toUpperCase().replace('0X', '0x');
+
+    await run(
+      ['add', `${OWNER}, ${EOA}, ${upperEoa}, ${OWNER}`, '--chain', 'l2'],
+      context(sink, state),
+      h.seams,
+    );
+
+    expect(sink.data).toMatchObject({ addresses: [OWNER, getAddress(EOA)] });
+    expect(h.calls.map((call) => call.args)).toEqual([
+      [OWNER, 1n],
+      [getAddress(EOA), 1n],
+    ]);
+  });
+
+  it('refuses empty items or invalid addresses in a comma list before any tx', async () => {
+    upsertPublication(record());
+    for (const value of [
+      '',
+      '   ',
+      `${OWNER},`,
+      `,${OWNER}`,
+      `${OWNER},,${OWNER2}`,
+      `not-an-address,${OWNER}`,
+      `${OWNER},0x0000000000000000000000000000000000000000`,
+      `${OWNER},${SAFE}`,
+    ]) {
+      const sink = capture();
+      const state = chainStates();
+      const h = harness();
+
+      const failure = await rejection(run(['add', value], context(sink, state), h.seams));
+
+      expect(failure).toBeInstanceOf(UsageError);
+      expect(h.createRunner).not.toHaveBeenCalled();
+      expect(h.calls).toHaveLength(0);
+    }
+  });
+
+  it('uses the current threshold for intermediate adds and the explicit threshold on the final add', async () => {
+    upsertPublication(record());
+    const sink = capture();
+    const state = chainStates();
+    const h = harness({
+      txHash: (_chain, index) => `0xfeed${String(index)}`,
+      onTx: (_chain, args) => {
+        appendOwner(state.l2, args);
+      },
+    });
+
+    await run(
+      ['add', `${OWNER},${OWNER2},${OWNER3}`, '--threshold', '4', '--chain', 'l2'],
+      context(sink, state),
+      h.seams,
+    );
+
+    expect(h.calls.map((call) => call.args)).toEqual([
+      [OWNER, 1n],
+      [OWNER2, 1n],
+      [OWNER3, 4n],
+    ]);
+    expect(sink.data).toMatchObject({
+      addresses: [OWNER, OWNER2, OWNER3],
+      changed: true,
+      l2: {
+        changed: true,
+        threshold: 4,
+        owners: [SAFE, OWNER, OWNER2, OWNER3],
+        txHashes: ['0xfeed0', '0xfeed1', '0xfeed2'],
+      },
+    });
+    expect(findRow().owners.l2).toEqual([SAFE, OWNER, OWNER2, OWNER3]);
+  });
+
+  it('refuses --threshold above current owners plus missing owners before any tx', async () => {
+    upsertPublication(record());
+    const sink = capture();
+    const state = chainStates();
+    const h = harness();
+
+    const failure = await rejection(
+      run(
+        ['add', `${OWNER},${OWNER2}`, '--threshold', '4', '--chain', 'l2'],
+        context(sink, state),
+        h.seams,
+      ),
+    );
+
+    expect(failure).toBeInstanceOf(UsageError);
+    const message = (failure as UsageError).message;
+    expect(message).toContain('l2');
+    expect(message).toContain('1..3');
+    expect(h.createRunner).not.toHaveBeenCalled();
+    expect(h.calls).toHaveLength(0);
+  });
+
+  it('skips addresses already present on a chain and adds only the missing ones', async () => {
+    upsertPublication(record());
+    const sink = capture();
+    const state = chainStates({
+      l1: { owners: [SAFE, OWNER], threshold: 2n },
+      l2: { owners: [SAFE], threshold: 1n },
+    });
+    const h = harness({
+      onTx: (chain, args) => {
+        appendOwner(chain === 'l1' ? state.l1 : state.l2, args);
+      },
+    });
+
+    await run(['add', `${OWNER},${OWNER2}`], context(sink, state), h.seams);
+
+    expect(h.calls.filter((call) => call.chain === 'l1').map((call) => call.args)).toEqual([
+      [OWNER2, 2n],
+    ]);
+    expect(h.calls.filter((call) => call.chain === 'l2').map((call) => call.args)).toEqual([
+      [OWNER, 1n],
+      [OWNER2, 1n],
+    ]);
+    expect(sink.warnings).toHaveLength(1);
+    expect(sink.warnings[0]).toContain(OWNER);
+    expect(sink.warnings[0]).toContain('already an owner');
+    expect(sink.warnings[0]).toContain('skipped');
+    expect(sink.warnings[0]).toContain('l1');
+    expect(sink.data).toMatchObject({
+      addresses: [OWNER, OWNER2],
+      changed: true,
+      l1: { changed: true, threshold: 2, owners: [SAFE, OWNER, OWNER2] },
+      l2: { changed: true, threshold: 1, owners: [SAFE, OWNER, OWNER2] },
+    });
+  });
+
+  it('--chain l1 and --chain l2 add multiple missing owners to only that chain', async () => {
+    for (const [chainKey, chainId] of [
+      ['l1', 1],
+      ['l2', 8453],
+    ] as const) {
+      upsertPublication(record());
+      const sink = capture();
+      const state = chainStates();
+      const h = harness({
+        onTx: (chain, args) => {
+          appendOwner(chain === 'l1' ? state.l1 : state.l2, args);
+        },
+      });
+
+      await run(['add', `${OWNER},${OWNER2}`, '--chain', chainKey], context(sink, state), h.seams);
+
+      expect(h.createRunner).toHaveBeenCalledTimes(1);
+      expect(runnerChainId(h.createRunner, 0)).toBe(chainId);
+      expect(h.calls).toHaveLength(2);
+      expect(h.calls.every((call) => call.chain === chainKey)).toBe(true);
+      expect(h.calls.map((call) => call.args)).toEqual([
+        [OWNER, 1n],
+        [OWNER2, 1n],
+      ]);
+      expect(sink.data).toMatchObject({
+        addresses: [OWNER, OWNER2],
+        chain: chainKey,
+        changed: true,
+      });
+      expect(sink.data).not.toHaveProperty(chainKey === 'l1' ? 'l2' : 'l1');
+      expect(sink.data[chainKey]).toMatchObject({
+        changed: true,
+        threshold: 1,
+        owners: [SAFE, OWNER, OWNER2],
+      });
+      const other = chainKey === 'l1' ? 'l2' : 'l1';
+      expect(findRow().owners[chainKey]).toEqual([SAFE, OWNER, OWNER2]);
+      expect(findRow().owners[other]).toEqual([SAFE]);
+    }
+  });
+
+  it('stores the landed chain for multiple addresses when the other chain fails', async () => {
+    upsertPublication(record());
+    const sink = capture();
+    const state = chainStates();
+    const h = harness({
+      onTx: (chain, args) => {
+        if (chain === 'l1' && args[0] === OWNER2) {
+          throw new Error('l1 bundler refused second add');
+        }
+        appendOwner(chain === 'l1' ? state.l1 : state.l2, args);
+      },
+    });
+
+    const failure = await rejection(
+      run(['add', `${OWNER},${OWNER2}`], context(sink, state), h.seams),
+    );
+
+    expect(failure).toBeInstanceOf(CliError);
+    expect((failure as CliError).code).toBe('owner_add_failed');
+    expect((failure as CliError).message).toContain('l1');
+    expect((failure as CliError).message).toContain('l1 bundler refused second add');
+    expect((failure as CliError).message).toContain('the other chain may have changed');
+    expect(findRow().owners.l1).toEqual([SAFE]);
+    expect(findRow().owners.l2).toEqual([SAFE, OWNER, OWNER2]);
+  });
+
+  it('names every missing address in owner_not_added when the read-back misses several', async () => {
+    upsertPublication(record());
+    const sink = capture();
+    const state = chainStates();
+    const h = harness();
+
+    const failure = await rejection(
+      run(['add', `${OWNER},${OWNER2}`, '--chain', 'l2'], context(sink, state), h.seams),
+    );
+
+    expect(failure).toBeInstanceOf(CliError);
+    expect((failure as CliError).code).toBe('owner_not_added');
+    const message = (failure as CliError).message;
+    expect(message).toContain('l2');
+    expect(message).toContain(SAFE);
+    expect(message).toContain(OWNER);
+    expect(message).toContain(OWNER2);
+    expect(h.calls).toHaveLength(2);
+    expect(findRow().owners.l2).toEqual([SAFE]);
   });
 });
 
