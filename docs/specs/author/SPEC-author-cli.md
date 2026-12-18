@@ -123,7 +123,7 @@ s2s publication new  <name> [--repo <owner/repo>] [--branch <b>] [--author <addr
 s2s publication manifest get [--name <ens>] [--json]                                              # the pin this publication renders, and whether the manifest module carries it
 s2s publication manifest set <version> [--force] [--name <ens>] [--json]                          # move the pin (one userOp from the publication Safe)
 s2s publication update [--name <ens>] [--repo <owner/repo>] [--branch <b>] [--json]               # rebuild the content config and repin its `config` record (one userOp from the publication Safe)
-s2s publication owners [add <address>] [--threshold <n>] [--name <ens>] [--json]                      # the owner lists on Base and mainnet; add one on Base (one userOp from the publication Safe)
+s2s publication owners [add <address>] [--chain <both|l1|l2>] [--threshold <n>] [--name <ens>] [--json]  # the owner lists on Base and mainnet; add one on both chains by default (one userOp per chain from the publication Safe)
 s2s publication pending [--name <ens>] [--json]                                                   # the publication module's pending offers, first 1000
 s2s publication accept  <offer> [--name <ens>] [--json]                                            # admit the Nth pending offer, or the named genesis (one userOp from the publication Safe)
 s2s publication agreed [--name <ens>] [--json]                                                     # the agreements in force, first 1000
@@ -207,7 +207,8 @@ silent no-op:
 | `--url <origin>` | Gateway origin to use for this signup instead of `gateway.url`. An http(s) origin; any path is dropped. | support request |
 | `--accept-defaults` | `setup`: ask nothing, write nothing, keep every provided default (the no-TTY path). | setup |
 | `--owner <addr>,...` | (new) Initial Safe owners; defaults to empty (single initial signer). |
-| `--threshold <n>` | (publication owners add) Threshold after the add. Defaults to the current threshold, and must be within `1..owners+1`; anything else is a usage error naming the range. |
+| `--chain <both|l1|l2>` | (publication owners add) Chain(s) to target. `both` is the default; `l1` or `l2` targets one chain individually. |
+| `--threshold <n>` | (publication owners add) Threshold after the add. Defaults to each targeted chain's current threshold, and must be within `1..owners+1` for every targeted chain before any tx; anything else is a usage error naming the range. |
 | `--key <0x…>` | (author new) Private key to store. Without it the key is read from stdin when stdin is not a TTY (`echo 0x… \| s2s author new zomi`); with neither, a fresh phrase is generated (see below). |
 | `--mnemonic <words>` | (author new) BIP39 phrase to restore from — the key is derived at `m/44'/60'/0'/0/0`. A piped line that is not a single `0x…` word is read as a phrase too. |
 | `-s`, `--supported` | (author new) Ask the gateway for paymaster support for the new author's predicted Safe before the contracts install: the signup stores the session and marks the row supported, and the deploy then runs routed through the gateway. A failed request warns, reports `requested: false`, and the install continues without a session: it is skipped unless an explicit `bundler.url` supplies one. |
@@ -620,10 +621,13 @@ both creates are sent, because the first userOp carries the initCode that deploy
 `moduleOf` is the authority afterwards: both kinds are polled until the factory answers, and a
 recorded address that contradicts `moduleAddress` is an error before anything is enabled. Both
 modules are then enabled on the Safe in one batch. The records module takes name, config, repo,
-branch and feed. The author Safe is then added on L2 with threshold 1 while the EOA still owns the
-Safe, and the EOA is removed with `removeOwner(predecessorOf(owners, eoa), eoa, 1)`. Handover is the
-last write, because the EOA can no longer sign for the Safe once it is off the owner list; the final
-L2 owner list is exactly `[authorSafe]`, and `owners.l1` stays `[eoa]`.
+branch and feed. Handover runs per chain in order L1 then L2 when an owner is named (the CLI
+defaults to the author Safe): on each chain it adds the owner with threshold 1 while the EOA still
+owns the Safe, polls `isOwner`, reads back the two owners, removes the EOA with
+`removeOwner(predecessorOf(owners, eoa), eoa, 1)`, and polls removal. Handover is the last write on
+each chain, because the EOA can no longer sign for that Safe once it is off its owner list; both
+chains hand over, so `owners.l1` and `owners.l2` are both `[authorSafe]`, or both `[eoa]` with no
+extra owner.
 
 No `--owner` means the author Safe is the default owner, so the default shape is EOA → author Safe →
 publication Safe. `--owner` names that one author Safe; more than one is refused with
@@ -782,20 +786,31 @@ chain is the truth, and a stale local copy is what drift means. The human block 
 and a `recorded` line only when drift is true, naming what the store still says. The command is a
 read through the context, dispatched like the other publication reads, and writes nothing.
 
-`add <address>` reads the current Base owners and threshold and writes
-`addOwnerWithThreshold(owner, threshold)` as one userOp from the publication Safe through
-`openPublicationRunner`, the runner `accept` and `manifest set` use. `--threshold` defaults to the
-Safe's current threshold. A value that is not an address, the zero address, or the Safe itself is a
-usage error before any transaction. An address already in the owner list is a no-op: `changed:
-false`, nothing sent, and one warning saying it is already an owner. A `--threshold` outside
-`1..owners+1` is a usage error naming the range. After the send the Safe is read back: an absent
-owner is `owner_not_added`, naming the Safe and the owner, and a threshold that differs from the one
-asked for is `owner_threshold_not_written`. On success the stored row's `owners.l2` is updated with
-the full record; a store failure is a warning, never a failed command. The human block prints
-`publication`, `safe`, `owners` (the new list), `threshold`, and `tx` when present.
+`add <address>` targets both chains by default; `--chain <both|l1|l2>` targets one chain
+individually. `--chain` applies only to `add`; the bare read given `--chain` is a `UsageError`
+saying `--chain applies only to publication owners add`. It reads every targeted chain before any
+transaction. A targeted chain where the Safe is not deployed is a `CliError` `safe_undeployed`,
+naming the chain and the Safe; with the default
+`both` and an undeployed L1, the error suggests `--chain l2`. A value that is not an address, the zero
+address, or the Safe itself is a usage error before any transaction.
 
-Owner verbs write on Base only: the same address on mainnet is a separate Safe deployment and is
-not changed by this command.
+`--threshold` defaults to each targeted chain's current threshold. An explicit value must be valid
+`1..owners+1` for every targeted chain before any transaction; anything else is a usage error naming
+the range. An address already in the owner list is a per-chain no-op with a warning and no
+transaction on that chain.
+
+`addOwnerWithThreshold(owner, threshold)` is sent from the publication Safe on all targeted chains in
+parallel through `openPublicationRunner`, the runner `accept` and `manifest set` use. The chains are
+awaited with `Promise.allSettled`; there is no cross-chain atomicity. A failure names the failing
+chain, and when another chain changed the error says the other chain may have changed. Every chain
+that succeeded, including a no-op chain's read state, is recorded in the store before that error is
+thrown. Each chain is read back after the send: an absent owner is `owner_not_added` naming the
+chain, Safe and owner, and a threshold that differs from the one asked for is
+`owner_threshold_not_written` naming the chain. On success the stored row's targeted chain list is
+updated with the full record and the untouched chain stored list is left as it was; a store failure
+is a warning, never a failed command. The human block prints `publication`, `safe`, one line per
+targeted chain in the read format (`threshold N, owners [...]`) with the `l2` line before the `l1`
+line when both are targeted (the read order), and `tx (l1)` / `tx (l2)` when present.
 
 ### The publication's pending offers (`s2s publication pending`)
 
@@ -2028,10 +2043,13 @@ envelope carries the status and not the action's words.
   l1: { owners: string[]; threshold: number; deployed: boolean };
   recorded: { l1: string[]; l2: string[] } | null; drift: boolean }
 
-// s2s publication owners add <address> [--threshold <n>] [--name <ens>] [--json]
-// changed is false with no txHash when the owner was already present; txHash only after a write.
+// s2s publication owners add <address> [--chain <both|l1|l2>] [--threshold <n>] [--name <ens>] [--json]
+// changed is true when any targeted chain changed; only targeted chains are present;
+// txHash is present only after a tx on that chain.
 { action: 'publication.owners'; name: string; safe: string; owner: string;
-  threshold: number; changed: boolean; owners: string[]; txHash?: string }
+  chain: 'both' | 'l1' | 'l2'; changed: boolean;
+  l1?: { changed: boolean; threshold: number; owners: string[]; txHash?: string };
+  l2?: { changed: boolean; threshold: number; owners: string[]; txHash?: string } }
 
 // s2s publication pending [--name <ens>] [--json]   — read only; still needs a key and both RPCs
 { action: 'publication.pending'; name: string; safe: string; publicationModule: string;
