@@ -77,7 +77,7 @@ function makeOffer(bytes32 genesis, bytes32 objectId, string calldata cid) exter
   exemption for the Safe.
 - `genesis == 0` → `ZeroHash()`; empty cid → `EmptyCid()`.
 
-Every append records the item's `objectId` beside its CID and timestamp. `getLatestObjectId(genesis)` returns the recorded id for the latest version, and the press compares the fetched item's `objectId` with it. The old first-version genesis anchor is removed: it required a genesis's first append to carry the genesis as its `objectId`, which wrongly refused a note created in one publication and later offered to another. An entry written before V0_2, or on a module that has not upgraded, has no recorded `objectId`; the press skips the comparison for it and renders it unanchored until its next append.
+Every append records the item's `objectId` beside its CID and timestamp. `getLatestObjectId(genesis)` returns only the latest version's recorded id; there is no per-index getter. The press anchors the latest entry it reads by comparing the fetched item's `objectId` with that id. The old first-version genesis anchor is removed: it required a genesis's first append to carry the genesis as its `objectId`, which wrongly refused a note created in one publication and later offered to another. An entry written before V0_2, or on a module that has not upgraded, has no recorded `objectId`; the press skips the comparison for it and renders it unanchored until its next append.
 
 **Consequence, and it is the one most often got wrong: a developer's new work becomes an offer.** A
 developer's first version is appended because the first write to a genesis is ungated; `_append` never
@@ -190,8 +190,9 @@ across pages — a render that pages while a retraction lands can double-count o
 that need a stable list should snapshot and diff (the app's tree tab does exactly this).
 
 Historical versions are reachable per genesis: `getVersion(genesis, i)`, `getVersionCount(genesis)`,
-`getLatest(genesis)`, `getLatestObjectId(genesis)`, `isGenesis(genesis)`, `authorOf(genesis)`. The
-objectId record is per version; old versions have none.
+`getLatest(genesis)`, `isGenesis(genesis)`, `authorOf(genesis)`. `getLatestObjectId(genesis)` answers
+only the latest version's recorded id; there is no per-index getter. The objectId record is per
+version; old versions have none.
 
 ## `tombstone` marks the withdrawn version
 
@@ -255,8 +256,9 @@ Three claims in `SPEC-contracts-publication` did not survive this audit:
 - **INV-10** — see the matrix below; anything not listed reverts.
 - **`genesisAuthor` is written once and never changes.** The first writer owns the document forever,
   including the right to withdraw it. Transfers do not exist.
-- **The objectId record is per version.** V0_2 records each appended version's `objectId`; the press
-  checks it when present. Entries from V0_1 or earlier have no record and are read unanchored.
+- **The objectId record is per version.** V0_2 records each appended version's `objectId`;
+  `getLatestObjectId` reads the latest version only, and the press checks the latest entry it reads
+  against it when present. Entries from V0_1 or earlier have no record and are read unanchored.
 - **An agreement is a bool, not a record.** `hasAgreement` is one slot read; the human-readable history is the log.
 - **`onlySafe`** is `msg.sender == safe`, and `safe` is a storage address, not an immutable — an upgrade
   that never touches it leaves it fixed.

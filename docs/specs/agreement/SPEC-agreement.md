@@ -2,7 +2,7 @@
 
 Read against: `~/code/polyphony/whitepaper/agreement.md` (2026-10-29).
 
-Branch: [publication/SPEC-publication-agreements](../publication/SPEC-publication-agreements.md) — the contract as built (`S2SPublicationModuleV0_1`), offer/agreement/retract, the version log.
+Branch: [publication/SPEC-publication-agreements](../publication/SPEC-publication-agreements.md) — the contract as built (`S2SPublicationModuleV0_2`), offer/agreement/retract, the version log.
 
 An agreement is the whole of what makes a manuscript published. It names one manuscript, it records
 an author and a publication, it carries the publication's permission and the division of any revenue,
@@ -60,7 +60,7 @@ including one made through the protocol's governance, MAY make a manuscript usab
 
 # This implementation
 
-Read against `src/publication/contracts/src/S2SPublicationModuleV0_1.sol`,
+Read against `src/publication/contracts/src/S2SPublicationModuleV0_2.sol`,
 `src/shared/src/gates`, `src/press/actions/src/render/main.ts`,
 `src/press/actions/src/update/verify.ts`.
 
@@ -72,10 +72,11 @@ Read against `src/publication/contracts/src/S2SPublicationModuleV0_1.sol`,
   agreement: `Version` is the log's record and `Entry` a read view of the latest version and the
   author. The two lists are the only enumerators of agreements and offers. An agreement ended by
   `retract` leaves a third thing the module knows: `_ended[genesis]`, read by `hasEnded`.
-- **Offering and accepting are one call each.** `makeOffer(genesis, cid)` appends a version and then
-  decides: the publication's own safe, or a trusted author, strikes the agreement immediately; anyone
-  else leaves the manuscript as an offer. `admit(genesis)` turns an offer into an agreement, and there
-  is no alias for it in this build.
+- **Offering and accepting are one call each.** `makeOffer(genesis, objectId, cid)` appends a version,
+  records its `objectId`, and then decides: the publication's own safe, or a trusted author, strikes
+  the agreement immediately; anyone else leaves the manuscript as an offer. `admit(genesis)` turns an
+  offer into an agreement, and there is no alias for it in this build. `getLatestObjectId(genesis)`
+  reads the latest version's recorded id only; there is no per-index getter.
 - **Two verbs remove an agreement, and only `retract` marks the end.** `reject(genesis)` is the
   publication's verb: `onlySafe`. On an agreement it removes the agreement and returns the work to
   the offers, so `hasAgreement` answers false and the Safe can admit it again; on an offer it

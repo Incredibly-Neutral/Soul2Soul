@@ -57,5 +57,5 @@ either is free or it is not.
 - `verifyPathAvailable` — the page already at the path carries no agreement, or belongs to the same genesis.
 - `verifyRevocable` — the page being removed carries no agreement, so removing it repairs the site rather than taking a live manuscript down.
 
-The module is `src/publication/contracts/src/S2SPublicationModuleV0_1.sol`, the drafts log
+The module is `src/publication/contracts/src/S2SPublicationModuleV0_2.sol`, the drafts log
 `src/author/contracts/src/DraftsModuleV2.sol`, and the gates `src/shared/src/gates/`.

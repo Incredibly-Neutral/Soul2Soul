@@ -91,8 +91,9 @@ Everything else a reader needs lives outside this folder, and mostly inside the 
   agreement. The genesis record and the append are the authorisation: `authorOf` names the author,
   and the append is the Safe's transaction. The ingredients are on the page and on the ledger; there is no fourth thing to fetch.
 - **The version's digest is on the ledger in V0_2.** The publication module records the `objectId`
-  of each appended version; the press checks the fetched item against it. Entries appended before
-  V0_2 have no recorded `objectId`.
+  of each appended version, and `getLatestObjectId(genesis)` returns only the latest version's id
+  (there is no per-index getter). The press checks the latest fetched item against it. Entries
+  appended before V0_2 have no recorded `objectId`.
 - **Currency** is decided by the name alone. A page from an older build can carry a valid press
   signature and an author the ledger still records and still not be what the name points to — which
   is the reason READER-2 comes before READER-3 in practice.
@@ -131,9 +132,10 @@ Everything else a reader needs lives outside this folder, and mostly inside the 
   the note above; no code performs them. The author pointer is a chain read, not a signature check:
   a page can name a Safe that `authorOf(genesis)` does not return.
 - **Old versions are unanchored; new appends are not.** `S2SPublicationModuleV0_2` records each
-  appended version's `objectId` (`makeOffer(genesis, objectId, cid)`, `getLatestObjectId(genesis)`),
-  so the press refuses a fetched item whose `objectId` does not equal the record for the version it
-  read. The old first-version genesis anchor is gone: it wrongly refused a note created in one
+  appended version's `objectId` (`makeOffer(genesis, objectId, cid)`), and
+  `getLatestObjectId(genesis)` returns only the latest version's id (no per-index getter). The press
+  anchors the latest entry it reads and refuses a fetched item whose `objectId` does not equal the
+  record for that version. The old first-version genesis anchor is gone: it wrongly refused a note created in one
   publication and later offered to another. An entry written before V0_2, or on a module that has not
   upgraded, has no recorded objectId and is read unanchored; the gap is closed for new appends only,
   and old entries remain unanchored until their next append. A reader still has no verifier for

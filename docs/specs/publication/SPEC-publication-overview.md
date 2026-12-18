@@ -52,7 +52,8 @@ write itself. Everything a holder does is a Safe transaction; everything a reade
 
 The current build is `S2SPublicationModuleV0_2`: it keeps the `S2S Publication Module` name, sets
 `VERSION()` to `0.2`, and extends V0_1's storage with `versionObjectIds`, written at
-`makeOffer(genesis, objectId, cid)` and read through `getLatestObjectId(genesis)`. Its factory,
+`makeOffer(genesis, objectId, cid)` and read through `getLatestObjectId(genesis)`, which answers
+only the latest version's recorded id (there is no per-index getter). Its factory,
 `S2SPublicationModulesFactoryV0_1`, deploys both kinds behind one proxy at an address derived from
 `(factory, safe, kind)`; the implementation is approved per kind, and the module reads its factory from
 an immutable constructor argument rather than a slot. Existing V0_1 proxies upgrade in place to V0_2
@@ -118,9 +119,10 @@ The whole surface, in one table. `onlySafe` is `msg.sender == safe`.
 - **One decision, one genesis.** `genesisAuthor` is written once and never changes; a work's identity and
   its owner are the same fact.
 - **An agreement is a bool.** Membership is the state; the version log is the history; nothing is deleted.
-- **The objectId record is per version.** V0_2 records each appended version's `objectId`; the press
-  checks the fetched item against it when present. Old entries have no recorded `objectId` and are
-  unanchored until their next append.
+- **The objectId record is per version.** V0_2 records each appended version's `objectId`, but only
+  `getLatestObjectId(genesis)` reads it, for the latest version. The press checks the latest fetched
+  item against it when present. Old entries have no recorded `objectId` and are unanchored until
+  their next append.
 
 ## Where the code wins over the folded specs
 

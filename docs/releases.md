@@ -38,8 +38,9 @@ reads it, and the next release is judged against the last release rather than ag
   ([d5771c19](https://github.com/Incredibly-Neutral/Soul2Soul/commit/d5771c19),
   [548facea](https://github.com/Incredibly-Neutral/Soul2Soul/commit/548facea)).
 - New `S2SPublicationModuleV0_2` keeps the `S2S Publication Module` name and sets `VERSION()` to
-  `0.2`, records each appended version's `objectId` (`makeOffer(genesis, objectId, cid)`,
-  `getLatestObjectId(genesis)`), and removes the first-version genesis anchor. Existing publication
+  `0.2`, records each appended version's `objectId` (`makeOffer(genesis, objectId, cid)`),
+  exposes only the latest version's recorded id through `getLatestObjectId(genesis)`, and removes the
+  first-version genesis anchor. Existing publication
   proxies upgrade in place through their Safe; no new publication is needed, and old versions have
   no recorded id and render unanchored until their next append. The contract change needs an
   implementation deploy, factory approval and a Safe upgrade per publication.
