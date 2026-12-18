@@ -1,6 +1,6 @@
 // src/lib/safe-integration.ts
 import { Abi_S2SRecordsModuleV0_1 } from '@s2s/publication-contracts/abis/S2SRecordsModuleV0_1';
-import { Abi_S2SPublicationModuleV0_1 } from '@s2s/publication-contracts/abis/S2SPublicationModuleV0_1';
+import { Abi_S2SPublicationModuleV0_2 } from '@s2s/publication-contracts/abis/S2SPublicationModuleV0_2';
 
 import { toBytes32Id } from '@s2s/soul2soul-shared';
 import {
@@ -170,7 +170,7 @@ export class SafeIntegration {
         publicationModule = moduleWrapper(
           publicationModule,
           publicationAddress,
-          Abi_S2SPublicationModuleV0_1,
+          Abi_S2SPublicationModuleV0_2,
           provider,
           isListed,
           wasListed,
@@ -352,7 +352,7 @@ export class SafeIntegration {
     if (publicationModule && !this.publicationModule) {
       this.publicationModule = new window.ethers.Contract(
         publicationModule,
-        Abi_S2SPublicationModuleV0_1,
+        Abi_S2SPublicationModuleV0_2,
         this.getProvider(),
       );
       if (this.safeInfo) this.safeInfo.s2sPublication = publicationModule;
@@ -451,13 +451,14 @@ export class SafeIntegration {
 
   // ===== PUBLICATION MODULE — AGREEMENTS & OFFERS =====
 
-  async makeOffer(genesis: string, cid: string): Promise<void> {
+  async makeOffer(genesis: string, objectId: string, cid: string): Promise<void> {
     if (!this.safeSdk) {
       throw new Error('Safe SDK not initialized');
     }
     const publicationModule = this.requirePublicationModule();
     const txData = publicationModule.interface.encodeFunctionData('makeOffer', [
       toBytes32Id(genesis),
+      toBytes32Id(objectId),
       cid,
     ]);
     await this.safeSdk.txs.send({

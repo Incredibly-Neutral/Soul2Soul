@@ -136,8 +136,8 @@ const mkArchive = (item: unknown): Archive => ({
   items: { [GENESIS]: { cid: CID, item } as any },
 });
 
-/** Answer both chain reads the two paths make (getLatest for one, getAgreements for all). */
-const mockChain = (entry: Entry, versionCount = 2): void => {
+/** Answer the chain reads the two paths make, including the recorded objectId anchor. */
+const mockChain = (entry: Entry, anchorObjectId?: string | null): void => {
   vi.mocked(evmRead).mockImplementation((async (
     _chain: unknown,
     _module: unknown,
@@ -146,7 +146,9 @@ const mockChain = (entry: Entry, versionCount = 2): void => {
   ) => {
     if (method === 'getAgreements') return [entry];
     if (method === 'getLatest') return entry;
-    if (method === 'getVersionCount') return versionCount;
+    if (method === 'getLatestObjectId') {
+      return anchorObjectId ?? '0x' + '00'.repeat(32);
+    }
     throw new Error(`unexpected chain read: ${method}`);
   }) as never);
 };
@@ -162,9 +164,9 @@ const mockChain = (entry: Entry, versionCount = 2): void => {
 const readDirect = async (
   item: unknown,
   entry: Entry = mkEntry(),
-  versionCount = 2,
+  anchorObjectId?: string | null,
 ): Promise<{ served: boolean; code: string | null; cause: 'integrity' | 'unavailable' | null }> => {
-  mockChain(entry, versionCount);
+  mockChain(entry, anchorObjectId);
   vi.mocked(catFile).mockResolvedValue(JSON.stringify(item));
   try {
     const body = await fetchById(GENESIS, PUBLICATION, [], GATEWAY);
@@ -186,8 +188,10 @@ const readDirect = async (
 const readArchive = (
   item: unknown,
   entry: Entry = mkEntry(),
+  anchorObjectId?: string | null,
 ): { served: boolean; code: string | null; needsFetch: number } => {
-  const { fresh, needsFetch, integrityIssues } = reconcile([entry], mkArchive(item));
+  const anchors = new Map([[entry.genesis, anchorObjectId ?? undefined]]);
+  const { fresh, needsFetch, integrityIssues } = reconcile([entry], mkArchive(item), anchors);
   return {
     served: fresh.has(GENESIS),
     code: integrityIssues[0]?.code ?? null,
@@ -196,9 +200,13 @@ const readArchive = (
 };
 
 /** Both doors, for one item. */
-const both = async (item: unknown, entry: Entry = mkEntry()) => ({
-  direct: await readDirect(item, entry),
-  archive: readArchive(item, entry),
+const both = async (
+  item: unknown,
+  entry: Entry = mkEntry(),
+  anchorObjectId?: string | null,
+) => ({
+  direct: await readDirect(item, entry, anchorObjectId),
+  archive: readArchive(item, entry, anchorObjectId),
 });
 
 beforeEach(() => {
@@ -233,9 +241,8 @@ describe('parity: the two read paths agree about the same item', () => {
     expect(archive.needsFetch).toBe(1);
   });
 
-  it('RESIDUAL: a stolen author + attacker body is served when objectId is not anchored', async () => {
-    // A later version's objectId is self-asserted: the ledger records the
-    // genesis, not the per-item digest. A gateway can therefore substitute a
+  it('RESIDUAL: a stolen author + attacker body is served when the chain records no objectId anchor', async () => {
+    // An old module records no objectId, so a gateway can substitute a
     // self-consistent blob under the real author's name. This pins the hole.
     const item = mkItem({
       author: AUTHOR.address,
@@ -246,12 +253,43 @@ describe('parity: the two read paths agree about the same item', () => {
     expect(direct.served).toBe(true);
     expect(archive.served).toBe(true);
     expect(inspectItemIntegrity(item, AUTHOR.address).level).toBe('verified');
+  });
 
-    // The same attack, now on a first version: the anchor catches it because
-    // the item's objectId is not the genesis.
-    const anchored = await readDirect(item, mkEntry(), 1);
-    expect(anchored.served).toBe(false);
-    expect(anchored.code).toBe('objectid-anchor-mismatch');
+  it('a recorded objectId catches a substituted item on both doors', async () => {
+    const item = mkItem({
+      author: AUTHOR.address,
+      bodyObject: { title: 'pwned', slug: 'pwned', content: 'PWNED' },
+    });
+    const recorded = '0x' + 'aa'.repeat(32);
+
+    const { direct, archive } = await both(item, mkEntry(), recorded);
+
+    expect(direct.served).toBe(false);
+    expect(direct.code).toBe('objectid-anchor-mismatch');
+    expect(archive.served).toBe(false);
+    expect(archive.code).toBe('objectid-anchor-mismatch');
+    expect(archive.needsFetch).toBe(1);
+  });
+
+  it('a cross-publication first version with objectId != genesis PASSES when chain recorded that objectId', async () => {
+    const item = mkItem();
+    expect(item.objectId).not.toBe(GENESIS);
+
+    const { direct, archive } = await both(item, mkEntry(), item.objectId);
+
+    expect(direct.served).toBe(true);
+    expect(archive.served).toBe(true);
+    expect(archive.code).toBeNull();
+    expect(archive.needsFetch).toBe(0);
+  });
+
+  it('an entry with no recorded objectId skips the anchor check on both doors', async () => {
+    const item = mkItem({ objectId: '0x' + '99'.repeat(32) });
+    const { direct, archive } = await both(item, mkEntry(), null);
+
+    expect(direct.served).toBe(false); // objectId digest mismatch still refuses
+    expect(direct.code).toBe('objectid-mismatch');
+    expect(archive.code).toBe('objectid-mismatch');
   });
 
   it('(c) stripped plaintextHash on a specVersion item — REFUSED by both', async () => {

@@ -216,7 +216,7 @@ describe('publish requires a listing', () => {
     await publish.run(ctx, argsFor(path));
 
     expect(order).toEqual(['listing', 'upload', 'offer']);
-    expect(makeOffer).toHaveBeenCalledWith(expect.any(String), OBJECT);
+    expect(makeOffer).toHaveBeenCalledWith(expect.any(String), expect.any(String), OBJECT);
     expect(result).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'publish', note: path }),
       expect.stringContaining(`Published ${path}`),

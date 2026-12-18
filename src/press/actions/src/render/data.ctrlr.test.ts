@@ -21,6 +21,7 @@ import {
   fetchByPublicationDetailed,
   getAgreements,
   getLatestEntry,
+  latestObjectId,
   toBody,
 } from '../libs/module.factory';
 import { expandCollection, jcs, type S2SContentItem } from '@s2s/soul2soul-shared/lit-actions';
@@ -64,6 +65,7 @@ vi.mock('../libs/module.factory', async (importOriginal) => {
     ...actual,
     getAgreements: vi.fn(),
     getLatestEntry: vi.fn(),
+    latestObjectId: vi.fn(),
     fetchByPublication: vi.fn(),
     fetchByPublicationWithSkips: vi.fn(),
     fetchByPublicationDetailed: vi.fn(),
@@ -828,6 +830,29 @@ describe('initTemplateData: post-decryption integrity', () => {
     expect(catFile).toHaveBeenCalledWith('gateway', 'cid1');
   });
 
+  it('refuses the chain fallback when getLatestObjectId returns a mismatched recorded objectId', async () => {
+    const item = mkItem('g1', { encryption: true });
+    const wrongRecorded = '0x' + '99'.repeat(32);
+    (decryptRaw as any).mockResolvedValue(decryptedRaw(PLAIN));
+    (getLatestEntry as any).mockResolvedValue(mkEntry('g1', 'cid1'));
+    (catFile as any).mockResolvedValue(JSON.stringify(item));
+    vi.mocked(latestObjectId).mockResolvedValueOnce(wrongRecorded);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const data = await runInit(encBody({ plaintextHash: undefined, cid: 'cid1' }));
+
+    expect(data.content).toBe('content-g1');
+    expect(item.objectId).not.toBe(wrongRecorded);
+    expect(vi.mocked(latestObjectId)).toHaveBeenCalledWith('g1', 'module', ['rpc']);
+    expect(getLatestEntry).toHaveBeenCalledWith('g1', 'module', ['rpc']);
+    expect(catFile).toHaveBeenCalledWith('gateway', 'cid1');
+    const warnings = warn.mock.calls.map((c) => String(c[0])).join(' ');
+    expect(warnings).toContain('objectid-anchor-mismatch');
+    expect(warnings).toContain('recorded objectId');
+    expect(warnings).toContain('could not be verified');
+    warn.mockRestore();
+  });
+
   it('refuses the chain fallback when the deal advanced past the rendered cid', async () => {
     // The chain's hash belongs to the NEXT version of the content. Comparing it
     // against THIS body would fail a good body (or validate it against a hash it
@@ -1336,6 +1361,40 @@ describe('fetchCollections: archive read-path integrity', () => {
     expect(result.skips).toEqual([]);
     // no drift refetch: only the archive cat happened
     expect(catFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('anchors both the archived item and the drift refetch to the recorded objectId', async () => {
+    const deals = [mkEntry('g1', 'cid1')];
+    const honest = mkItem('g1');
+    const wrong = '0x' + '99'.repeat(32);
+    vi.mocked(latestObjectId).mockResolvedValueOnce(wrong);
+    (catFile as any)
+      .mockResolvedValueOnce(mkArchiveJson({ g1: { cid: 'cid1', item: honest } }))
+      .mockResolvedValueOnce(JSON.stringify(honest));
+    (getAgreements as any).mockResolvedValue(deals);
+
+    const tpl = { collections: [{ slug: 'posts' }] } as any;
+    const result = await fetchCollections(tpl, 'module', ['rpc'], 'gateway', 'archiveCid');
+
+    expect(latestObjectId).toHaveBeenCalledWith('g1', 'module', ['rpc']);
+    expect(result.collections.posts).toEqual([]);
+    expect(result.skips).toHaveLength(2);
+    expect(result.skips[0].reason).toMatch(/^integrity\(objectid-anchor-mismatch\): /);
+    expect(result.skips[1].reason).toMatch(/^integrity\(objectid-anchor-mismatch\): refetched item rejected/);
+  });
+
+  it('serves an archive item and refetch when the recorded objectId matches', async () => {
+    const deals = [mkEntry('g1', 'cid1')];
+    const honest = mkItem('g1');
+    vi.mocked(latestObjectId).mockResolvedValueOnce(honest.objectId);
+    (catFile as any).mockResolvedValueOnce(mkArchiveJson({ g1: { cid: 'cid1', item: honest } }));
+    (getAgreements as any).mockResolvedValue(deals);
+
+    const tpl = { collections: [{ slug: 'posts' }] } as any;
+    const result = await fetchCollections(tpl, 'module', ['rpc'], 'gateway', 'archiveCid');
+
+    expect(result.collections.posts).toEqual([toBody(deals[0] as any, honest)]);
+    expect(result.skips).toEqual([]);
   });
 
   it('serves a LEGACY archive item without plaintextHash (unverifiable, not invalid)', async () => {

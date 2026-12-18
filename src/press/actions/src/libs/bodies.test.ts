@@ -73,6 +73,7 @@ const serve = (item: unknown): void => {
   ) => {
     if (method === 'getAgreements') return [entry];
     if (method === 'getLatest') return entry;
+    if (method === 'getLatestObjectId') return '0x' + '00'.repeat(32);
     throw new Error(`unexpected chain read: ${method}`);
   }) as never);
   vi.mocked(catFile).mockResolvedValue(JSON.stringify(item));

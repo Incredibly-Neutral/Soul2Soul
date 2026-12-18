@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { Abi_S2SPublicationModuleV0_1 } from '@s2s/publication-contracts/abis/S2SPublicationModuleV0_1';
+import { Abi_S2SPublicationModuleV0_2 } from '@s2s/publication-contracts/abis/S2SPublicationModuleV0_2';
 import { Abi_S2SRecordsModuleV0_1 } from '@s2s/publication-contracts/abis/S2SRecordsModuleV0_1';
 import { toBytes32Id } from '@s2s/soul2soul-shared';
 import {
@@ -278,7 +278,7 @@ describe('initialize — module discovery through the module factory', () => {
   it('binds the publication and records ABIs', async () => {
     const si = await initInstance();
     expect(si.hasPublicationModule()).toBe(true);
-    expect(boundAbi(P_ADDR)).toEqual(Abi_S2SPublicationModuleV0_1);
+    expect(boundAbi(P_ADDR)).toEqual(Abi_S2SPublicationModuleV0_2);
     expect(boundAbi(R_ADDR)).toEqual(Abi_S2SRecordsModuleV0_1);
   });
 
@@ -468,7 +468,7 @@ describe('initialize — module discovery through the module factory', () => {
     await si.adoptModules(ADOPTED_RECORDS, ADOPTED_PUB);
 
     expect(boundAbi(ADOPTED_RECORDS)).toEqual(Abi_S2SRecordsModuleV0_1);
-    expect(boundAbi(ADOPTED_PUB)).toEqual(Abi_S2SPublicationModuleV0_1);
+    expect(boundAbi(ADOPTED_PUB)).toEqual(Abi_S2SPublicationModuleV0_2);
     expect(pub.NAME).not.toHaveBeenCalled();
   });
 
@@ -655,13 +655,15 @@ describe('readIsModuleEnabled — standard Safe module check', () => {
 });
 
 describe('publication mutations — makeOffer / admit / reject / whitelists', () => {
-  it('makeOffer encodes the bytes32 genesis + cid and proposes to the publication module', async () => {
+  it('makeOffer encodes the bytes32 genesis + objectId + cid and proposes to the publication module', async () => {
     const si = await initInstance();
     const genesis = `0x${'a'.repeat(64)}`;
-    await si.makeOffer(genesis, 'bafyCid');
+    const objectId = `0x${'c'.repeat(64)}`;
+    await si.makeOffer(genesis, objectId, 'bafyCid');
 
     expect(pub.interface.encodeFunctionData).toHaveBeenCalledWith('makeOffer', [
       toBytes32Id(genesis),
+      toBytes32Id(objectId),
       'bafyCid',
     ]);
     expect(sdk.txsSend).toHaveBeenCalledWith({
@@ -734,7 +736,7 @@ describe('publication mutations — makeOffer / admit / reject / whitelists', ()
 
   it('throws when publication methods are called without initialization', async () => {
     const si = new SafeIntegration();
-    await expect(si.makeOffer('0x', 'cid')).rejects.toThrow(/Safe SDK not initialized/);
+    await expect(si.makeOffer('0x', '0x', 'cid')).rejects.toThrow(/Safe SDK not initialized/);
     await expect(si.admit('0x')).rejects.toThrow(/Safe SDK not initialized/);
     await expect(si.reject('0x')).rejects.toThrow(/Safe SDK not initialized/);
   });
@@ -744,7 +746,7 @@ describe('publication mutations — makeOffer / admit / reject / whitelists', ()
     si.publicationModule = null;
     sdk.txsSend.mockClear();
 
-    await expect(si.makeOffer(`0x${'a'.repeat(64)}`, 'cid')).rejects.toThrow(
+    await expect(si.makeOffer(`0x${'a'.repeat(64)}`, `0x${'c'.repeat(64)}`, 'cid')).rejects.toThrow(
       'publication module not found on this Safe',
     );
     expect(sdk.txsSend).not.toHaveBeenCalled();

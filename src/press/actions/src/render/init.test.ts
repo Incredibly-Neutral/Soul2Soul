@@ -26,6 +26,7 @@ vi.mock('../libs/ipfs.factory', () => ({
 vi.mock('../libs/decrypt', () => ({ decryptRaw: vi.fn() }));
 vi.mock('../libs/module.factory', () => ({
   fetchById: vi.fn(),
+  latestObjectId: vi.fn(),
   verifyDecryptedBody: vi.fn(),
 }));
 vi.mock('../libs/protocol.factory', () => ({ getManifest: vi.fn() }));

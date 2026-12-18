@@ -11,7 +11,7 @@ import { getManifest } from '../libs/protocol.factory';
 import { RECORDS_CHAIN, RECORDS_ADDRESS } from '../libs/records';
 import { getDomainOwnerAndModules } from '../libs/ens.factory';
 import { catFile, uploadFile, decodeArchiveCid } from '../libs/ipfs.factory';
-import { getAgreements, type Entry } from '../libs/module.factory';
+import { getAgreements, latestObjectId, type Entry } from '../libs/module.factory';
 import { parseArchive, reconcile, mergeArchive, serialize } from '../libs/archive.factory';
 import { judgeRefetchedItem, type ItemIssueCode } from '../libs/item-integrity';
 import { authDigest, bindVerifyProof, canPublish } from '../libs/gates';
@@ -141,8 +141,14 @@ async function main(input: MaintainCacheInput): Promise<ActionResult<MaintainCac
 
     // Re-derive the drift: freshness oracle (getAgreements) + archive cat + reconcile.
     const deals: Entry[] = await getAgreements(publicationModule, rpcs?.L2);
+    const anchors = new Map<string, string | undefined>();
+    await Promise.all(
+      deals.map(async (deal) => {
+        anchors.set(deal.genesis, await latestObjectId(deal.genesis, publicationModule, rpcs?.L2));
+      }),
+    );
     const archive = archiveCid ? parseArchive(await catFile(gateway!, archiveCid)) : null;
-    const { needsFetch, integrityIssues } = reconcile(deals, archive);
+    const { needsFetch, integrityIssues } = reconcile(deals, archive, anchors);
     trace.push({
       cache: 'reconcile',
       deals: deals.length,
@@ -193,7 +199,13 @@ async function main(input: MaintainCacheInput): Promise<ActionResult<MaintainCac
           );
           return;
         }
-        const verdict = judgeRefetchedItem(item, entry.author, entry.genesis, entry.cid);
+        const verdict = judgeRefetchedItem(
+          item,
+          entry.author,
+          entry.genesis,
+          entry.cid,
+          anchors.get(entry.genesis),
+        );
         if (!verdict.usable) {
           console.warn(
             `[maintain-cache] refusing to cache ${entry.genesis} (${entry.cid}): ${verdict.integrity.code}`,

@@ -3,7 +3,7 @@ import { newPublicationSafe } from "./new";
 
 import { getPublicationMultiSig } from "./ens";
 import { S2SPublication, safeAbi, isPublicationModuleName } from "@s2s/soul2soul-shared";
-import { S2SPublicationModuleV2 } from "@s2s/publication-contracts"
+import { S2SPublicationModuleV0_2 } from "@s2s/publication-contracts"
 import { toBytes32Id } from '@s2s/soul2soul-shared'; 
 
 const L1 = "ETH_MAINNET";
@@ -19,7 +19,7 @@ export interface IPublicationSrv {
 		devRepository: string,
 		commit: string,
 	) => void;
-	makeOffer: (genesis: string, cid: string) => Promise<any>;
+	makeOffer: (genesis: string, objectId: string, cid: string) => Promise<any>;
 	retract: (genesis: string) => Promise<any>;
 	getMultiSig: () => Promise<string>;
 	publicationModule: string
@@ -171,12 +171,12 @@ export class PublicationService implements IPublicationSrv{
 
 	
 
-	async makeOffer(genesis: string, cid: string) {
+	async makeOffer(genesis: string, objectId: string, cid: string) {
 	  return await this.main.oxo.ctrlr.account[L2].genericTx(
 	    this.publicationModule,
-	    JSON.stringify(S2SPublicationModuleV2),
+	    JSON.stringify(S2SPublicationModuleV0_2),
 	    "makeOffer",
-	    [toBytes32Id(genesis), cid],
+	    [toBytes32Id(genesis), toBytes32Id(objectId), cid],
 	    false,
 	  );
 	}
@@ -194,7 +194,7 @@ export class PublicationService implements IPublicationSrv{
 	async retract(genesis: string) {
 	  return await this.main.oxo.ctrlr.account[L2].genericTx(
 	    this.publicationModule,
-	    JSON.stringify(S2SPublicationModuleV2),
+	    JSON.stringify(S2SPublicationModuleV0_2),
 	    "retract",
 	    [toBytes32Id(genesis)],
 	    false,

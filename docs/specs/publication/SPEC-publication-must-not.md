@@ -30,22 +30,24 @@
 > **Test coverage:** the audited branches carry 83 cases: 39 in
 > `S2SPublicationModuleV4Create2Factory.test.ts`, 16 in `S2SPublicationModuleV3Factory.test.ts`, 9 in
 > `S2SPublicationModuleV4.test.ts`, 15 in `S2SPublicationModuleV5.test.ts`, and 4 in
-> `implementation-gate.test.ts`. This checkout's build carries 23: 5 in
+> `implementation-gate.test.ts`. The 2026-11-15 V0_1 checkout carried 23: 5 in
 > `S2SPublicationModuleV0_1.test.ts`, 11 in `S2SPublicationModulesFactoryV0_1.test.ts`, 3 in
 > `S2SRecordsModuleV0_1.test.ts`, and 4 in `implementation-gate.test.ts`, which covers the deploy
 > script's `hasUpgradeGate` pre-check; the factory's `setImplementation` gate is covered in
-> `S2SPublicationModulesFactoryV0_1.test.ts`. These are the tests present in this checkout; they do not
+> `S2SPublicationModulesFactoryV0_1.test.ts`. The V0_2 build adds 5 cases in
+> `S2SPublicationModuleV0_2.test.ts`. These were the tests present in that checkout; they do not
 > prove each row below. Rows that cite a code line and no test name are unproven by a suite, and say
 > so. A row marked `[GAP]` is a claim the code does not enforce.
 >
 > **Scope on this checkout.** None of `S2SPublicationModuleV2` through `V5` is in this tree; the
 > audited generation lives on `origin/agent/v5-immutable-factory` and `agent/c2-integration`. This
-> tree's build is `S2SPublicationModuleV0_1` with `S2SPublicationModulesFactoryV0_1`. The
-> state-machine and read rows below apply to it. The Factory rows are stated against
+> tree's current build is `S2SPublicationModuleV0_2` over `S2SPublicationModulesFactoryV0_1`;
+> `S2SPublicationModuleV0_1` is its predecessor. The state-machine and read rows below apply to
+> the publication module. The Factory rows are stated against
 > `S2SPublicationModuleV3Factory` and its successors, and the current factory differs: one
 > kind-keyed `createModule(safe, kind, params)`, one approval set per kind, and no
 > `createModuleEmpty`. Read those rows as the audited generation's, not as claims about this build.
-> `no-stranded-v2-or-v3-publication` has no V0_1 analogue. Line cites in a row are to the audited
+> `no-stranded-v2-or-v3-publication` has no V0 analogue. Line cites in a row are to the audited
 > generation, not to this build, and the V2/V3 history in the rows is that generation's.
 
 ---
@@ -97,9 +99,9 @@ cleared. `retract` makes exactly two writes: the flag, and the tombstone on the 
 act alone; no author can let themselves in.
 Mechanism: `admit` and `reject` are `onlySafe` (`:240`, `:277`); in the audited generation
 `acceptOffer` is a deprecated alias that goes through `admit` and carries the same modifier (`:249`),
-and the V0_1 build in this tree has no alias. Evidence: `onlySafe` reverts
+and the V0_2 build in this tree has no alias. Evidence: `onlySafe` reverts
 `OnlySafe()` at `:155-157`; the app binds a module by its KIND, not by a probed version: the
-publication kind gets `S2SPublicationModuleV0_1` and is called `admit`/`reject` by name
+publication kind gets `S2SPublicationModuleV0_2` and is called `admit`/`reject` by name
 (`src/publication/safe-app/src/lib/safe-integration.ts`, `moduleWrapper`), tested in
 `src/publication/safe-app/tests/lib/safe-integration.test.ts`: the kind picks the bound ABI, and
 "never probes NAME(): the kind, not a string, decides the ABI".

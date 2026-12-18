@@ -1,7 +1,7 @@
 /**
  * Deploy one implementation for S2SPublicationModulesFactoryV0_1.
  *
- * `--kind publication` deploys S2SPublicationModuleV0_1, `--kind records` deploys
+ * `--kind publication` deploys S2SPublicationModuleV0_2, `--kind records` deploys
  * S2SRecordsModuleV0_1, and the default is publication. Both take
  * `(factory, protocolSafe)` as constructor arguments but keep only the factory:
  * the safe is read once, compared with the factory's own `protocolSafe()`, and
@@ -78,7 +78,7 @@ type KindName = 'publication' | 'records';
 
 const KINDS: Record<KindName, { contract: string; label: string; env: string }> = {
   publication: {
-    contract: 'S2SPublicationModuleV0_1',
+    contract: 'S2SPublicationModuleV0_2',
     label: 's2s.module.publication',
     env: 'PUBLICATION_IMPLEMENTATION_ADDRESS',
   },

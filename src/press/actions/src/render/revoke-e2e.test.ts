@@ -67,6 +67,7 @@ vi.mock('../libs/evm', () => ({
 vi.mock('../libs/module.factory', () => ({
   fetchById: vi.fn(),
   getLatestEntry: vi.fn(),
+  latestObjectId: vi.fn(),
   readItemByEntry: vi.fn(),
   getVersion: vi.fn(),
   toBody: vi.fn(),

@@ -10,7 +10,7 @@ import { getManifest } from '../libs/protocol.factory';
 import { RECORDS_CHAIN, RECORDS_ADDRESS } from '../libs/records';
 import { getDomainOwnerAndModules } from '../libs/ens.factory';
 import { catFile } from '../libs/ipfs.factory';
-import { getAgreements } from '../libs/module.factory';
+import { getAgreements, latestObjectId } from '../libs/module.factory';
 import { parseArchive, reconcile } from '../libs/archive.factory';
 import { authDigest, bindVerifyProof, canReset } from '../libs/gates';
 import { requireFields, setRpcAuth } from '../libs/helpers';
@@ -119,7 +119,13 @@ async function main(input: RepointArchiveInput): Promise<ActionResult<RepointArc
     try {
       const archive = parseArchive(await catFile(gateway!, archiveCid));
       deals = await getAgreements(publicationModule, rpcs?.L2);
-      const rc = reconcile(deals, archive);
+      const anchors = new Map<string, string | undefined>();
+      await Promise.all(
+        deals.map(async (deal: any) => {
+          anchors.set(deal.genesis, await latestObjectId(deal.genesis, publicationModule, rpcs?.L2));
+        }),
+      );
+      const rc = reconcile(deals, archive, anchors);
       needsFetch = rc.needsFetch;
       // A seed archive containing a forged/tampered entry is REJECTED as a
       // distinct failure from "incomplete": the two need different operator

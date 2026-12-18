@@ -113,7 +113,7 @@ const KINDS: Record<Hex, KindInfo> = {
   [keccak256(stringToHex('s2s.module.publication'))]: {
     label: 'publication',
     env: 'PUBLICATION_IMPLEMENTATION_ADDRESS',
-    artifact: 'S2SPublicationModuleV0_1',
+    artifact: 'S2SPublicationModuleV0_2',
   },
   [keccak256(stringToHex('s2s.module.records'))]: {
     label: 'records',
