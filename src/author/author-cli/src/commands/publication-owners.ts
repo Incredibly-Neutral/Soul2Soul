@@ -404,7 +404,7 @@ async function runAdd(
     const reasons = failures
       .map(({ chain, error }) => `${CHAIN_LABEL[chain]}: ${errorText(error)}`)
       .join('; ');
-    const landed = targeted.filter((chain) => byChain[chain] !== undefined);
+    const landed = targeted.filter((chain) => byChain[chain]?.changed ?? false);
     const note =
       landed.length > 0
         ? `; the other chain may have changed (${landed.map((chain) => CHAIN_LABEL[chain]).join(', ')})`

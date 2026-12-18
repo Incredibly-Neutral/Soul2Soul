@@ -847,6 +847,30 @@ describe('publication owners add', () => {
     expect(findRow().owners.l1).toEqual([SAFE]);
     expect(findRow().owners.l2).toEqual([SAFE, OWNER]);
   });
+
+  it('omits the may-have-changed note when the other chain was an unchanged no-op', async () => {
+    upsertPublication(record());
+    const sink = capture();
+    const state = chainStates({
+      l2: { owners: [SAFE, OWNER], threshold: 2n },
+    });
+    const h = harness({
+      onTx: (chain) => {
+        if (chain === 'l1') throw new Error('l1 bundler refused');
+      },
+    });
+
+    const failure = await rejection(run(['add', OWNER], context(sink, state), h.seams));
+
+    expect(failure).toBeInstanceOf(CliError);
+    expect((failure as CliError).message).toContain('l1');
+    expect((failure as CliError).message).toContain('l1 bundler refused');
+    expect((failure as CliError).message).not.toContain('may have changed');
+    expect(h.calls).toHaveLength(1);
+    expect(h.calls[0]?.chain).toBe('l1');
+    expect(findRow().owners.l1).toEqual([SAFE]);
+    expect(findRow().owners.l2).toEqual([SAFE, OWNER]);
+  });
 });
 
 describe('openPublicationRunner chain selection', () => {
