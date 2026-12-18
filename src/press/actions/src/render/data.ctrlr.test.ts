@@ -830,6 +830,29 @@ describe('initTemplateData: post-decryption integrity', () => {
     expect(catFile).toHaveBeenCalledWith('gateway', 'cid1');
   });
 
+  it('refuses the chain fallback when getLatestObjectId returns a mismatched recorded objectId', async () => {
+    const item = mkItem('g1', { encryption: true });
+    const wrongRecorded = '0x' + '99'.repeat(32);
+    (decryptRaw as any).mockResolvedValue(decryptedRaw(PLAIN));
+    (getLatestEntry as any).mockResolvedValue(mkEntry('g1', 'cid1'));
+    (catFile as any).mockResolvedValue(JSON.stringify(item));
+    vi.mocked(latestObjectId).mockResolvedValueOnce(wrongRecorded);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const data = await runInit(encBody({ plaintextHash: undefined, cid: 'cid1' }));
+
+    expect(data.content).toBe('content-g1');
+    expect(item.objectId).not.toBe(wrongRecorded);
+    expect(vi.mocked(latestObjectId)).toHaveBeenCalledWith('g1', 'module', ['rpc']);
+    expect(getLatestEntry).toHaveBeenCalledWith('g1', 'module', ['rpc']);
+    expect(catFile).toHaveBeenCalledWith('gateway', 'cid1');
+    const warnings = warn.mock.calls.map((c) => String(c[0])).join(' ');
+    expect(warnings).toContain('objectid-anchor-mismatch');
+    expect(warnings).toContain('recorded objectId');
+    expect(warnings).toContain('could not be verified');
+    warn.mockRestore();
+  });
+
   it('refuses the chain fallback when the deal advanced past the rendered cid', async () => {
     // The chain's hash belongs to the NEXT version of the content. Comparing it
     // against THIS body would fail a good body (or validate it against a hash it
