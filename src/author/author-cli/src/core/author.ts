@@ -514,6 +514,13 @@ export async function authorWrite(
     identityUpdates.genesis = objectId;
     identityUpdates.author = author.address;
   }
+  // Freeze the slug on the first write. Without a stored frontmatter value the
+  // parser derived one from the title (or filename); writing it back pins it so
+  // a later title change keeps the same URL. An existing non-empty string slug
+  // is the author's and is never overwritten here.
+  if (!nonEmptyString(parsed.frontmatter['slug'])) {
+    identityUpdates.slug = parsed.slug;
+  }
   // The note may predate `creation_date`: neutralpress fills it on save, the CLI
   // never did. There is no way to recover the real first-write time from the
   // file, so an existing note is stamped with the modified time it already had
@@ -724,10 +731,11 @@ function logAppendedDraft(ctx: CliContext, draft: AppendedDraft): void {
  * On-chain offer for a CID that is already uploaded — the `offer --cid` path
  * (re-offer after a failed chain write, backfill an older revision). `offer`
  * without `--cid` goes through `authorWrite` instead: it uploads the note and
- * offers exactly those bytes. No re-upload, no render, no durability pins, no
- * frontmatter write here — but the drafts append is not skipped: offering a CID
- * appends that version to the log first, exactly as an upload would, so the log
- * cannot lag the offers it is supposed to record.
+ * offers exactly those bytes. No re-upload, no render, no durability pins —
+ * only a missing frontmatter slug is frozen before the append, as on the write
+ * path. The drafts append is not skipped: offering a CID appends that version
+ * to the log first, exactly as an upload would, so the log cannot lag the
+ * offers it is supposed to record.
  */
 export async function offerContent(
   ctx: CliContext,
@@ -794,6 +802,13 @@ export async function offerContent(
     );
   }
   warnOnAuthorMismatch(ctx, notePath, parsed.frontmatter.author, author.address);
+
+  // Freeze the slug when the note has no non-empty string frontmatter slug, the
+  // same rule as `authorWrite`: the slug this offer anchors must survive a later
+  // title edit. An existing slug is the author's and is left alone.
+  if (!nonEmptyString(parsed.frontmatter['slug'])) {
+    writeNoteFrontmatter(notePath, { slug: parsed.slug });
+  }
 
   // The log's two requirements are settled here, and the append is sent, BEFORE
   // the offer's own simulation: an offer that lands with the log a version

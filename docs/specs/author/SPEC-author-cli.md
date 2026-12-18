@@ -1765,7 +1765,7 @@ Shared field meanings:
 | `gatewayUrl` | (upload and offer) `https://ipfs.io/ipfs/<cid>` — browser-openable, from `ipfsGatewayUrl`; also the human-mode `link` line under `cid` on `upload`. |
 | `txHash` | L2 transaction hash of the on-chain action. |
 | `render` | Render descriptor: `cid` (render CID), `path`, `previewUrl`, `prodUrl`. |
-| `frontmatterWritten` | True when upload changed the note's frontmatter (`genesis`/`author`/`creation_date` on first publish, `cid`, `modified_date` and `encrypted` always). |
+| `frontmatterWritten` | True when upload changed the note's frontmatter (`genesis`/`author`/`creation_date` on first publish, `slug` when the note has no non-empty string one, `cid`, `modified_date` and `encrypted` always). |
 | `draft` | The drafts append: `module`, `genesis`, `cid`, `versionCount`, `txHash`. On `upload`, `offer` and `publish`; absent on `preview`, which records no version. |
 
 `ipfsUrl`/`gatewayUrl` are **additive scalars** on `upload` and `offer` — existing keys are unchanged, so
@@ -2319,9 +2319,9 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   command — the bytes are pinned, the log is not appended — and the retry is
   `s2s drafts append <genesis> <cid>`. It is one Safe transaction to the drafts module, so the
   running key has to meet the Safe's threshold; a Safe above it refuses before sending. The
-  frontmatter identity block (`genesis`, `author`, `creation_date`) is written before the append,
-  so a run that appends and then fails at the offer leaves a note that names its own row. `preview`
-  appends nothing: a preview is not a version.
+  frontmatter identity block (`genesis`, `author`, `creation_date`, and `slug` when the note has no
+  non-empty string one) is written before the append, so a run that appends and then fails at the
+  offer leaves a note that names its own row. `preview` appends nothing: a preview is not a version.
   It never resolves the publication (no ENS → Safe → modules lookup): the signed metadata needs
   only the name label, taken from the ENS name itself. On the **first** write-back it also stamps
   `creation_date`: neutralpress has always filled it on save, the CLI never did, and the real
@@ -2334,6 +2334,12 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   downgrade guard, both through `resolveKuboCid`) and is **deleted** on the next write-back, so a
   note never carries two CIDs naming different revisions. `cid` is not template data, so it is
   excluded from the shared `custom` bag like every other protocol key.
+  It also freezes `slug`: when the note has no non-empty string frontmatter `slug`, the write path
+  (`upload`, `publish`, and `offer` without `--cid`) writes the parsed slug back before the append,
+  and `offer --cid` writes it through `writeNoteFrontmatter` before its append. An existing
+  non-empty string slug is never overwritten, so a manually edited slug still wins and a later
+  title change keeps the stored slug; `slug` is in shared `KNOWN_FRONTMATTER_KEYS`, so it stays out
+  of the `custom` bag and cannot silently change an objectId by being stored.
   It also writes `encrypted`: the encryption state **that publish actually used**, taken from the
   flag that drove the encryptor rather than from a second read of the file, and written on every
   publish — not only when absent — so the note always states what the last publish did and editing
@@ -2449,8 +2455,8 @@ silently replacing the other. `position` defaults to the member's 1-based folder
 `postType` and `parent` inherit from the manifest when the member omits them; the signed document
 stores the member's own `tags`, and render unions them with the manifest's, deduplicated. Members
 are not signed individually and carry no objectId or proof of their own, so the write-back touches
-only the manifest: it receives `genesis`, `cid`, `author` and `creation_date`, and the member notes
-keep their frontmatter untouched. A revoke of the folder emits, for each member, a target shaped
+only the manifest: it receives `genesis`, `cid`, `author`, `creation_date` and, when absent or
+blank, `slug`; the member notes keep their frontmatter untouched. A revoke of the folder emits, for each member, a target shaped
 `{ id: '<bundle>:<key>', slug, locale, postType }`, plus the bundle itself; prep then removes the
 member pages as well as the index ([SPEC-protocol-actions](../press/SPEC-protocol-actions.md)).
 

@@ -696,6 +696,50 @@ describe('authorWrite honors frontmatter encryption', () => {
     expect(item.public.modifiedDate).not.toBe(item.public.creationDate);
   });
 
+  it('writes the derived slug to frontmatter on the first upload', async () => {
+    const path = noteWith(['title: Hello', 'encrypted: false']);
+    const { ctx, uploaded } = fakeCtx({});
+    vi.mocked(authorSafeState).mockResolvedValueOnce(FAKE_SAFE);
+
+    const result = await authorWrite(ctx, path, 'test.soul2soul.eth', opts);
+
+    expect(result.frontmatterWritten).toBe(true);
+    expect(readFileSync(path, 'utf8')).toContain('slug: hello');
+    const item = JSON.parse(uploaded[0] ?? '') as S2SContentItemV3;
+    const bodyDocument = JSON.parse(bodyForKey(item) ?? '') as {
+      slug: string;
+      custom: Record<string, unknown>;
+    };
+    expect(bodyDocument.slug).toBe('hello');
+    expect(bodyDocument.custom).toEqual({});
+  });
+
+  it('keeps an existing frontmatter slug when the title later changes', async () => {
+    const path = noteWith(['title: Hello', 'slug: pinned-slug', 'encrypted: false']);
+    const { ctx, uploaded } = fakeCtx({});
+    vi.mocked(authorSafeState).mockResolvedValue(FAKE_SAFE);
+
+    await authorWrite(ctx, path, 'test.soul2soul.eth', opts);
+    expect(readFileSync(path, 'utf8')).toContain('slug: pinned-slug');
+
+    const changed = readFileSync(path, 'utf8').replace('# Hello', '# Changed Title');
+    writeFileSync(path, changed, 'utf8');
+    await authorWrite(ctx, path, 'test.soul2soul.eth', opts);
+
+    const written = readFileSync(path, 'utf8');
+    expect(written).toContain('slug: pinned-slug');
+    expect(written).not.toContain('slug: changed-title');
+    const item = JSON.parse(uploaded[1] ?? '') as S2SContentItemV3;
+    const bodyDocument = JSON.parse(bodyForKey(item) ?? '') as {
+      title: string;
+      slug: string;
+      custom: Record<string, unknown>;
+    };
+    expect(bodyDocument.title).toBe('Changed Title');
+    expect(bodyDocument.slug).toBe('pinned-slug');
+    expect(bodyDocument.custom).toEqual({});
+  });
+
   it('signs one instant as both dates on a first publish', async () => {
     const path = noteWith(['title: Hello', 'encrypted: false']);
     const { ctx, uploaded } = fakeCtx({});
