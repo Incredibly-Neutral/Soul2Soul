@@ -154,6 +154,8 @@ export class ContentController implements IContentController {
 			ENCRYPTED_KEY,
 			LEGACY_ENCRYPTION_KEY,
 			'title',
+			// Written back on publish to freeze the path; kept out of the custom bag.
+			'slug',
 			// Public but unsigned: on the stored public part, never the body, so it
 			// must not fall into the custom bag and shift the objectId.
 			'label',
@@ -318,6 +320,14 @@ export class ContentController implements IContentController {
 				contentItem.encryption,
 				[LEGACY_ENCRYPTION_KEY],
 			);
+
+			// Freeze the slug on first publish: only when the note has no non-empty
+			// string slug, so a manual edit still wins and a title change later
+			// keeps the published path.
+			const storedSlug = cache?.frontmatter?.slug;
+			if (!(typeof storedSlug === 'string' && storedSlug.trim() !== '')) {
+				await this.updateFrontMatter(this.main.plugin.app, file, 'slug', parsed.slug);
+			}
 
 			// Store identity metadata to frontmatter (genesis publish only)
 			if (!existingGenesis) {

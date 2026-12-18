@@ -144,11 +144,15 @@ the durability tail is `ipfs.backupToProviders`, not a shared pin helper.
   an objectId, though — they already build different public parts. The CLI passes `base: parsed.slug`;
   neutralpress passes no `base` at all and the signing view fills `''`, so the same note has a
   different objectId through each host, `label` or no label.
-- **Slug override:** `content/content.ctrlr.ts:parseNote` reads `frontmatter?.slug` and uses it
-  in preference to `slug(title)`. The chosen slug propagates as `body.slug` through the pipeline
-  into the Lit render action's `createPath` (which interpolates `{slug}`). A changed `slug`
-  frontmatter therefore moves the page to a new path; the render action detects the change and
-  emits a `remove[]` entry for the old path (see next).
+- **Slug freeze and write-back:** `content/content.ctrlr.ts:parseNote` reads `frontmatter?.slug`
+  and uses it in preference to `slug(title)`; `slug` is a known frontmatter key and stays out of
+  the `custom` bag. On publish, `publishContent` writes `parsed.slug` to frontmatter under `slug`
+  as a YAML string when the note has no non-empty string `slug`, and never overwrites an existing
+  one. The stored slug therefore survives later title changes, while a manual frontmatter edit
+  still wins. The chosen slug propagates as `body.slug` through the pipeline into the Lit render
+  action's `createPath` (which interpolates `{slug}`). A changed `slug` frontmatter therefore moves
+  the page to a new path; the render action detects the change and emits a `remove[]` entry for the
+  old path (see next).
 - **`remove[]` on revoke and on a slug change:** the update action accepts
   `remove?: { path; replacedBy? }[]` to delete stale MFS paths. `revoke.ts` builds the entry from
   `revokedPathFor(slug, locale, localePaths)` and passes it to `renderCalls`, so a revocation
