@@ -126,7 +126,7 @@ beforeEach(() => {
         timestamp: 1700000000,
       });
     }
-    // Later version: objectId is not anchored to the genesis (see item-integrity).
+    if (fn === 'getLatestObjectId') return Promise.resolve('0x' + '00'.repeat(32));
     if (fn === 'getVersionCount') return Promise.resolve(2);
     if (fn === 'getVersion') return Promise.resolve({ cid: '', timestamp: 0, tombstone: false });
     if (fn === 'getText') return Promise.resolve('');

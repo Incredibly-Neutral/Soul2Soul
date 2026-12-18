@@ -42,9 +42,9 @@ import { addressOf } from './address';
 //     real deal's item, and these checks are the SOLE control on both paths.
 //     The author binding ties the blob's public name to the ledger; it does
 //     not bind the body. A self-consistent forged blob under the real author's
-//     name passes it. The body is pinned only on the direct path, and only at
-//     version 1, where the item's objectId must equal the genesis. Later
-//     versions and the archive path have no such body anchor.
+//     name passes it unless the ledger also records the version's objectId and
+//     the caller anchors the item to it (V0_2 getLatestObjectId). Old modules
+//     record no objectId, so those entries have no anchor.
 //
 // INTEGRITY — what inspectItemIntegrity() actually proves
 // ------------------------------------------------------
@@ -62,8 +62,9 @@ import { addressOf } from './address';
 //      block; on its own it does NOT bind them to the author (see 1).
 //   3. OBJECT ID: `item.objectId` must equal the EIP-712 digest of `public` —
 //      so `public` (including plaintextHash) is internally consistent, not one
-//      rewritten around a new body. The ledger does not record objectId; the
-//      digest check alone cannot prove the block is the one it stored.
+//      rewritten around a new body. Where the ledger records the version's
+//      objectId, the item is also anchored to that recorded id; an entry with
+//      no recorded id skips the anchor check.
 //
 // The item carries no author signature. Authorship is the chain record: the
 // publication module's `authorOf(genesis)` and the `Entry.author` of the append
@@ -72,12 +73,13 @@ import { addressOf } from './address';
 // within the blob; the binding ties the public author name to the ledger, not
 // the body to the author.
 //
-// FIRST VERSION ANCHOR: the ledger records the genesis id, and a genesis's
-// first item has objectId === genesis. Callers that know `getVersionCount` is 1
-// can pass the genesis as `anchorObjectId`; a first-version item whose objectId
-// is not the genesis is then refused. For later versions objectId is not
-// anchored, so a gateway that controls the bytes can still serve a forged body
-// under the real author's name.
+// ON-CHAIN OBJECTID ANCHOR: the ledger records the objectId per version. A
+// caller that reads it (module.factory latestObjectId / V0_2
+// getLatestObjectId) passes it as `anchorObjectId`; an item whose objectId
+// differs from the recorded id is refused. Entries with no recorded id (an old
+// module, or a zero/empty answer) skip the check. A first version from another
+// publication can have objectId != genesis and still passes when the chain
+// recorded exactly that objectId.
 //
 // ENCRYPTED items: their `s2s` body is ciphertext, so 2 cannot run here (they are
 // served at 'unverifiable' / 'encrypted' after 1 and 3). The PLAINTEXT is
@@ -292,11 +294,11 @@ export const inspectItemIntegrity = (
 
   const specVersion = typeof pub.specVersion === 'string' && pub.specVersion !== '';
 
-  // ── 1b. first-version objectId anchor ──
-  // Only a caller with the on-chain version count can supply this. It is the
-  // one objectId check the ledger itself supports: for version 1 the genesis
-  // id IS the item's objectId. A legacy item has no objectId to anchor; it is
-  // served as 'legacy-item' below instead of failing this check.
+  // ── 1b. on-chain objectId anchor ──
+  // The caller supplies the objectId recorded on chain for this version. An
+  // entry with no recorded id (old module / zero answer) passes no anchor and
+  // skips the check. A legacy item has no objectId to anchor; it is served as
+  // 'legacy-item' below instead of failing this check.
   if (
     specVersion &&
     typeof anchorObjectId === 'string' &&
@@ -305,7 +307,7 @@ export const inspectItemIntegrity = (
   ) {
     return mismatch(
       'objectid-anchor-mismatch',
-      `objectId ${String(it.objectId)} is not the genesis ${anchorObjectId} of a first-version item`,
+      `objectId ${String(it.objectId)} does not match the recorded objectId ${anchorObjectId} for this version`,
     );
   }
 
@@ -483,6 +485,7 @@ export const judgeRefetchedItem = (
   dealAuthor: string | null | undefined,
   genesis: string,
   cid: string,
+  anchorObjectId?: string | null,
 ): RefetchedItemVerdict => {
   if (!isValidContentItem(item)) {
     return {
@@ -494,6 +497,6 @@ export const judgeRefetchedItem = (
       },
     };
   }
-  const integrity = inspectItemIntegrity(item, dealAuthor);
+  const integrity = inspectItemIntegrity(item, dealAuthor, anchorObjectId);
   return { usable: integrity.level !== 'mismatch', integrity };
 };

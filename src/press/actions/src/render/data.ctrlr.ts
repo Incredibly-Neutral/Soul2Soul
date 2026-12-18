@@ -5,6 +5,7 @@ import {
   fetchByPublicationDetailed,
   getAgreements,
   getLatestEntry,
+  latestObjectId,
   toBody,
   verifyDecryptedBody,
   type Entry,
@@ -199,7 +200,8 @@ const resolvePlaintextHash = async (
       return null;
     }
     const item = JSON.parse(await catFile(gateway!, entry.cid));
-    const verdict = inspectItemIntegrity(item, entry.author);
+    const anchor = await latestObjectId(body.id, publicationModule, rpcs);
+    const verdict = inspectItemIntegrity(item, entry.author, anchor);
     if (verdict.level === 'mismatch') {
       throw new Error(`item failed integrity (${verdict.code}): ${verdict.reason}`);
     }
@@ -681,7 +683,13 @@ const fetchCollectionsFromArchive = async (
   }
 
   const deals = await getAgreements(publicationModule, rpcs);
-  const { fresh, needsFetch, integrityIssues } = reconcile(deals, archive);
+  const anchors = new Map<string, string | undefined>();
+  await Promise.all(
+    deals.map(async (deal) => {
+      anchors.set(deal.genesis, await latestObjectId(deal.genesis, publicationModule, rpcs));
+    }),
+  );
+  const { fresh, needsFetch, integrityIssues } = reconcile(deals, archive, anchors);
 
   // Tamper evidence reaches the CALLER, not just the action log: the same
   // `skips` channel (non-fatal `availability` entries) that reports a failed
@@ -736,7 +744,13 @@ const fetchCollectionsFromArchive = async (
       // mislabelled "retrieval failed", and a body that is not bound to the
       // author (author binding + plaintextHash + objectId) is never
       // served, even from the content-addressed cid: a cat is not authorship.
-      const verdict = judgeRefetchedItem(item, entry.author, entry.genesis, entry.cid);
+      const verdict = judgeRefetchedItem(
+        item,
+        entry.author,
+        entry.genesis,
+        entry.cid,
+        anchors.get(entry.genesis),
+      );
       if (!verdict.usable) {
         const cause = causeOf(verdict.integrity.code);
         const reason = skipReason(
