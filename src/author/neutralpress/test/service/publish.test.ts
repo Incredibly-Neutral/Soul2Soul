@@ -49,10 +49,25 @@ vi.mock('../../src/publication/filecoin', async (importOriginal) => {
 import { publishToPublication } from '../../src/publication/publish';
 import { renderCalls } from '../../src/render/render.helper';
 import { ipfsFromSettings, kuboBaseUrl } from '../../src/publication/filecoin';
-import { runFilecoinLeg } from '@s2s/soul2soul-shared';
+import { computeObjectId, runFilecoinLeg } from '@s2s/soul2soul-shared';
 import { makeMain, makeVaultFile } from '../helpers/main';
 
 const OBJECT_ID = '0x' + '3'.repeat(64);
+const PUBLIC_PART = {
+	specVersion: '2',
+	author: ('0x' + '1'.repeat(40)) as `0x${string}`,
+	postType: 'post',
+	mediaType: 'text/markdown',
+	parent: '0',
+	position: '0',
+	publication: 'acme.soul2soul.eth',
+	locale: 'en',
+	creationDate: 1700000000,
+	modifiedDate: 1700000100,
+	tags: [],
+	plaintextHash: '0x' + 'a'.repeat(64),
+};
+const VERSION_OBJECT_ID = computeObjectId(PUBLIC_PART);
 const PUBLICATION = 'acme.soul2soul.eth';
 const KUBO_URL = 'https://ipfs.transport-union.dev';
 
@@ -62,7 +77,10 @@ function makePublishMain() {
 		makeOffer: vi.fn(async () => '0xappend'),
 		getMultiSig: vi.fn(async () => '0xpub'),
 	};
-	main.content.publishContent = vi.fn(async () => ({ objectId: OBJECT_ID }));
+	main.content.publishContent = vi.fn(async () => ({
+		objectId: OBJECT_ID,
+		public: PUBLIC_PART,
+	}));
 	main.getInitializedService = vi.fn(async () => service);
 	main.oxo.ctrlr.storage.uploadToKubo = vi.fn(async () => 'QmKuboCid');
 	main.oxo.ctrlr.storage.uploadJson = vi.fn(async () => ({ rootCid: 'QmKuboCid' }));
@@ -88,12 +106,12 @@ describe('publishToPublication', () => {
 		// Sign, then upload to Kubo with the normalised gateway URL.
 		expect(main.content.publishContent).toHaveBeenCalledWith(file, 'acme');
 		expect(main.oxo.ctrlr.storage.uploadToKubo).toHaveBeenCalledWith(
-			{ objectId: OBJECT_ID },
+			{ objectId: OBJECT_ID, public: PUBLIC_PART },
 			KUBO_URL,
 		);
 
 		// On-chain append via service.makeOffer(genesis, objectId, kuboCid).
-		expect(service.makeOffer).toHaveBeenCalledWith(OBJECT_ID, OBJECT_ID, 'QmKuboCid');
+		expect(service.makeOffer).toHaveBeenCalledWith(OBJECT_ID, VERSION_OBJECT_ID, 'QmKuboCid');
 
 		// Render gate (default opts.render=true, publish=false).
 		expect(renderCalls).toHaveBeenCalledWith(
@@ -128,7 +146,7 @@ describe('publishToPublication', () => {
 			publish: false,
 		});
 
-		expect(service.makeOffer).toHaveBeenCalledWith(OBJECT_ID, OBJECT_ID, 'QmKuboCid');
+		expect(service.makeOffer).toHaveBeenCalledWith(OBJECT_ID, VERSION_OBJECT_ID, 'QmKuboCid');
 		expect(renderCalls).toHaveBeenCalledWith(
 			main,
 			PUBLICATION,
@@ -160,7 +178,7 @@ describe('publishToPublication', () => {
 
 		await publishToPublication(main, file, PUBLICATION, { render: false });
 
-		expect(service.makeOffer).toHaveBeenCalledWith(OBJECT_ID, OBJECT_ID, 'QmKuboCid');
+		expect(service.makeOffer).toHaveBeenCalledWith(OBJECT_ID, VERSION_OBJECT_ID, 'QmKuboCid');
 		expect(renderCalls).not.toHaveBeenCalled();
 		expect(main.notice).toBeInstanceOf(SpyNotice);
 		expect(SpyNotice.calls).toEqual([
@@ -184,6 +202,20 @@ describe('publishToPublication', () => {
 		expect(SpyNotice.calls).toContain('hide');
 	});
 
+	it('refuses to append when the signed item has no public part', async () => {
+		const { main, service } = makePublishMain();
+		main.content.publishContent = vi.fn(async () => ({ objectId: OBJECT_ID }));
+
+		await expect(
+			publishToPublication(main, makeVaultFile('post.md', ''), PUBLICATION),
+		).rejects.toThrow(/no public part/);
+		expect(main.oxo.ctrlr.storage.uploadToKubo).not.toHaveBeenCalled();
+		expect(service.makeOffer).not.toHaveBeenCalled();
+		expect(renderCalls).not.toHaveBeenCalled();
+		expect(backupToProvidersMock).not.toHaveBeenCalled();
+		expect(SpyNotice.calls).toContain('hide');
+	});
+
 	it('propagates a failed makeOffer (on-chain append error)', async () => {
 		const { main, service } = makePublishMain();
 		service.makeOffer.mockRejectedValue(new Error('append reverted'));
@@ -203,7 +235,7 @@ describe('publishToPublication', () => {
 		const opts = backupToProvidersMock.mock.calls[0][1] as { filecoin: () => Promise<unknown> };
 		await expect(opts.filecoin()).resolves.toMatchObject({ rootCid: 'QmKuboCid' });
 		expect(main.oxo.ctrlr.storage.uploadJson).toHaveBeenCalledWith(
-			{ objectId: OBJECT_ID },
+			{ objectId: OBJECT_ID, public: PUBLIC_PART },
 			['0xpub', '0xEoa'],
 			'article',
 		);
