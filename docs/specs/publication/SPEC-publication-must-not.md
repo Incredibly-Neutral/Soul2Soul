@@ -34,7 +34,8 @@
 > `S2SPublicationModuleV0_1.test.ts`, 11 in `S2SPublicationModulesFactoryV0_1.test.ts`, 3 in
 > `S2SRecordsModuleV0_1.test.ts`, and 4 in `implementation-gate.test.ts`, which covers the deploy
 > script's `hasUpgradeGate` pre-check; the factory's `setImplementation` gate is covered in
-> `S2SPublicationModulesFactoryV0_1.test.ts`. These were the tests present in that checkout; they do not
+> `S2SPublicationModulesFactoryV0_1.test.ts`. The V0_2 build adds 5 cases in
+> `S2SPublicationModuleV0_2.test.ts`. These were the tests present in that checkout; they do not
 > prove each row below. Rows that cite a code line and no test name are unproven by a suite, and say
 > so. A row marked `[GAP]` is a claim the code does not enforce.
 >
