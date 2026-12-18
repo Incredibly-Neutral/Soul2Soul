@@ -514,12 +514,15 @@ export async function authorWrite(
     identityUpdates.genesis = objectId;
     identityUpdates.author = author.address;
   }
-  // Freeze the slug on the first write. Without a stored frontmatter value the
-  // parser derived one from the title (or filename); writing it back pins it so
-  // a later title change keeps the same URL. An existing non-empty string slug
-  // is the author's and is never overwritten here.
-  if (!nonEmptyString(parsed.frontmatter['slug'])) {
-    identityUpdates.slug = parsed.slug;
+  // Freeze the slug when the note has no stored slug, on a real write only
+  // (preview must not write it). Without a stored frontmatter value the parser
+  // derived one from the title (or filename); writing it back pins it so a
+  // later title change keeps the same URL. An existing non-empty string slug
+  // is the author's and is never overwritten here, and an empty derived slug
+  // (a punctuation-only title) writes nothing.
+  const derivedSlug = nonEmptyString(parsed.slug);
+  if (opts.publish && derivedSlug && !nonEmptyString(parsed.frontmatter['slug'])) {
+    identityUpdates.slug = derivedSlug;
   }
   // The note may predate `creation_date`: neutralpress fills it on save, the CLI
   // never did. There is no way to recover the real first-write time from the
@@ -805,9 +808,11 @@ export async function offerContent(
 
   // Freeze the slug when the note has no non-empty string frontmatter slug, the
   // same rule as `authorWrite`: the slug this offer anchors must survive a later
-  // title edit. An existing slug is the author's and is left alone.
-  if (!nonEmptyString(parsed.frontmatter['slug'])) {
-    writeNoteFrontmatter(notePath, { slug: parsed.slug });
+  // title edit. An existing slug is the author's and is left alone, and an
+  // empty derived slug (a punctuation-only title) writes nothing.
+  const derivedSlug = nonEmptyString(parsed.slug);
+  if (derivedSlug && !nonEmptyString(parsed.frontmatter['slug'])) {
+    writeNoteFrontmatter(notePath, { slug: derivedSlug });
   }
 
   // The log's two requirements are settled here, and the append is sent, BEFORE

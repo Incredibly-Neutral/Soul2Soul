@@ -258,6 +258,23 @@ describe('offer --cid records the version it anchors', () => {
     expect(written).not.toContain('slug: changed-title');
   });
 
+  it('writes no slug key when the derived slug is empty', async () => {
+    const { ctx, order } = fakeCtx([]);
+    const dir = mkdtempSync(join(tmpdir(), 's2s-offer-empty-slug-'));
+    dirs.push(dir);
+    const path = join(dir, 'note.md');
+    writeFileSync(
+      path,
+      ['---', 'title: "!!!"', 'encrypted: false', `genesis: "${GENESIS}"`, `cid: ${RECORDED}`, '---', '', '# !!!', '', 'body'].join('\n'),
+    );
+
+    await offerContent(ctx, path, PUBLICATION, GIVEN, {}, {
+      draftsSeam: fakeSeam(order, true),
+    });
+
+    expect(readFileSync(path, 'utf8')).not.toMatch(/^slug:/m);
+  });
+
   it('refuses a missing module before the offer is simulated', async () => {
     const { ctx, order, genericTx } = fakeCtx([]);
     const path = note();

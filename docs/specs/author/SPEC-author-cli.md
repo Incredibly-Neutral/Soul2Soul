@@ -1765,7 +1765,7 @@ Shared field meanings:
 | `gatewayUrl` | (upload and offer) `https://ipfs.io/ipfs/<cid>` — browser-openable, from `ipfsGatewayUrl`; also the human-mode `link` line under `cid` on `upload`. |
 | `txHash` | L2 transaction hash of the on-chain action. |
 | `render` | Render descriptor: `cid` (render CID), `path`, `previewUrl`, `prodUrl`. |
-| `frontmatterWritten` | True when upload changed the note's frontmatter (`genesis`/`author`/`creation_date` on first publish, `slug` when the note has no non-empty string one, `cid`, `modified_date` and `encrypted` always). |
+| `frontmatterWritten` | True when upload changed the note's frontmatter (`genesis`/`author`/`creation_date` on first publish, `slug` on a real write when the note has no non-empty string one and the derived slug is non-empty, `cid`, `modified_date` and `encrypted` always). |
 | `draft` | The drafts append: `module`, `genesis`, `cid`, `versionCount`, `txHash`. On `upload`, `offer` and `publish`; absent on `preview`, which records no version. |
 
 `ipfsUrl`/`gatewayUrl` are **additive scalars** on `upload` and `offer` — existing keys are unchanged, so
@@ -2334,12 +2334,14 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   downgrade guard, both through `resolveKuboCid`) and is **deleted** on the next write-back, so a
   note never carries two CIDs naming different revisions. `cid` is not template data, so it is
   excluded from the shared `custom` bag like every other protocol key.
-  It also freezes `slug`: when the note has no non-empty string frontmatter `slug`, the write path
-  (`upload`, `publish`, and `offer` without `--cid`) writes the parsed slug back before the append,
-  and `offer --cid` writes it through `writeNoteFrontmatter` before its append. An existing
-  non-empty string slug is never overwritten, so a manually edited slug still wins and a later
-  title change keeps the stored slug; `slug` is in shared `KNOWN_FRONTMATTER_KEYS`, so it stays out
-  of the `custom` bag and cannot silently change an objectId by being stored.
+  It also freezes `slug`: when the note has no non-empty string frontmatter `slug` and the derived
+  slug is non-empty, the write path (`upload`, `publish`, and `offer` without `--cid`) writes the
+  parsed slug back before the append, and `offer --cid` writes it through `writeNoteFrontmatter`
+  before its append. `preview` (`publish: false`) writes no slug, and a punctuation-only title
+  whose derived slug is empty writes no `slug` key either. An existing non-empty string slug is
+  never overwritten, so a manually edited slug still wins and a later title change keeps the stored
+  slug; `slug` is in shared `KNOWN_FRONTMATTER_KEYS`, so it stays out of the `custom` bag and
+  cannot silently change an objectId by being stored.
   It also writes `encrypted`: the encryption state **that publish actually used**, taken from the
   flag that drove the encryptor rather than from a second read of the file, and written on every
   publish — not only when absent — so the note always states what the last publish did and editing

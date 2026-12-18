@@ -552,7 +552,12 @@ describe('authorWrite honors frontmatter encryption', () => {
       safeAuthorSigner: (safe: string) => fakeSafeAuthorSigner(safe),
       // only reached on the `offer: true` path (the service mock ignores it)
       authorRunner: () => Promise.resolve({}),
-      ipfs: { addToKubo, fetchFromKubo },
+      rpcs: { L1: ['http://127.0.0.1:8545'], L2: ['http://127.0.0.1:8545'] },
+      ipfs: {
+        addToKubo,
+        fetchFromKubo,
+        backupToProviders: vi.fn(() => Promise.resolve({ skipped: true })),
+      },
       out: { log: vi.fn(), warn, error: vi.fn() },
     } as unknown as CliContext;
     return { ctx, addToKubo, fetchFromKubo, warn, uploaded };
@@ -701,7 +706,10 @@ describe('authorWrite honors frontmatter encryption', () => {
     const { ctx, uploaded } = fakeCtx({});
     vi.mocked(authorSafeState).mockResolvedValueOnce(FAKE_SAFE);
 
-    const result = await authorWrite(ctx, path, 'test.soul2soul.eth', opts);
+    const result = await authorWrite(ctx, path, 'test.soul2soul.eth', {
+      ...opts,
+      publish: true,
+    });
 
     expect(result.frontmatterWritten).toBe(true);
     expect(readFileSync(path, 'utf8')).toContain('slug: hello');
@@ -714,17 +722,38 @@ describe('authorWrite honors frontmatter encryption', () => {
     expect(bodyDocument.custom).toEqual({});
   });
 
+  it('does not freeze the slug on preview (publish: false)', async () => {
+    const path = noteWith(['title: Hello', 'encrypted: false']);
+    const { ctx } = fakeCtx({});
+    vi.mocked(authorSafeState).mockResolvedValueOnce(FAKE_SAFE);
+
+    await authorWrite(ctx, path, 'test.soul2soul.eth', { ...opts, publish: false });
+
+    expect(readFileSync(path, 'utf8')).not.toMatch(/^slug:/m);
+  });
+
+  it('writes no slug key when the derived slug is empty', async () => {
+    const path = noteWith(['title: "!!!"', 'encrypted: false']);
+    writeFileSync(path, readFileSync(path, 'utf8').replace('# Hello', '# !!!'), 'utf8');
+    const { ctx } = fakeCtx({});
+    vi.mocked(authorSafeState).mockResolvedValueOnce(FAKE_SAFE);
+
+    await authorWrite(ctx, path, 'test.soul2soul.eth', { ...opts, publish: true });
+
+    expect(readFileSync(path, 'utf8')).not.toMatch(/^slug:/m);
+  });
+
   it('keeps an existing frontmatter slug when the title later changes', async () => {
     const path = noteWith(['title: Hello', 'slug: pinned-slug', 'encrypted: false']);
     const { ctx, uploaded } = fakeCtx({});
     vi.mocked(authorSafeState).mockResolvedValue(FAKE_SAFE);
 
-    await authorWrite(ctx, path, 'test.soul2soul.eth', opts);
+    await authorWrite(ctx, path, 'test.soul2soul.eth', { ...opts, publish: true });
     expect(readFileSync(path, 'utf8')).toContain('slug: pinned-slug');
 
     const changed = readFileSync(path, 'utf8').replace('# Hello', '# Changed Title');
     writeFileSync(path, changed, 'utf8');
-    await authorWrite(ctx, path, 'test.soul2soul.eth', opts);
+    await authorWrite(ctx, path, 'test.soul2soul.eth', { ...opts, publish: true });
 
     const written = readFileSync(path, 'utf8');
     expect(written).toContain('slug: pinned-slug');
