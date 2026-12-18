@@ -787,8 +787,10 @@ and a `recorded` line only when drift is true, naming what the store still says.
 read through the context, dispatched like the other publication reads, and writes nothing.
 
 `add <address>` targets both chains by default; `--chain <both|l1|l2>` targets one chain
-individually. It reads every targeted chain before any transaction. A targeted chain where the Safe
-is not deployed is a `CliError` `safe_undeployed`, naming the chain and the Safe; with the default
+individually. `--chain` applies only to `add`; the bare read given `--chain` is a `UsageError`
+saying `--chain applies only to publication owners add`. It reads every targeted chain before any
+transaction. A targeted chain where the Safe is not deployed is a `CliError` `safe_undeployed`,
+naming the chain and the Safe; with the default
 `both` and an undeployed L1, the error suggests `--chain l2`. A value that is not an address, the zero
 address, or the Safe itself is a usage error before any transaction.
 
@@ -798,14 +800,17 @@ the range. An address already in the owner list is a per-chain no-op with a warn
 transaction on that chain.
 
 `addOwnerWithThreshold(owner, threshold)` is sent from the publication Safe on all targeted chains in
-parallel through `openPublicationRunner`, the runner `accept` and `manifest set` use. There is no
-cross-chain atomicity; a failure names the failing chain. Each chain is read back after the send: an
-absent owner is `owner_not_added` naming the chain, Safe and owner, and a threshold that differs from
-the one asked for is `owner_threshold_not_written` naming the chain. After success the stored row's
-targeted chain list is updated with the full record and the untouched chain stored list is left as it
-was; a store failure is a warning, never a failed command. The human block prints `publication`,
-`safe`, one line per targeted chain in the read format (`threshold N, owners [...]`), and
-`tx (l1)` / `tx (l2)` when present.
+parallel through `openPublicationRunner`, the runner `accept` and `manifest set` use. The chains are
+awaited with `Promise.allSettled`; there is no cross-chain atomicity. A failure names the failing
+chain, and when another chain changed the error says the other chain may have changed. Every chain
+that succeeded, including a no-op chain's read state, is recorded in the store before that error is
+thrown. Each chain is read back after the send: an absent owner is `owner_not_added` naming the
+chain, Safe and owner, and a threshold that differs from the one asked for is
+`owner_threshold_not_written` naming the chain. On success the stored row's targeted chain list is
+updated with the full record and the untouched chain stored list is left as it was; a store failure
+is a warning, never a failed command. The human block prints `publication`, `safe`, one line per
+targeted chain in the read format (`threshold N, owners [...]`) with the `l2` line before the `l1`
+line when both are targeted (the read order), and `tx (l1)` / `tx (l2)` when present.
 
 ### The publication's pending offers (`s2s publication pending`)
 
