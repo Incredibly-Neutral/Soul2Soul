@@ -330,6 +330,7 @@ describe('createPublication', () => {
 
     const lastWrite = chain.calls[chain.calls.length - 1];
     expect(lastWrite?.method).toBe('removeOwner');
+    expect(lastWrite?.role).toBe('l2');
     expect(
       chain.calls.filter(
         (call) =>

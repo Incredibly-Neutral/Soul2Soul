@@ -50,8 +50,8 @@ export interface CreatePublicationInput {
   repo: string;
   branch?: string;
   /**
-   * The author Safe that becomes the only L2 owner. Creation still deploys and
-   * signs as the EOA; the handover is the last write.
+   * The author Safe that becomes the only owner on L1 and L2. Creation still
+   * deploys and signs as the EOA; the handover is the last write.
    */
   owners: string[];
 }
