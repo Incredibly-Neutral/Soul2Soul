@@ -621,11 +621,13 @@ both creates are sent, because the first userOp carries the initCode that deploy
 `moduleOf` is the authority afterwards: both kinds are polled until the factory answers, and a
 recorded address that contradicts `moduleAddress` is an error before anything is enabled. Both
 modules are then enabled on the Safe in one batch. The records module takes name, config, repo,
-branch and feed. The author Safe is then added on L2 and L1 with threshold 1 while the EOA still
-owns each Safe, and the EOA is removed on both chains with `removeOwner(predecessorOf(owners, eoa),
-eoa, 1)`. Handover is the last write on each chain, because the EOA can no longer sign for that Safe
-once it is off its owner list; both chains hand over, so `owners.l1` and `owners.l2` are both
-`[authorSafe]`, or both `[eoa]` with no extra owner.
+branch and feed. Handover runs per chain in order L1 then L2 when an owner is named (the CLI
+defaults to the author Safe): on each chain it adds the owner with threshold 1 while the EOA still
+owns the Safe, polls `isOwner`, reads back the two owners, removes the EOA with
+`removeOwner(predecessorOf(owners, eoa), eoa, 1)`, and polls removal. Handover is the last write on
+each chain, because the EOA can no longer sign for that Safe once it is off its owner list; both
+chains hand over, so `owners.l1` and `owners.l2` are both `[authorSafe]`, or both `[eoa]` with no
+extra owner.
 
 No `--owner` means the author Safe is the default owner, so the default shape is EOA → author Safe →
 publication Safe. `--owner` names that one author Safe; more than one is refused with
@@ -800,9 +802,10 @@ parallel through `openPublicationRunner`, the runner `accept` and `manifest set`
 cross-chain atomicity; a failure names the failing chain. Each chain is read back after the send: an
 absent owner is `owner_not_added` naming the chain, Safe and owner, and a threshold that differs from
 the one asked for is `owner_threshold_not_written` naming the chain. After success the stored row's
-`owners.l1` and `owners.l2` are both updated with the full records; a store failure is a warning,
-never a failed command. The human block prints `publication`, `safe`, one line per targeted chain in
-the read format (`threshold N, owners [...]`), and `tx (l1)` / `tx (l2)` when present.
+targeted chain list is updated with the full record and the untouched chain stored list is left as it
+was; a store failure is a warning, never a failed command. The human block prints `publication`,
+`safe`, one line per targeted chain in the read format (`threshold N, owners [...]`), and
+`tx (l1)` / `tx (l2)` when present.
 
 ### The publication's pending offers (`s2s publication pending`)
 
@@ -2036,7 +2039,8 @@ envelope carries the status and not the action's words.
   recorded: { l1: string[]; l2: string[] } | null; drift: boolean }
 
 // s2s publication owners add <address> [--chain <both|l1|l2>] [--threshold <n>] [--name <ens>] [--json]
-// Only targeted chains are present; txHash is present only after a tx on that chain.
+// changed is true when any targeted chain changed; only targeted chains are present;
+// txHash is present only after a tx on that chain.
 { action: 'publication.owners'; name: string; safe: string; owner: string;
   chain: 'both' | 'l1' | 'l2'; changed: boolean;
   l1?: { changed: boolean; threshold: number; owners: string[]; txHash?: string };

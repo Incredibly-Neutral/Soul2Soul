@@ -70,11 +70,11 @@ sequentially:
    writes no `manifest_version`, so a CLI-created publication is read at the deployment's current
    document until its Safe writes a pin.
 7. Handover, when an owner is named (the CLI defaults to the author Safe): it accepts at most one
-   extra owner (`publication_owners` otherwise), calls `addOwnerWithThreshold(owner, 1)` on L1 and L2
-   and polls `isOwner`, then `removeOwner` for the signing EOA on each chain and polls again, then
-   checks each Safe holds exactly one owner — the author Safe by default, or the address given with
-   `--owner` — so both chains are **1-of-1**. With no extra owner the EOA stays the only owner on both
-   chains.
+   extra owner (`publication_owners` otherwise). Handover runs per chain in order L1 then L2: on
+   each chain it adds the owner with `addOwnerWithThreshold(owner, 1)`, polls `isOwner`, reads back
+   the two owners, removes the signing EOA with `removeOwner`, and polls removal. Each Safe ends
+   with exactly one owner — the author Safe by default, or the address given with `--owner` — so
+   both chains are **1-of-1**. With no extra owner the EOA stays the only owner on both chains.
 
 **The runner stays on the fresh account until both creates are sent.** The first L2 userOp carries
 the initCode that deploys the salted Safe; reconnecting to the Safe before that would target an
