@@ -9,7 +9,7 @@
 > admitting, rejecting and ending do, and what the version log means. Contract semantics only — the
 > operator workflow that drives them is in [the admin app](SPEC-publication-admin-app.md).
 >
-> **Audited against live code:** 2026-12-14 (`S2SPublicationModuleV0_1.sol`).
+> **Audited against live code:** 2026-12-18 (`S2SPublicationModuleV0_2.sol`).
 >
 > **Folded from:** `SPEC-contracts-publication` — the C1 write/read API, the permissions matrix, and the
 > V1→current migration table.
@@ -18,9 +18,9 @@
 
 ## Responsibility
 
-`S2SPublicationModuleV0_1` holds, per publication:
+`S2SPublicationModuleV0_2` holds, per publication:
 
-- **the version log** — `versions[genesis]` append-only, `latestIndex[genesis]`, `genesisAuthor[genesis]`;
+- **the version log** — `versions[genesis]` append-only, `versionObjectIds` recording each version's `objectId`, `latestIndex[genesis]`, `genesisAuthor[genesis]`;
 - **the agreement set** — works this publication has agreed to publish;
 - **the offer set** — works offered and not yet decided;
 - **the whitelists** — authored in `authoring` terms on the account side
@@ -35,7 +35,7 @@ is in the ENS layer; config and name are records on the sibling module.
 |---|---|---|
 | `genesis` (`bytes32`) | the document's permanent identity — the EIP-712 digest of the first version's public part | the authoring host, before any upload |
 | `cid` (`string`) | *this version's* bytes | the upload |
-| `objectId` | *this version's* digest, carried in the item; it equals `genesis` on a first version | the host |
+| `objectId` | *this version's* digest, carried in the item, recorded at append and read by the press; it equals `genesis` on the first version that established the genesis | the host |
 
 Chain-side identifiers are `bytes32`. Off-chain code passes string refs and converts with
 `toBytes32Id(ref)` in `shared`: keccak256 of anything that is not already `0x` + 64 hex, passthrough
@@ -44,14 +44,14 @@ decided about a `genesis`; everything it renders is read from the `cid` at `late
 
 ## The state machine
 
-### `makeOffer(bytes32 genesis, string cid)` — the append, and the decision
+### `makeOffer(bytes32 genesis, bytes32 objectId, string cid)` — the append, and the decision
 
 One function does two things in a fixed order:
 
 ```solidity
-function makeOffer(bytes32 genesis, string calldata cid) external returns (bool agreed) {
+function makeOffer(bytes32 genesis, bytes32 objectId, string calldata cid) external returns (bool agreed) {
     if (_ended[genesis]) revert Ended();
-    _append(genesis, cid, msg.sender);                                   // 1. log the version
+    _append(genesis, objectId, cid, msg.sender);                         // 1. log the version and its objectId
 
     if (msg.sender == safe || authorSet[msg.sender]) {                    // 2a. entitled → agreement
         if (_isOffer[genesis]) _removeOffer(genesis);
@@ -76,6 +76,8 @@ function makeOffer(bytes32 genesis, string calldata cid) external returns (bool 
 - **later versions** — requires `author == genesisAuthor`; else `NotGenesisAuthor()`. There is no
   exemption for the Safe.
 - `genesis == 0` → `ZeroHash()`; empty cid → `EmptyCid()`.
+
+Every append records the item's `objectId` beside its CID and timestamp. `getLatestObjectId(genesis)` returns only the latest version's recorded id; there is no per-index getter. The press anchors the latest entry it reads by comparing the fetched item's `objectId` with that id. The old first-version genesis anchor is removed: it required a genesis's first append to carry the genesis as its `objectId`, which wrongly refused a note created in one publication and later offered to another. An entry written before V0_2, or on a module that has not upgraded, has no recorded `objectId`; the press skips the comparison for it and renders it unanchored until its next append.
 
 **Consequence, and it is the one most often got wrong: a developer's new work becomes an offer.** A
 developer's first version is appended because the first write to a genesis is ungated; `_append` never
@@ -188,7 +190,9 @@ across pages — a render that pages while a retraction lands can double-count o
 that need a stable list should snapshot and diff (the app's tree tab does exactly this).
 
 Historical versions are reachable per genesis: `getVersion(genesis, i)`, `getVersionCount(genesis)`,
-`getLatest(genesis)`, `isGenesis(genesis)`, `authorOf(genesis)`.
+`getLatest(genesis)`, `isGenesis(genesis)`, `authorOf(genesis)`. `getLatestObjectId(genesis)` answers
+only the latest version's recorded id; there is no per-index getter. The objectId record is per
+version; old versions have none.
 
 ## `tombstone` marks the withdrawn version
 
@@ -234,7 +238,7 @@ Three claims in `SPEC-contracts-publication` did not survive this audit:
 
 | V1 (deprecated) | current | note |
 |---|---|---|
-| `grantLicense(pub, content_id)` | `makeOffer(genesis, cid)` | the only append; an entitled caller lands an agreement, anyone else an offer |
+| `grantLicense(pub, content_id)` | `makeOffer(genesis, objectId, cid)` | the only append; an entitled caller lands an agreement, anyone else an offer |
 | `acceptLicense(content_id)` | `admit(genesis)` | `onlySafe`; the V2 build spelled it `acceptOffer`, this build has no alias |
 | `revokeLicense(content_id)` | `reject(genesis)` / `retract(genesis)` | the Safe's half is `reject` (reversible, demotes an agreement to an offer); the author's is `retract` (terminal on an agreement) |
 | `isLicensed(string)` | `hasAgreement(bytes32)` | the read the gate uses |
@@ -243,7 +247,7 @@ Three claims in `SPEC-contracts-publication` did not survive this audit:
 | `getLicenseAuthor(string)` | `authorOf(bytes32)` / `Entry.author` | |
 | `hasPendingLicense(string)` | `hasOffer(bytes32)` | |
 | `getPendingLicense(string)` | `getOffers(offset, limit)` | `Entry[]` |
-| `append(genesis, objectId, cid)` | `makeOffer(genesis, cid)` | `objectId` dropped |
+| `append(genesis, objectId, cid)` | `makeOffer(genesis, objectId, cid)` | `objectId` dropped in V0_1 and recorded per version again in V0_2 |
 | `NAME() == "S2S Publication Module"` | the same plain string | discovery strings: `isPublicationModuleName` accepts the plain name and a ` V<n>` suffix (`src/shared/src/protocol/module-name.ts`) |
 
 ## Invariants
@@ -252,6 +256,9 @@ Three claims in `SPEC-contracts-publication` did not survive this audit:
 - **INV-10** — see the matrix below; anything not listed reverts.
 - **`genesisAuthor` is written once and never changes.** The first writer owns the document forever,
   including the right to withdraw it. Transfers do not exist.
+- **The objectId record is per version.** V0_2 records each appended version's `objectId`;
+  `getLatestObjectId` reads the latest version only, and the press checks the latest entry it reads
+  against it when present. Entries from V0_1 or earlier have no record and are read unanchored.
 - **An agreement is a bool, not a record.** `hasAgreement` is one slot read; the human-readable history is the log.
 - **`onlySafe`** is `msg.sender == safe`, and `safe` is a storage address, not an immutable — an upgrade
   that never touches it leaves it fixed.
@@ -263,7 +270,7 @@ Three claims in `SPEC-contracts-publication` did not survive this audit:
 | whitelist add/remove | ✓ | — |
 | `admit` | ✓ | — |
 | `upgradeToAndCall` | ✓ (`msg.sender` is the safe) | an implementation the protocol safe has set on the factory, and no other — see [the account child](SPEC-publication-account.md#upgradeability) |
-| `makeOffer` | ✓ (as entitled) | any address for a genesis's first version; `genesisAuthor` for later versions |
+| `makeOffer(genesis, objectId, cid)` | ✓ (as entitled) | any address for a genesis's first version; `genesisAuthor` for later versions |
 | `reject` | ✓ (demote an agreement, or decline an offer — reversible) | — |
 | `retract` | ✗ (`NotAuthorized()`) | `genesisAuthor` only (withdraws an offer, or ends an agreement) |
 | records writes | ✓ | — |

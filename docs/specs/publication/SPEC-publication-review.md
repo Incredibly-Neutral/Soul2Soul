@@ -55,7 +55,8 @@ for themselves, and term 1 already admitted the identity it named.
 
 **What the module answers.** The module exposes the per-genesis gates: `canRead(bytes32 genesis, address
 reader)` and `canReview(bytes32 genesis, address who)`
-(`src/publication/contracts/src/S2SPublicationModuleV0_1.sol:386-400`). Both admit an agreement
+(`src/publication/contracts/src/S2SPublicationModuleV0_2.sol`; the gate surface is unchanged from
+V0_1). Both admit an agreement
 **or** an offer. `canRead` admits the safe, the genesis author, and any address in
 the publication's reviewer set; `canReview` is the narrower one — a reviewer, and offered or agreed.
 
@@ -125,7 +126,7 @@ reader.
 | the publication learns of it | the app's deals tab lists it from `getOffers` |
 | the publication reads it | from the deals row's Preview: one Lit render admitted on the requested id; an encrypted body decrypts through `hasAgreement`, or `canPreview` for an offer. A row is also listed from the cache without a key, so a plaintext item is readable without the press |
 | a reviewer reads it | the same Preview. The gate is the module's `canReview` inside `canPreview`, so a listed reviewer reads while the genesis is offered or agreed. No scoped read, no expiry |
-| the decision | `admit` or `reject` on the `S2SPublicationModuleV0_1` module, both Safe transactions |
+| the decision | `admit` or `reject` on the `S2SPublicationModuleV0_2` module, both Safe transactions |
 
 An offer may still be uploaded in the clear, and the app lists it without a key; that is a choice on
 the authoring side, not a limit of the press. An encrypted offer is no longer an object nobody can
