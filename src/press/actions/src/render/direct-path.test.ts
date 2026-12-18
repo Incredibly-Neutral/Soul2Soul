@@ -265,6 +265,7 @@ function setupHappyDeps() {
         timestamp: SIGNED_CREATED_AT,
       });
     }
+    if (fn === 'getLatestObjectId') return Promise.resolve('0x' + '00'.repeat(32));
     if (fn === 'getText') return Promise.resolve('');
     return Promise.reject(new Error(`unexpected evmRead: ${fn}`));
   }) as never);

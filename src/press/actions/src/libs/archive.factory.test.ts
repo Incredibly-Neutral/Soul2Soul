@@ -523,6 +523,51 @@ describe('archive integrity verdict (bound to the on-chain deal author)', () => 
     });
   });
 
+  it('anchors the item to the recorded objectId for this version: matching passes, mismatched refuses', () => {
+    const deal = mkEntry('g1', 'cid1');
+    const item = mkItem('g1');
+    expect(item.objectId).not.toBe(deal.genesis);
+
+    // Cross-publication first version: objectId != genesis, but the chain
+    // recorded exactly this objectId, so it passes.
+    const matching = reconcile(
+      [deal],
+      mkArchive({ g1: { cid: 'cid1', item } }),
+      new Map([[deal.genesis, item.objectId]]),
+    );
+    expect(matching.fresh.get('g1')).toEqual(toBody(deal, item));
+    expect(matching.integrityIssues).toEqual([]);
+
+    // A different recorded id refuses both the archive entry and a refetch.
+    const wrong = '0x' + '99'.repeat(32);
+    const mismatched = reconcile(
+      [deal],
+      mkArchive({ g1: { cid: 'cid1', item } }),
+      new Map([[deal.genesis, wrong]]),
+    );
+    expect(mismatched.fresh.size).toBe(0);
+    expect(mismatched.integrityIssues.map((i) => i.code)).toEqual([
+      'objectid-anchor-mismatch',
+    ]);
+    expect(mismatched.needsFetch.map((e) => e.genesis)).toEqual(['g1']);
+
+    const refetched = judgeRefetchedItem(item, deal.author, 'g1', 'cid1', wrong);
+    expect(refetched.usable).toBe(false);
+    expect(refetched.integrity.code).toBe('objectid-anchor-mismatch');
+    expect(refetched.integrity.reason).toContain('recorded objectId');
+    expect(judgeRefetchedItem(item, deal.author, 'g1', 'cid1', item.objectId).usable).toBe(true);
+  });
+
+  it('skips the anchor check when the entry has no recorded objectId', () => {
+    const deal = mkEntry('g1', 'cid1');
+    const item = mkItem('g1', { objectId: '0x' + '99'.repeat(32) });
+    // No anchor (old module / zero answer): the digest mismatch still refuses.
+    const noAnchor = reconcile([deal], mkArchive({ g1: { cid: 'cid1', item } }), new Map());
+    expect(noAnchor.integrityIssues.map((i) => i.code)).toEqual(['objectid-mismatch']);
+    const undefinedAnchor = judgeRefetchedItem(item, deal.author, 'g1', 'cid1', undefined);
+    expect(undefinedAnchor.integrity.code).toBe('objectid-mismatch');
+  });
+
   it('without a typed-data hash function in the runtime, hash + author binding still apply', () => {
     vi.unstubAllGlobals();
     try {

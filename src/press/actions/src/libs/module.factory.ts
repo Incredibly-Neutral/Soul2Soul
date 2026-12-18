@@ -46,6 +46,13 @@ const MODULE_ABI = [
     ],
     outputs: [{ name: '', type: 'tuple[]', components: ENTRY_COMPONENTS }],
   },
+  {
+    type: 'function',
+    name: 'getLatestObjectId',
+    stateMutability: 'view',
+    inputs: [{ name: 'genesis', type: 'bytes32' }],
+    outputs: [{ name: '', type: 'bytes32' }],
+  },
 ];
 
 // Version tuple returned by getVersion / getVersionCount.
@@ -224,11 +231,11 @@ const warnedWeakVerdicts = new Set<ItemIssueCode>();
  * gateway. Both paths therefore rest on the same two things — the author
  * binding from the chain and the plaintext hash, with the objectId tying the
  * public block to the digest — and on neither is the check "defence in depth".
- * The ledger does not record objectId, so the digest check alone cannot prove
- * the block is the one the ledger stored. The direct path anchors a
- * first-version item when `getVersionCount` is 1 (objectId === genesis); for a
- * later version, a gateway that controls the bytes can still serve a forged
- * body under the real author's name.
+ * The ledger records the latest objectId per version; a caller that reads it
+ * (V0_2 `getLatestObjectId`) passes it as the anchor, so a substituted block
+ * cannot pass with a different objectId. A module that does not record the
+ * objectId (old V0_1) supplies no anchor, and the digest check remains
+ * self-consistent only.
  *
  * WEAKER PATH, BY DESIGN (served, logged once per code per invocation):
  *   - 'encrypted'            — ciphertext body; check the plaintext after
@@ -295,7 +302,7 @@ export const resetIntegrityWarningLatch = (): void => warnedWeakVerdicts.clear()
 export const readItemByEntry = async (
   entry: Entry,
   gateway?: string,
-  /** The genesis id when this is known to be the first version (see inspectItemIntegrity). */
+  /** The objectId recorded on chain for this version (see inspectItemIntegrity). */
   anchorObjectId?: string,
 ): Promise<ItemRead> => {
   let parsed: unknown;
@@ -474,31 +481,36 @@ export const getAgreements = async (
 // ── Drop-in replacements for lens.factory ─────────────────────────────────
 
 /**
- * The item's objectId is anchored to the genesis id on the first version only.
+ * The objectId recorded on chain for the latest version of `genesis`.
  *
- * The ledger records the genesis and not the per-item objectId, so a later
- * version's objectId is self-asserted. A first-version item's objectId IS the
- * genesis, and that is checkable from one cheap read. A failed read is not a
- * verdict: the anchor is skipped and the rest of the integrity checks still run.
+ * V0_2 modules expose `getLatestObjectId(bytes32)`. An old V0_1 module has no
+ * such function, so the call fails; a zero/empty answer means no objectId was
+ * recorded. Either way there is NO anchor (undefined), not a refusal: the rest
+ * of the integrity checks still run. The press compares this anchor against
+ * the fetched item's objectId, rather than inferring anything from the version
+ * count.
  */
-const firstVersionObjectId = async (
+export const latestObjectId = async (
   genesis: string,
   publicationModule: string,
   rpcs?: string[],
 ): Promise<string | undefined> => {
   try {
-    const count = await evmRead(
+    const id = await evmRead(
       'L2',
       publicationModule,
-      VERSION_ABI,
-      'getVersionCount',
+      MODULE_ABI,
+      'getLatestObjectId',
       [genesis],
       rpcs,
     );
-    return Number(count) === 1 ? genesis : undefined;
+    if (typeof id !== 'string') return undefined;
+    const trimmed = id.trim();
+    if (trimmed === '' || /^0x0*$/i.test(trimmed)) return undefined;
+    return trimmed;
   } catch (e) {
     console.warn(
-      `objectId anchor skipped for ${genesis}: getVersionCount failed (${
+      `objectId anchor skipped for ${genesis}: getLatestObjectId failed (${
         e instanceof Error ? e.message : String(e)
       })`,
     );
@@ -530,7 +542,7 @@ export const fetchItemById = async (
   const entry = await getLatestEntry(genesis, publicationModule, rpcs);
   if (!entry.cid) return undefined;
 
-  const anchor = await firstVersionObjectId(genesis, publicationModule, rpcs);
+  const anchor = await latestObjectId(genesis, publicationModule, rpcs);
   const read = await readItemByEntry(entry, gateway, anchor);
   if (!read.ok) {
     if (read.kind === 'integrity') {
@@ -636,7 +648,12 @@ const readPublicationItems = async (
   skips: ItemSkip[];
 }> => {
   const entries = await getAgreements(publicationModule, rpcs);
-  const reads = await Promise.all(entries.map((entry) => readItemByEntry(entry, gateway)));
+  const anchors = await Promise.all(
+    entries.map((entry) => latestObjectId(entry.genesis, publicationModule, rpcs)),
+  );
+  const reads = await Promise.all(
+    entries.map((entry, i) => readItemByEntry(entry, gateway, anchors[i])),
+  );
 
   const bodies: any[] = [];
   const items = new Map<string, AnyS2SContentItem>();

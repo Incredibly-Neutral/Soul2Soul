@@ -197,6 +197,7 @@ function setupHappyDeps() {
     if (fn === 'getVersion') {
       return Promise.resolve({ cid: OLD_CID, timestamp: 1600000000, tombstone: false });
     }
+    if (fn === 'getLatestObjectId') return Promise.resolve('0x' + '00'.repeat(32));
     if (fn === 'getText') return Promise.resolve('');
     if (fn === 'safe') return Promise.resolve('0xsafe');
     if (fn === 'canRead') return Promise.resolve(canRead);
@@ -258,7 +259,7 @@ describe('render — slug-change removal detection', () => {
   });
 
   it('emits no removal when there is no previous version', async () => {
-    versionCounts = [2, 1, 1];
+    versionCounts = [1];
 
     const result = await main(input());
 

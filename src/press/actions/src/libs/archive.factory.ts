@@ -157,9 +157,9 @@ export interface IntegrityIssue {
  *  - no entry → MISS; item.cid !== deal.cid → STALE; malformed / invalid item
  *    → MISS (bias toward inclusion: refetch rather than serve a broken entry).
  *  - verdict 'mismatch' (author mismatch, missing hash on a specVersion item,
- *    body-vs-plaintextHash mismatch, objectId mismatch, genesis anchor mismatch)
- *    → MISS, NEVER served, and recorded in `integrityIssues` so the caller can
- *    surface it through the availability channel. Refetched from the
+ *    body-vs-plaintextHash mismatch, objectId mismatch, recorded-objectId anchor
+ *    mismatch) → MISS, NEVER served, and recorded in `integrityIssues` so the
+ *    caller can surface it through the availability channel. Refetched from the
  *    content-addressed on-chain deal cid, which the pointer writer cannot
  *    forge.
  *  - schema-valid entry whose body cannot be flattened (e.g. non-JSON plain
@@ -173,9 +173,33 @@ export interface IntegrityIssue {
  * read path consumes exactly this shape. `integrityIssues` is ADDITIVE
  * (existing `{ fresh, needsFetch }` destructuring is unaffected).
  */
+export type AnchorObjectIds =
+  | ReadonlyMap<string, string | null | undefined>
+  | Record<string, string | null | undefined>
+  | ((genesis: string) => string | null | undefined)
+  | string
+  | null
+  | undefined;
+
+const anchorFor = (anchors: AnchorObjectIds, genesis: string): string | undefined => {
+  if (anchors == null) return undefined;
+  if (typeof anchors === 'string') return anchors === '' ? undefined : anchors;
+  if (typeof anchors === 'function') return anchors(genesis) ?? undefined;
+  if (typeof (anchors as { get?: unknown }).get === 'function') {
+    const value = (anchors as ReadonlyMap<string, string | null | undefined>).get(genesis);
+    return typeof value === 'string' && value !== '' ? value : undefined;
+  }
+  if (typeof anchors === 'object') {
+    const value = (anchors as Record<string, string | null | undefined>)[genesis];
+    return typeof value === 'string' && value !== '' ? value : undefined;
+  }
+  return undefined;
+};
+
 export function reconcile(
   deals: Entry[],
   archive: Archive | null,
+  anchorObjectIds?: AnchorObjectIds,
 ): { fresh: Map<string, any>; needsFetch: Entry[]; integrityIssues: IntegrityIssue[] } {
   const fresh = new Map<string, any>();
   const needsFetch: Entry[] = [];
@@ -196,7 +220,11 @@ export function reconcile(
       // re-serialised, so the item CID cannot be re-derived); `deal.author` is
       // what binds the item to the publication's on-chain deal set. Mismatch ⇒
       // not served, refetch from the content-addressed on-chain cid (MISS).
-      const verdict = inspectItemIntegrity(entry.item, deal.author);
+      const verdict = inspectItemIntegrity(
+        entry.item,
+        deal.author,
+        anchorFor(anchorObjectIds as AnchorObjectIds, deal.genesis),
+      );
       if (verdict.level === 'mismatch') {
         integrityIssues.push({
           genesis: deal.genesis,

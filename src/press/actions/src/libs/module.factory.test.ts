@@ -60,8 +60,8 @@ const PLAINTEXT_HASH = ethers.utils.keccak256(ethers.utils.toUtf8Bytes(PLAINTEXT
 
 const ENTRY: Entry = { genesis: GENESIS, author: '0xauthor', cid: CID, timestamp: 1700000000 };
 
-/** Answer the two chain reads `fetchItemById` makes, by method. */
-const mockChainReads = (entry: Entry, versionCount = 2): void => {
+/** Answer the chain reads `fetchItemById` makes, by method. */
+const mockChainReads = (entry: Entry, anchorObjectId?: string): void => {
   const impl = (
     _chain: unknown,
     _module: unknown,
@@ -69,7 +69,7 @@ const mockChainReads = (entry: Entry, versionCount = 2): void => {
     method: string,
   ): Promise<unknown> => {
     if (method === 'getLatest') return Promise.resolve(entry);
-    if (method === 'getVersionCount') return Promise.resolve(versionCount);
+    if (method === 'getLatestObjectId') return Promise.resolve(anchorObjectId ?? '0x' + '00'.repeat(32));
     throw new Error(`unexpected chain read: ${method}`);
   };
   vi.mocked(evmRead).mockImplementation(impl as never);
@@ -292,18 +292,77 @@ describe('fetchItemById', () => {
     ).resolves.toBeDefined();
   });
 
-  it('serves an honest first-version item whose objectId is the genesis', async () => {
+  it('serves an item whose objectId matches the objectId recorded on chain for this version', async () => {
     const { item, genesis } = honestFirstVersion();
-    mockChainReads({ ...ENTRY, genesis, author: AUTHOR }, 1);
+    mockChainReads({ ...ENTRY, genesis, author: AUTHOR }, item.objectId);
     vi.mocked(catFile).mockResolvedValue(JSON.stringify(item));
 
     const res = await fetchItemById(genesis, PUBLICATION_MODULE, undefined, GATEWAY);
 
-    expect(res?.item.objectId).toBe(genesis);
+    expect(res?.item.objectId).toBe(item.objectId);
   });
 
-  it('serves a count-1 legacy item without an objectId as legacy-item', async () => {
-    mockChainReads({ ...ENTRY, author: AUTHOR }, 1);
+  it('serves a cross-publication first version whose objectId differs from genesis when chain recorded that objectId', async () => {
+    const item = mkItem({ objectId: '0x' + 'de'.repeat(32) });
+    mockChainReads({ ...ENTRY, author: AUTHOR }, item.objectId);
+    vi.mocked(catFile).mockResolvedValue(JSON.stringify(item));
+
+    const res = await fetchItemById(GENESIS, PUBLICATION_MODULE, undefined, GATEWAY);
+
+    expect(item.objectId).not.toBe(GENESIS);
+    expect(res?.item.objectId).toBe(item.objectId);
+  });
+
+  it('refuses an item whose objectId differs from the objectId recorded on chain for this version', async () => {
+    const item = mkItem({ objectId: '0x' + 'de'.repeat(32) });
+    mockChainReads({ ...ENTRY, author: AUTHOR }, '0x' + '99'.repeat(32));
+    vi.mocked(catFile).mockResolvedValue(JSON.stringify(item));
+
+    const err = await fetchItemById(GENESIS, PUBLICATION_MODULE, undefined, GATEWAY).catch(
+      (e: unknown) => e,
+    );
+
+    expect(err).toBeInstanceOf(ContentIntegrityError);
+    expect((err as Error).message).toContain('objectid-anchor-mismatch');
+    expect((err as Error).message).toContain('recorded objectId');
+    expect((err as Error).message).not.toContain('first-version item');
+  });
+
+  it('skips the anchor when getLatestObjectId fails on an old V0_1 module', async () => {
+    const item = mkItem({ objectId: '0x' + 'de'.repeat(32) });
+    vi.mocked(evmRead).mockImplementation(((
+      _chain: unknown,
+      _module: unknown,
+      _abi: unknown,
+      method: string,
+    ) => {
+      if (method === 'getLatest') return Promise.resolve({ ...ENTRY, author: AUTHOR });
+      if (method === 'getLatestObjectId') return Promise.reject(new Error('execution reverted'));
+      throw new Error(`unexpected chain read: ${method}`);
+    }) as never);
+    vi.mocked(catFile).mockResolvedValue(JSON.stringify(item));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const res = await fetchItemById(GENESIS, PUBLICATION_MODULE, undefined, GATEWAY);
+
+    expect(res?.item.objectId).toBe(item.objectId);
+    warn.mockRestore();
+  });
+
+  it('skips the anchor when getLatestObjectId returns zero or empty', async () => {
+    const item = mkItem({ objectId: '0x' + 'de'.repeat(32) });
+    for (const answer of ['0x' + '00'.repeat(32), '']) {
+      mockChainReads({ ...ENTRY, author: AUTHOR }, answer);
+      vi.mocked(catFile).mockResolvedValue(JSON.stringify(item));
+
+      const res = await fetchItemById(GENESIS, PUBLICATION_MODULE, undefined, GATEWAY);
+
+      expect(res?.item.objectId).toBe(item.objectId);
+    }
+  });
+
+  it('serves a legacy item without an objectId as legacy-item even with an anchor', async () => {
+    mockChainReads({ ...ENTRY, author: AUTHOR }, '0x' + '99'.repeat(32));
     vi.mocked(catFile).mockResolvedValue(JSON.stringify(legacyItem()));
 
     const res = await fetchItemById(GENESIS, PUBLICATION_MODULE, undefined, GATEWAY);
@@ -489,11 +548,16 @@ describe('collection readers — the same choke point (C1)', () => {
   });
 
   beforeEach(() => {
-    vi.mocked(evmRead).mockResolvedValue([
+    const deals = [
       deal(GOOD_GENESIS, GOOD_CID),
       deal(FORGED_GENESIS, FORGED_CID),
       deal(GONE_GENESIS, GONE_CID),
-    ]);
+    ];
+    vi.mocked(evmRead).mockImplementation(((chain: unknown, module: unknown, abi: unknown, method: string) => {
+      if (method === 'getAgreements') return Promise.resolve(deals);
+      if (method === 'getLatestObjectId') return Promise.resolve('0x' + '00'.repeat(32));
+      return Promise.reject(new Error(`unexpected chain read: ${method}`));
+    }) as never);
     vi.mocked(catFile).mockImplementation(((gateway: string, cid: string) => {
       if (cid === GOOD_CID) return Promise.resolve(JSON.stringify(mkItem()));
       if (cid === FORGED_CID) {

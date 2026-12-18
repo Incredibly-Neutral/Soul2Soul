@@ -21,6 +21,7 @@ import {
   fetchByPublicationDetailed,
   getAgreements,
   getLatestEntry,
+  latestObjectId,
   toBody,
 } from '../libs/module.factory';
 import { expandCollection, jcs, type S2SContentItem } from '@s2s/soul2soul-shared/lit-actions';
@@ -64,6 +65,7 @@ vi.mock('../libs/module.factory', async (importOriginal) => {
     ...actual,
     getAgreements: vi.fn(),
     getLatestEntry: vi.fn(),
+    latestObjectId: vi.fn(),
     fetchByPublication: vi.fn(),
     fetchByPublicationWithSkips: vi.fn(),
     fetchByPublicationDetailed: vi.fn(),
@@ -1336,6 +1338,40 @@ describe('fetchCollections: archive read-path integrity', () => {
     expect(result.skips).toEqual([]);
     // no drift refetch: only the archive cat happened
     expect(catFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('anchors both the archived item and the drift refetch to the recorded objectId', async () => {
+    const deals = [mkEntry('g1', 'cid1')];
+    const honest = mkItem('g1');
+    const wrong = '0x' + '99'.repeat(32);
+    vi.mocked(latestObjectId).mockResolvedValueOnce(wrong);
+    (catFile as any)
+      .mockResolvedValueOnce(mkArchiveJson({ g1: { cid: 'cid1', item: honest } }))
+      .mockResolvedValueOnce(JSON.stringify(honest));
+    (getAgreements as any).mockResolvedValue(deals);
+
+    const tpl = { collections: [{ slug: 'posts' }] } as any;
+    const result = await fetchCollections(tpl, 'module', ['rpc'], 'gateway', 'archiveCid');
+
+    expect(latestObjectId).toHaveBeenCalledWith('g1', 'module', ['rpc']);
+    expect(result.collections.posts).toEqual([]);
+    expect(result.skips).toHaveLength(2);
+    expect(result.skips[0].reason).toMatch(/^integrity\(objectid-anchor-mismatch\): /);
+    expect(result.skips[1].reason).toMatch(/^integrity\(objectid-anchor-mismatch\): refetched item rejected/);
+  });
+
+  it('serves an archive item and refetch when the recorded objectId matches', async () => {
+    const deals = [mkEntry('g1', 'cid1')];
+    const honest = mkItem('g1');
+    vi.mocked(latestObjectId).mockResolvedValueOnce(honest.objectId);
+    (catFile as any).mockResolvedValueOnce(mkArchiveJson({ g1: { cid: 'cid1', item: honest } }));
+    (getAgreements as any).mockResolvedValue(deals);
+
+    const tpl = { collections: [{ slug: 'posts' }] } as any;
+    const result = await fetchCollections(tpl, 'module', ['rpc'], 'gateway', 'archiveCid');
+
+    expect(result.collections.posts).toEqual([toBody(deals[0] as any, honest)]);
+    expect(result.skips).toEqual([]);
   });
 
   it('serves a LEGACY archive item without plaintextHash (unverifiable, not invalid)', async () => {
