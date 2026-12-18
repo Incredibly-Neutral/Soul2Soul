@@ -32,7 +32,6 @@ import {
 
 const KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
 const SAFE = '0x00000000000000000000000000000000000000aa';
-const AUTHOR = '0x00000000000000000000000000000000000000b1';
 const EOA = '0x00000000000000000000000000000000000000c1';
 const ENS_REGISTRY = '0x00000000000000000000000000000000000000f2';
 const RPC = 'http://127.0.0.1:0/test-rpc';
@@ -171,26 +170,32 @@ interface Harness {
 
 interface HarnessOptions {
   onTx?: (chain: ChainKey, args: unknown[]) => void;
-  txHash?: string | Partial<Record<ChainKey, string>>;
+  /** A string per chain, null for no hash, or omitted for the default hashes. */
+  txHash?: string | null | Partial<Record<ChainKey, string | null>>;
 }
 
 function harness(options: HarnessOptions = {}): Harness {
   const calls: TxCall[] = [];
-  const createRunner = vi.fn(async (opts: { chain: { id: number } }) => {
+  const createRunner = vi.fn((opts: { chain: { id: number } }) => {
     const chain: ChainKey = opts.chain.id === 1 ? 'l1' : 'l2';
     const genericTx = vi.fn(
       (address: string, abi: string, method: string, args: unknown[], flag: unknown) => {
         calls.push({ chain, address, abi, method, args, flag });
         options.onTx?.(chain, args);
-        const hash =
-          typeof options.txHash === 'string' ? options.txHash : options.txHash?.[chain];
-        return Promise.resolve(hash ?? (chain === 'l1' ? '0xbeef' : '0xfeed'));
+        let hash: string | null | undefined;
+        if (typeof options.txHash === 'string' || options.txHash === null) {
+          hash = options.txHash;
+        } else if (options.txHash !== undefined) {
+          hash = options.txHash[chain];
+        }
+        if (hash === undefined) hash = chain === 'l1' ? '0xbeef' : '0xfeed';
+        return Promise.resolve(hash ?? undefined);
       },
     );
-    return {
+    return Promise.resolve({
       connectToExistingSafe: vi.fn(() => Promise.resolve(SAFE)),
       genericTx,
-    };
+    });
   });
   return {
     seams: {
@@ -325,6 +330,26 @@ describe('publication owners read', () => {
     expect((failure as UsageError).message).toContain('other.soul2soul.eth');
     expect((failure as UsageError).message).toContain('--name');
   });
+
+  it('refuses --chain outside add and keeps unknown actions before chain parsing', async () => {
+    upsertPublication(record());
+    const sink = capture();
+    const h = harness();
+    const state = chainStates();
+
+    const readFailure = await rejection(run(['--chain', 'both'], context(sink, state), h.seams));
+    expect(readFailure).toBeInstanceOf(UsageError);
+    expect((readFailure as UsageError).message).toContain('--chain');
+    expect((readFailure as UsageError).message).toContain('add');
+
+    const actionFailure = await rejection(
+      run(['remove', '--chain', 'l3'], context(sink, state), h.seams),
+    );
+    expect(actionFailure).toBeInstanceOf(UsageError);
+    expect((actionFailure as UsageError).message).toContain("unknown owners action 'remove'");
+    expect((actionFailure as UsageError).message).not.toContain('invalid --chain');
+    expect(h.createRunner).not.toHaveBeenCalled();
+  });
 });
 
 describe('publication owners add', () => {
@@ -333,15 +358,17 @@ describe('publication owners add', () => {
     const sink = capture();
     const state = chainStates();
     const h = harness({
-      onTx: (chain, args) => appendOwner(chain === 'l1' ? state.l1 : state.l2, args),
+      onTx: (chain, args) => {
+        appendOwner(chain === 'l1' ? state.l1 : state.l2, args);
+      },
     });
 
     await run(['add', OWNER], context(sink, state), h.seams);
 
     expect(h.createRunner).toHaveBeenCalledTimes(2);
-    expect([runnerChainId(h.createRunner, 0), runnerChainId(h.createRunner, 1)].sort((a, b) => a - b)).toEqual([
-      1, 8453,
-    ]);
+    expect(
+      [runnerChainId(h.createRunner, 0), runnerChainId(h.createRunner, 1)].sort((a, b) => a - b),
+    ).toEqual([1, 8453]);
     expect(h.calls).toHaveLength(2);
     expect(h.calls.map((call) => call.chain).sort()).toEqual(['l1', 'l2']);
     for (const call of h.calls) {
@@ -370,6 +397,57 @@ describe('publication owners add', () => {
     expect(sink.human).toContain('0xfeed');
     expect(sink.warnings).toEqual([]);
     expect(findRow().owners.l1).toEqual([SAFE, OWNER]);
+    expect(findRow().owners.l2).toEqual([SAFE, OWNER]);
+  });
+
+  it('--chain both targets both chains explicitly', async () => {
+    upsertPublication(record());
+    const sink = capture();
+    const state = chainStates();
+    const h = harness({
+      onTx: (chain, args) => {
+        appendOwner(chain === 'l1' ? state.l1 : state.l2, args);
+      },
+    });
+
+    await run(['add', OWNER, '--chain', 'both'], context(sink, state), h.seams);
+
+    expect(h.createRunner).toHaveBeenCalledTimes(2);
+    expect(h.calls).toHaveLength(2);
+    expect(sink.data).toMatchObject({
+      chain: 'both',
+      changed: true,
+      l1: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHash: '0xbeef' },
+      l2: { changed: true, threshold: 1, owners: [SAFE, OWNER], txHash: '0xfeed' },
+    });
+    expect(findRow().owners.l1).toEqual([SAFE, OWNER]);
+    expect(findRow().owners.l2).toEqual([SAFE, OWNER]);
+  });
+
+  it('omits txHash and the tx line when the runner returns no hash', async () => {
+    upsertPublication(record());
+    const sink = capture();
+    const state = chainStates();
+    const h = harness({
+      txHash: null,
+      onTx: (_chain, args) => {
+        appendOwner(state.l2, args);
+      },
+    });
+
+    await run(['add', OWNER, '--chain', 'l2'], context(sink, state), h.seams);
+
+    expect(sink.data).toEqual({
+      action: 'publication.owners',
+      name: NAME,
+      safe: SAFE,
+      owner: OWNER,
+      chain: 'l2',
+      changed: true,
+      l2: { changed: true, threshold: 1, owners: [SAFE, OWNER] },
+    });
+    expect(sink.data.l2).not.toHaveProperty('txHash');
+    expect(sink.human).not.toContain('tx (');
     expect(findRow().owners.l2).toEqual([SAFE, OWNER]);
   });
 
@@ -608,7 +686,9 @@ describe('publication owners add', () => {
       l2: { owners: [SAFE, EOA], threshold: 2n },
     });
     const h = harness({
-      onTx: (chain, args) => appendOwner(chain === 'l1' ? state.l1 : state.l2, args),
+      onTx: (chain, args) => {
+        appendOwner(chain === 'l1' ? state.l1 : state.l2, args);
+      },
     });
 
     await run(['add', OWNER], context(sink, state), h.seams);
@@ -628,7 +708,9 @@ describe('publication owners add', () => {
     const sink = capture();
     const state = chainStates();
     const h = harness({
-      onTx: (chain, args) => appendOwner(chain === 'l1' ? state.l1 : state.l2, args),
+      onTx: (chain, args) => {
+        appendOwner(chain === 'l1' ? state.l1 : state.l2, args);
+      },
     });
 
     await run(['add', OWNER, '--threshold', '2'], context(sink, state), h.seams);
@@ -733,11 +815,7 @@ describe('publication owners add', () => {
       });
 
       const failure = await rejection(
-        run(
-          ['add', OWNER, '--threshold', '2', '--chain', chainKey],
-          context(sink, state),
-          h.seams,
-        ),
+        run(['add', OWNER, '--threshold', '2', '--chain', chainKey], context(sink, state), h.seams),
       );
 
       expect(failure).toBeInstanceOf(CliError);
@@ -748,7 +826,7 @@ describe('publication owners add', () => {
     }
   });
 
-  it('names the failing chain when a send fails, with no cross-chain rollback', async () => {
+  it('when one chain fails, stores the landed chain and names the failing chain', async () => {
     upsertPublication(record());
     const sink = capture();
     const state = chainStates();
@@ -765,12 +843,17 @@ describe('publication owners add', () => {
     expect((failure as CliError).code).toBe('owner_add_failed');
     expect((failure as CliError).message).toContain('l1');
     expect((failure as CliError).message).toContain('l1 bundler refused');
-    expect((failure as CliError).message).not.toContain('l2');
-    expect(findRow().owners.l2).toEqual([SAFE]);
+    expect((failure as CliError).message).toContain('the other chain may have changed');
+    expect(findRow().owners.l1).toEqual([SAFE]);
+    expect(findRow().owners.l2).toEqual([SAFE, OWNER]);
   });
 });
 
 describe('openPublicationRunner chain selection', () => {
+  type CreateRunnerOptions = Parameters<PublicationRunnerSeams['createRunner']>[0];
+  type SupportInput = Parameters<PublicationRunnerSeams['requestSupport']>[0];
+  type NestedOwnerInput = Parameters<PublicationRunnerSeams['readNestedOwner']>[0];
+
   function runnerHandle(): SafeRunnerHandle {
     return {
       connectToExistingSafe: vi.fn(() => Promise.resolve(SAFE)),
@@ -778,11 +861,13 @@ describe('openPublicationRunner chain selection', () => {
     } as unknown as SafeRunnerHandle;
   }
 
-  function runnerContext(options: {
-    l1?: string[];
-    l2?: string[];
-    gatewayUrl?: string;
-  } = {}): { ctx: CliContext; sink: Sink } {
+  function runnerContext(
+    options: {
+      l1?: string[];
+      l2?: string[];
+      gatewayUrl?: string;
+    } = {},
+  ): { ctx: CliContext; sink: Sink } {
     const sink = capture();
     const ctx = {
       config: {
@@ -804,51 +889,49 @@ describe('openPublicationRunner chain selection', () => {
     return { ctx, sink };
   }
 
-  it('keeps Base (8453) and the L2 RPC as the default', async () => {
-    const createRunner = vi.fn(async (_options: unknown) => runnerHandle());
-    const seams = {
+  function mocks(): {
+    createRunner: ReturnType<
+      typeof vi.fn<(options: CreateRunnerOptions) => Promise<SafeRunnerHandle>>
+    >;
+    requestSupport: ReturnType<typeof vi.fn<(input: SupportInput) => Promise<{ token: string }>>>;
+    readNestedOwner: ReturnType<typeof vi.fn<(input: NestedOwnerInput) => Promise<undefined>>>;
+    seams: PublicationRunnerSeams;
+  } {
+    const createRunner = vi.fn((_options: CreateRunnerOptions) => Promise.resolve(runnerHandle()));
+    const requestSupport = vi.fn((_input: SupportInput) => Promise.resolve({ token: 'tok' }));
+    const readNestedOwner = vi.fn((_input: NestedOwnerInput) => Promise.resolve(undefined));
+    return {
       createRunner,
-      requestSupport: vi.fn(async () => ({ token: 'tok' })),
-      readNestedOwner: vi.fn(async () => undefined),
-    } as unknown as PublicationRunnerSeams;
+      requestSupport,
+      readNestedOwner,
+      seams: { createRunner, requestSupport, readNestedOwner },
+    };
+  }
+
+  it('keeps Base (8453) and the L2 RPC as the default', async () => {
+    const { createRunner, seams } = mocks();
     const { ctx } = runnerContext({ l1: ['http://l1.example'], l2: ['http://l2.example'] });
 
     await openPublicationRunner(ctx, SAFE, seams, 'publication owners add');
 
-    expect(createRunner).toHaveBeenCalledWith(
-      expect.objectContaining({
-        chain: expect.objectContaining({ id: 8453 }),
-        rpcUrl: 'http://l2.example',
-      }),
-    );
+    const options = createRunner.mock.calls[0]?.[0];
+    expect(options?.chain.id).toBe(8453);
+    expect(options?.rpcUrl).toBe('http://l2.example');
   });
 
   it('targets mainnet (1) and the L1 RPC when asked for l1', async () => {
-    const createRunner = vi.fn(async (_options: unknown) => runnerHandle());
-    const seams = {
-      createRunner,
-      requestSupport: vi.fn(async () => ({ token: 'tok' })),
-      readNestedOwner: vi.fn(async () => undefined),
-    } as unknown as PublicationRunnerSeams;
+    const { createRunner, seams } = mocks();
     const { ctx } = runnerContext({ l1: ['http://l1.example'], l2: ['http://l2.example'] });
 
     await openPublicationRunner(ctx, SAFE, seams, 'publication owners add', 'l1');
 
-    expect(createRunner).toHaveBeenCalledWith(
-      expect.objectContaining({
-        chain: expect.objectContaining({ id: 1 }),
-        rpcUrl: 'http://l1.example',
-      }),
-    );
+    const options = createRunner.mock.calls[0]?.[0];
+    expect(options?.chain.id).toBe(1);
+    expect(options?.rpcUrl).toBe('http://l1.example');
   });
 
   it('reports rpc_missing naming the L1 RPC when L1 has no endpoint', async () => {
-    const createRunner = vi.fn(async (_options: unknown) => runnerHandle());
-    const seams = {
-      createRunner,
-      requestSupport: vi.fn(async () => ({ token: 'tok' })),
-      readNestedOwner: vi.fn(async () => undefined),
-    } as unknown as PublicationRunnerSeams;
+    const { createRunner, seams } = mocks();
     const { ctx } = runnerContext({ l1: [], l2: [RPC] });
 
     const failure = await rejection(
@@ -862,14 +945,8 @@ describe('openPublicationRunner chain selection', () => {
   });
 
   it('signs up for chain 1 and reads the nested owner on L1 when routed through the gateway', async () => {
-    const createRunner = vi.fn(async (_options: unknown) => runnerHandle());
-    const requestSupport = vi.fn(async () => ({ token: 'l1-session' }));
-    const readNestedOwner = vi.fn(async () => undefined);
-    const seams = {
-      createRunner,
-      requestSupport,
-      readNestedOwner,
-    } as unknown as PublicationRunnerSeams;
+    const { createRunner, requestSupport, readNestedOwner, seams } = mocks();
+    requestSupport.mockReturnValueOnce(Promise.resolve({ token: 'l1-session' }));
     const { ctx } = runnerContext({
       l1: ['http://l1.example'],
       l2: ['http://l2.example'],
@@ -878,28 +955,45 @@ describe('openPublicationRunner chain selection', () => {
 
     await openPublicationRunner(ctx, SAFE, seams, 'publication owners add', 'l1');
 
-    expect(readNestedOwner).toHaveBeenCalledWith(
-      expect.objectContaining({
-        safe: SAFE,
-        rpcUrl: 'http://l1.example',
-        chain: 'l1',
-        chainId: 1,
-      }),
+    const nested = readNestedOwner.mock.calls[0]?.[0];
+    expect(nested).toMatchObject({
+      safe: SAFE,
+      rpcUrl: 'http://l1.example',
+      chain: 'l1',
+    });
+    expect(nested).not.toHaveProperty('chainId');
+
+    const support = requestSupport.mock.calls[0]?.[0];
+    expect(support).toMatchObject({
+      safe: SAFE,
+      origin: 'https://gateway.example',
+      chainId: 1,
+    });
+
+    const options = createRunner.mock.calls[0]?.[0];
+    expect(options?.chain.id).toBe(1);
+    expect(options?.bundlerUrl).toBe('https://gateway.example/pimlico/rpc/1');
+    expect(options?.paymasterUrl).toBe('https://gateway.example/pimlico/rpc/1');
+    expect(options?.authToken).toBe('l1-session');
+  });
+
+  it('names chain 1 when the L1 gateway signup fails', async () => {
+    const { createRunner, requestSupport, seams } = mocks();
+    requestSupport.mockReturnValueOnce(Promise.reject(new Error('gateway refused')));
+    const { ctx } = runnerContext({
+      l1: ['http://l1.example'],
+      l2: ['http://l2.example'],
+      gatewayUrl: 'https://gateway.example',
+    });
+
+    const failure = await rejection(
+      openPublicationRunner(ctx, SAFE, seams, 'publication owners add', 'l1'),
     );
-    expect(requestSupport).toHaveBeenCalledWith(
-      expect.objectContaining({
-        safe: SAFE,
-        origin: 'https://gateway.example',
-        chainId: 1,
-      }),
-    );
-    expect(createRunner).toHaveBeenCalledWith(
-      expect.objectContaining({
-        chain: expect.objectContaining({ id: 1 }),
-        bundlerUrl: 'https://gateway.example/pimlico/rpc/1',
-        paymasterUrl: 'https://gateway.example/pimlico/rpc/1',
-        authToken: 'l1-session',
-      }),
-    );
+
+    expect(failure).toBeInstanceOf(CliError);
+    expect((failure as CliError).code).toBe('gateway_signup_failed');
+    expect((failure as CliError).message).toContain('chain 1');
+    expect((failure as CliError).message).toContain('gateway refused');
+    expect(createRunner).not.toHaveBeenCalled();
   });
 });

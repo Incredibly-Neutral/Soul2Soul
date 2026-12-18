@@ -54,7 +54,6 @@ export interface PublicationRunnerSeams {
     signer: Address;
     /** The chain the Safe lives on, so the read uses that chain's client. */
     chain: PublicationChain;
-    chainId: number;
   }) => Promise<Address | undefined>;
 }
 
@@ -64,7 +63,6 @@ async function readNestedOwnerOnChain(input: {
   rpcUrl: string;
   signer: Address;
   chain: PublicationChain;
-  chainId: number;
 }): Promise<Address | undefined> {
   const chain = input.chain === 'l1' ? mainnet : base;
   const client = createPublicClient({ chain, transport: http(input.rpcUrl) });
@@ -77,7 +75,7 @@ async function readNestedOwnerOnChain(input: {
 
   let code: Hex | undefined;
   try {
-    code = await client.getBytecode({ address: input.safe });
+    code = await client.getCode({ address: input.safe });
   } catch (err) {
     throw ownerReadFailed(err);
   }
@@ -95,7 +93,7 @@ async function readNestedOwnerOnChain(input: {
       signer: input.signer,
       owners,
       hasCode: async (owner) => {
-        const ownerCode = await client.getBytecode({ address: owner });
+        const ownerCode = await client.getCode({ address: owner });
         return ownerCode !== undefined && ownerCode !== '0x' && ownerCode.length > 2;
       },
       owns: async (contract) => {
@@ -147,12 +145,9 @@ export async function openPublicationRunner(
 ): Promise<SafeRunnerHandle> {
   const targetChain = chain === 'l1' ? mainnet : base;
   const configuredGateway = ctx.config.gateway.url?.trim() ?? '';
-  const gatewayOrigin =
-    configuredGateway === '' ? undefined : normalizeSupportOrigin(configuredGateway);
+  const gatewayOrigin = configuredGateway ? normalizeSupportOrigin(configuredGateway) : undefined;
   const routedUrl =
-    gatewayOrigin === undefined
-      ? undefined
-      : gatewayPimlicoUrlFrom(gatewayOrigin, targetChain.id);
+    gatewayOrigin === undefined ? undefined : gatewayPimlicoUrlFrom(gatewayOrigin, targetChain.id);
   const bundlerUrl = ctx.config.bundler.url ?? routedUrl;
   const paymasterUrl = ctx.config.paymaster.url ?? routedUrl;
   if (bundlerUrl === undefined) {
@@ -219,7 +214,6 @@ async function signupForPublication(
         rpcUrl,
         signer,
         chain,
-        chainId: targetChain.id,
       });
     } catch (err) {
       if (

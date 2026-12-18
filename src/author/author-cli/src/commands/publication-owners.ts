@@ -185,14 +185,21 @@ async function runRead(
   const lines: [string, string][] = [
     ['publication', target.name],
     ['safe', target.safe],
-    ['l2', l2.deployed ? `threshold ${String(l2.threshold)}, owners [${l2.owners.join(', ')}]` : 'undeployed'],
-    ['l1', l1.deployed ? `threshold ${String(l1.threshold)}, owners [${l1.owners.join(', ')}]` : 'undeployed'],
+    [
+      'l2',
+      l2.deployed
+        ? `threshold ${String(l2.threshold)}, owners [${l2.owners.join(', ')}]`
+        : 'undeployed',
+    ],
+    [
+      'l1',
+      l1.deployed
+        ? `threshold ${String(l1.threshold)}, owners [${l1.owners.join(', ')}]`
+        : 'undeployed',
+    ],
   ];
   if (drift && recorded) {
-    lines.push([
-      'recorded',
-      `l1 [${recorded.l1.join(', ')}], l2 [${recorded.l2.join(', ')}]`,
-    ]);
+    lines.push(['recorded', `l1 [${recorded.l1.join(', ')}], l2 [${recorded.l2.join(', ')}]`]);
   }
 
   ctx.out.result(
@@ -250,16 +257,14 @@ function thresholdRaw(args: ParsedArgs): string | undefined {
 }
 
 /** One chain's threshold: the current one when omitted, else validated in 1..owners+1. */
-function thresholdForChain(
-  raw: string | undefined,
-  current: ChainOwners,
-  chain: ChainKey,
-): number {
+function thresholdForChain(raw: string | undefined, current: ChainOwners, chain: ChainKey): number {
   if (raw === undefined) return current.threshold;
 
   const upper = current.owners.length + 1;
   if (!/^\d+$/.test(raw)) {
-    throw new UsageError(`invalid --threshold '${raw}' — expected a whole number from 1 to ${String(upper)}`);
+    throw new UsageError(
+      `invalid --threshold '${raw}' — expected a whole number from 1 to ${String(upper)}`,
+    );
   }
   const threshold = Number(raw);
   if (!Number.isSafeInteger(threshold) || threshold < 1 || threshold > upper) {
@@ -268,20 +273,6 @@ function thresholdForChain(
     );
   }
   return threshold;
-}
-
-/** Make sure a failure from one chain names that chain, preserving its code. */
-function chainFailure(error: unknown, chain: ChainKey): CliError {
-  const label = CHAIN_LABEL[chain];
-  if (error instanceof CliError) {
-    if (error.message.includes(label)) return error;
-    return new CliError(`${error.message} on ${label}`, error.exitCode, error.code);
-  }
-  return new CliError(
-    `could not add the owner on publication Safe ${label}: ${errorText(error)}`,
-    1,
-    'owner_add_failed',
-  );
 }
 
 /** Add the owner on one targeted chain: no-op if present, else send and read back. */
@@ -304,25 +295,20 @@ async function addOnChain(
     return { changed: false, threshold: current.threshold, owners: current.owners };
   }
 
-  let hash: string | undefined;
-  try {
-    const runner = await openPublicationRunner(
-      ctx,
-      target.safe,
-      seams,
-      'publication owners add',
-      chain,
-    );
-    hash = (await runner.genericTx(
-      target.safe,
-      JSON.stringify(safeAbi),
-      'addOwnerWithThreshold',
-      [owner, BigInt(threshold)],
-      false,
-    )) as string | undefined;
-  } catch (error) {
-    throw chainFailure(error, chain);
-  }
+  const runner = await openPublicationRunner(
+    ctx,
+    target.safe,
+    seams,
+    'publication owners add',
+    chain,
+  );
+  const hash: unknown = await runner.genericTx(
+    target.safe,
+    JSON.stringify(safeAbi),
+    'addOwnerWithThreshold',
+    [owner, BigInt(threshold)],
+    false,
+  );
 
   const after = await readChain(chainClient(ctx, chain), target.safe, label);
   if (!after.owners.some((listed) => listed.toLowerCase() === owner.toLowerCase())) {
@@ -344,7 +330,7 @@ async function addOnChain(
     changed: true,
     threshold: after.threshold,
     owners: after.owners,
-    ...(hash === undefined ? {} : { txHash: hash }),
+    ...(typeof hash === 'string' ? { txHash: hash } : {}),
   };
 }
 
@@ -353,15 +339,15 @@ async function runAdd(
   ctx: CliContext,
   args: ParsedArgs,
   seams: PublicationOwnersSeams,
-  selection: ChainSelection,
 ): Promise<void> {
   const owner = ownerArgument(args);
+  const selection = chainArgument(args);
   const target = await resolveTarget(ctx, targetName(args), seams);
   if (owner.toLowerCase() === target.safe.toLowerCase()) {
     throw new UsageError(`the publication Safe ${target.safe} cannot own itself`);
   }
 
-  const targeted: ChainKey[] = selection === 'both' ? ['l1', 'l2'] : [selection];
+  const targeted: ChainKey[] = selection === 'both' ? ['l2', 'l1'] : [selection];
 
   // Read every targeted chain before any transaction.
   const currents = await Promise.all(
@@ -375,9 +361,7 @@ async function runAdd(
   for (const { chain, current } of currents) {
     if (!current.deployed) {
       const hint =
-        selection === 'both' && chain === 'l1'
-          ? ' — pass --chain l2 to add on Base only'
-          : '';
+        selection === 'both' && chain === 'l1' ? ' — pass --chain l2 to add on Base only' : '';
       throw new CliError(
         `publication Safe ${target.safe} is not deployed on ${CHAIN_LABEL[chain]} — there is no owner list to add to${hint}`,
         1,
@@ -392,27 +376,47 @@ async function runAdd(
     thresholdForChain(rawThreshold, current, chain);
   }
 
-  const outcomes = await Promise.all(
+  const settled = await Promise.allSettled(
     currents.map(async ({ chain, current }) => ({
       chain,
-      result: await addOnChain(
-        ctx,
-        seams,
-        target,
-        owner,
-        chain,
-        current,
-        rawThreshold,
-      ),
+      result: await addOnChain(ctx, seams, target, owner, chain, current, rawThreshold),
     })),
   );
 
   const byChain: Partial<Record<ChainKey, ChainAddResult>> = {};
-  for (const { chain, result } of outcomes) byChain[chain] = result;
-
   const updates: Partial<Record<ChainKey, string[]>> = {};
-  for (const chain of targeted) updates[chain] = byChain[chain]?.owners ?? [];
-  rememberOwners(ctx, target.name, updates);
+  const failures: { chain: ChainKey; error: unknown }[] = [];
+  for (let index = 0; index < settled.length; index += 1) {
+    const chain = targeted[index];
+    const outcome = settled[index];
+    if (!chain || !outcome) continue;
+    if (outcome.status === 'fulfilled') {
+      byChain[chain] = outcome.value.result;
+      updates[chain] = outcome.value.result.owners;
+    } else {
+      failures.push({ chain, error: outcome.reason });
+    }
+  }
+
+  if (Object.keys(updates).length > 0) rememberOwners(ctx, target.name, updates);
+
+  if (failures.length > 0) {
+    const reasons = failures
+      .map(({ chain, error }) => `${CHAIN_LABEL[chain]}: ${errorText(error)}`)
+      .join('; ');
+    const landed = targeted.filter((chain) => byChain[chain] !== undefined);
+    const note =
+      landed.length > 0
+        ? `; the other chain may have changed (${landed.map((chain) => CHAIN_LABEL[chain]).join(', ')})`
+        : '';
+    const first = failures[0]?.error;
+    const code = first instanceof CliError ? first.code : 'owner_add_failed';
+    throw new CliError(
+      `could not add owner ${owner} to publication Safe ${target.safe} on ${reasons}${note}`,
+      1,
+      code,
+    );
+  }
 
   const lines: [string, string][] = [
     ['publication', target.name],
@@ -437,7 +441,7 @@ async function runAdd(
     safe: target.safe,
     owner,
     chain: selection,
-    changed: outcomes.some(({ result }) => result.changed),
+    changed: Object.values(byChain).some((result) => result.changed),
     ...(byChain.l1 === undefined ? {} : { l1: byChain.l1 }),
     ...(byChain.l2 === undefined ? {} : { l2: byChain.l2 }),
   };
@@ -450,10 +454,14 @@ export async function runPublicationOwners(
   args: ParsedArgs,
   seams: PublicationOwnersSeams = defaultSeams,
 ): Promise<void> {
-  const chain = chainArgument(args);
   const subverb = args.positionals[0];
-  if (subverb === undefined) return runRead(ctx, args, seams);
-  if (subverb === 'add') return runAdd(ctx, args, seams, chain);
+  if (subverb === undefined) {
+    if (flagString(args.flags, 'chain') !== undefined) {
+      throw new UsageError('--chain applies only to `publication owners add`');
+    }
+    return runRead(ctx, args, seams);
+  }
+  if (subverb === 'add') return runAdd(ctx, args, seams);
   throw new UsageError(
     `unknown owners action '${subverb}' — expected no action to read the owner lists, or 'add <address>'`,
   );
