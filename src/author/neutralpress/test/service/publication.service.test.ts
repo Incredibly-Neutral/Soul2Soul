@@ -18,12 +18,13 @@ import { describe, it, expect, vi } from 'vitest';
 import { PublicationService } from '../../src/publication/publication.service';
 import { makeMain } from '../helpers/main';
 import { safeAbi, toBytes32Id } from '@s2s/soul2soul-shared';
-import { S2SPublicationModuleV2 } from '@s2s/publication-contracts';
+import { S2SPublicationModuleV0_2 } from '@s2s/publication-contracts';
 
 const MODULE_RECORDS = '0x' + 'a'.repeat(40); // NAME() === 'S2S Records Module'
 const MODULE_PUBLICATION = '0x' + 'b'.repeat(40); // NAME() === 'S2S Publication Module V2'
 const MANAGER = '0x' + 'd'.repeat(40); // ownerOf → publication Safe multisig
 const GENESIS = '0x' + '1'.repeat(64); // 64-hex → toBytes32Id pass-through
+const OBJECT_ID = '0x' + '2'.repeat(64); // this version's EIP-712 digest
 const SENTINEL = '0x0000000000000000000000000000000000000001';
 
 /** Build a main whose ENS + viem + tx surfaces return deterministic values. */
@@ -404,17 +405,17 @@ describe('PublicationService', () => {
 	});
 
 	describe('makeOffer / retract (L2 genericTx dispatch)', () => {
-		it('makeOffer dispatches to the publication module with bytes32 genesis + cid', async () => {
+		it('makeOffer dispatches to the publication module with bytes32 genesis + objectId + cid', async () => {
 			const { main, svc } = makeService();
 			await svc.init();
-			const result = await svc.makeOffer(GENESIS, 'QmRootCid');
+			const result = await svc.makeOffer(GENESIS, OBJECT_ID, 'QmRootCid');
 
 			expect(result).toBe('0xtxhash');
 			expect(main.oxo.ctrlr.account.BASE.genericTx).toHaveBeenCalledWith(
 				MODULE_PUBLICATION,
-				JSON.stringify(S2SPublicationModuleV2),
+				JSON.stringify(S2SPublicationModuleV0_2),
 				'makeOffer',
-				[toBytes32Id(GENESIS), 'QmRootCid'],
+				[toBytes32Id(GENESIS), toBytes32Id(OBJECT_ID), 'QmRootCid'],
 				false,
 			);
 		});
@@ -426,7 +427,7 @@ describe('PublicationService', () => {
 
 			expect(main.oxo.ctrlr.account.BASE.genericTx).toHaveBeenCalledWith(
 				MODULE_PUBLICATION,
-				JSON.stringify(S2SPublicationModuleV2),
+				JSON.stringify(S2SPublicationModuleV0_2),
 				'retract',
 				[toBytes32Id(GENESIS)],
 				false,
@@ -437,7 +438,7 @@ describe('PublicationService', () => {
 			const { main, svc } = makeService();
 			await svc.init();
 			main.oxo.ctrlr.account.BASE.genericTx.mockRejectedValue(new Error('tx reverted'));
-			await expect(svc.makeOffer(GENESIS, 'QmRootCid')).rejects.toThrow('tx reverted');
+			await expect(svc.makeOffer(GENESIS, OBJECT_ID, 'QmRootCid')).rejects.toThrow('tx reverted');
 		});
 	});
 

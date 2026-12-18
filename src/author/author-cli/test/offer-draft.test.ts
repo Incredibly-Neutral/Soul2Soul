@@ -53,6 +53,7 @@ const RPC = 'http://127.0.0.1:8545';
 const GENESIS = '0x' + 'cd'.repeat(32);
 const RECORDED = 'bafyrecorded';
 const GIVEN = 'bafy--given';
+const OBJECT_ID = '0x' + 'ab'.repeat(32);
 const PUBLICATION = 'test.soul2soul.eth';
 
 /**
@@ -121,7 +122,11 @@ function fakeCtx(order: string[]): Fakes {
       addToKubo,
       // The recorded revision: plaintext, in the current layout.
       fetchFromKubo: () =>
-        Promise.resolve({ encryption: false, bodies: { s2s: JSON.stringify('{"title":"Hello"}') } }),
+        Promise.resolve({
+          encryption: false,
+          objectId: OBJECT_ID,
+          bodies: { s2s: JSON.stringify('{"title":"Hello"}') },
+        }),
     },
     signer: {
       getAddress: () => EOA,
@@ -198,6 +203,7 @@ describe('offer --cid records the version it anchors', () => {
       versionCount: 4,
       txHash: '0x' + '33'.repeat(32),
     });
+    expect(makeOffer).toHaveBeenCalledWith(GENESIS, OBJECT_ID, GIVEN);
     expect(result.txHash).toBe('0x' + 'ff'.repeat(32));
     expect(log).toHaveBeenCalledWith(
       `✓ draft appended (${MODULE.slice(0, 8)}…, 4 versions in the log)`,

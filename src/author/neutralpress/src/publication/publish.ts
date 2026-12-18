@@ -16,7 +16,7 @@ import type { IMainController } from '../main.ctrlr';
 import { subdomainOf } from '../content/ens-tags';
 import { ipfsFromSettings, kuboBaseUrl } from './filecoin';
 import { renderCalls } from '../render/render.helper';
-import { runFilecoinLeg } from '@s2s/soul2soul-shared';
+import { computeObjectId, runFilecoinLeg } from '@s2s/soul2soul-shared';
 
 export interface PublishOptions {
 	/** Whether to run the render pipeline after the on-chain append. */
@@ -68,12 +68,16 @@ export async function publishToPublication(
 
 	main.notice?.setMessage('3/5 appending version to publication contract ...');
 
-	// Record the version on-chain via the publication module
-	// genesis = signedItem.objectId (first version IS the genesis for a new note)
+	// Record the version on-chain via the publication module. The item's
+	// `objectId` is the genesis carried on the returned item (first version IS
+	// the genesis for a new note); the version digest is the public part's own.
+	const genesis = signedItem.objectId;
+	const versionObjectId =
+		signedItem.public !== undefined ? computeObjectId(signedItem.public) : genesis;
 	const rootCid = kuboCid;
 	let appendResult: string;
 	try {
-		appendResult = await service.makeOffer(signedItem.objectId, rootCid);
+		appendResult = await service.makeOffer(genesis, versionObjectId, rootCid);
 	} catch (error) {
 		// `retract` (revoke) is terminal: it ends the genesis, and makeOffer then
 		// reverts `Ended()`. Name that instead of leaving the raw revert under a
