@@ -56,6 +56,14 @@ export async function publishToPublication(
 		return;
 	}
 
+	if (signedItem.public === undefined) {
+		main.notice?.hide();
+		throw new Error(
+			'publishToPublication: signed content item has no public part, so its version objectId cannot be derived',
+		);
+	}
+	const versionObjectId = computeObjectId(signedItem.public);
+
 	main.notice?.setMessage('2/5 storing content item on Filecoin ... ');
 
 	// Always re-upload — the content may have changed since the last publish.
@@ -72,8 +80,6 @@ export async function publishToPublication(
 	// `objectId` is the genesis carried on the returned item (first version IS
 	// the genesis for a new note); the version digest is the public part's own.
 	const genesis = signedItem.objectId;
-	const versionObjectId =
-		signedItem.public !== undefined ? computeObjectId(signedItem.public) : genesis;
 	const rootCid = kuboCid;
 	let appendResult: string;
 	try {
