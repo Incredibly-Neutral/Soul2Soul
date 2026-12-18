@@ -45,9 +45,10 @@ also the ENS label (`<name>.eth`, or a subname of the protocol's parent) and the
 ## Two creation routes
 
 Both end in the same Safe at the same address, the same ENS name, and the same two modules enabled. They
-differ in who owns the Safe while it is being built, and in the end state: the CLI hands the L2 Safe to
-one owner and leaves the creating EOA on the L1 Safe, while the admin app initialises an existing Safe
-without touching its owner set.
+differ in who owns the Safe while it is being built, and in the end state: the CLI hands the Safe on both
+chains to one owner and removes the creating EOA, so both chains end 1-of-1 owned by the author Safe by
+default (or both keep the creating EOA when no extra owner is named), while the admin app initialises an
+existing Safe without touching its owner set.
 
 ### Route A — CLI
 
@@ -69,20 +70,20 @@ sequentially:
    writes no `manifest_version`, so a CLI-created publication is read at the deployment's current
    document until its Safe writes a pin.
 7. Handover, when an owner is named (the CLI defaults to the author Safe): it accepts at most one
-   extra owner (`publication_owners` otherwise), calls `addOwnerWithThreshold(owner, 1)` and polls
-   `isOwner`, then `removeOwner` for the signing EOA and polls again, then checks the L2 Safe holds
-   exactly one owner — the author Safe by default, or the address given with `--owner` — so the L2
-   shape is **1-of-1**. With no extra owner the EOA stays the only owner on both chains. The L1 Safe
-   always keeps the creating EOA as its only owner.
+   extra owner (`publication_owners` otherwise), calls `addOwnerWithThreshold(owner, 1)` on L1 and L2
+   and polls `isOwner`, then `removeOwner` for the signing EOA on each chain and polls again, then
+   checks each Safe holds exactly one owner — the author Safe by default, or the address given with
+   `--owner` — so both chains are **1-of-1**. With no extra owner the EOA stays the only owner on both
+   chains.
 
 **The runner stays on the fresh account until both creates are sent.** The first L2 userOp carries
 the initCode that deploys the salted Safe; reconnecting to the Safe before that would target an
 undeployed account with no saltNonce and never deploy it. `connectToExistingSafe` therefore comes
 after both `createModule` calls, not before them.
 
-The handover is the last write, because once the EOA is off the L2 owner list it can no longer sign
-for that Safe. The L1 owner set is never changed: the EOA that registered the subdomain stays its
-owner, even when the L2 Safe is handed to an author Safe.
+The handover is the last write on each chain, because once the EOA is off that Safe's owner list it
+can no longer sign for it. Both chains therefore end with the same owner set: the named owner, the
+author Safe by default, or the creating EOA when no extra owner is named.
 
 ### Route B — admin app
 
@@ -304,9 +305,9 @@ publication that wants a fresh pair needs a new Safe, which means a new name and
 
 ## Test seams
 
-- Route A: assert `publicationAddress1 === publicationAddress2`; when an owner was named, assert the
-  L2 Safe ends with that one owner — the author Safe by default — and the EOA is gone; assert the L1
-  Safe still holds the creating EOA.
+- Route A: assert `publicationAddress1 === publicationAddress2`; when an owner was named, assert both
+  Safes end with that one owner — the author Safe by default — and the EOA is gone from both; with no
+  extra owner assert the EOA remains the only owner on both chains.
 - Route B: a mocked `moduleAddress(safe, kind)` plus code checks → assert one create batch names both
   kinds; assert batch 2 is one MultiSend with both enables, the name record and the `manifest_version`
   pin; a second run proposes no pin.
