@@ -61,9 +61,9 @@ A manuscript may also carry a label: a short name its author wrote, public and u
 
 ## Authorship: the chain record
 
-The EIP-712 type list defines the canonical fields, and `objectId` is their digest, so a version keeps a stable identity. Authorship comes from the publication's contract: `genesisAuthor` names the author on the first append, and each later `Entry.author` is checked against it. The author's append transaction is the authorisation, and a page names that author.
+The EIP-712 type list defines the canonical fields, and `objectId` is their digest, so a version keeps a stable identity. Authorship comes from the publication's contract: `genesisAuthor` names the author on the first append, and each later `Entry.author` is checked against it. The author's append transaction is the authorisation, and a page names that author. The contract also records each appended version's `objectId`.
 
-`plaintextHash` is inside the digest, the hash of the body's canonical JSON before encryption, so the digest commits to what the author wrote rather than to a ciphertext, and encryption can happen after the item is built. After decrypting, the renderer hashes the body again, and a body that doesn't match is not rendered. Tags are digested as a hash of their canonical list, and attributes the same way when present. For a manuscript with one version, the item's `objectId` must equal the genesis id; later versions are not anchored, so a gateway that controls the bytes can serve a forged body under the author's name.
+`plaintextHash` is inside the digest, the hash of the body's canonical JSON before encryption, so the digest commits to what the author wrote rather than to a ciphertext, and encryption can happen after the item is built. After decrypting, the renderer hashes the body again, and a body that doesn't match is not rendered. Tags are digested as a hash of their canonical list, and attributes the same way when present. The renderer reads the `objectId` the contract recorded for the version and refuses a fetched item whose `objectId` does not match it. An entry recorded before the contract kept object ids, or on a publication module not yet upgraded, has no recorded id and is read without that check. The old rule that a manuscript's only version must match the genesis is gone, because it refused a note created in one publication and later offered to another. A gateway that controls the bytes cannot pass off a forged body for a version whose objectId the contract records.
 
 ## Identity: the genesis id
 
@@ -71,7 +71,7 @@ A manuscript is identified by its genesis id: the `objectId` of its first versio
 
 ## Versions: appended, never replaced
 
-A revision is a new object with its own `objectId`, published under the same genesis id. It records a new `modifiedDate` and keeps the `creationDate` of the first version, so the pair dates the document, not the version, and the renderer exposes both to templates as `creationDate` and `modifiedDate`. Each version is stored at its own CID and recorded on the publication's contract as a CID and a timestamp, appended to the manuscript's list of versions. Earlier versions stay at their CIDs and the list only grows, so a manuscript's history can be read but not rewritten. The renderer builds the page from the latest version.
+A revision is a new object with its own `objectId`, published under the same genesis id. It records a new `modifiedDate` and keeps the `creationDate` of the first version, so the pair dates the document, not the version, and the renderer exposes both to templates as `creationDate` and `modifiedDate`. Each version is stored at its own CID and recorded on the publication's contract as a CID, a timestamp and its `objectId`, appended to the manuscript's list of versions. Earlier versions stay at their CIDs and the list only grows, so a manuscript's history can be read but not rewritten. Versions recorded before the contract kept object ids carry none and stay unanchored until their next append. The renderer builds the page from the latest version.
 
 ## Roadmap
 

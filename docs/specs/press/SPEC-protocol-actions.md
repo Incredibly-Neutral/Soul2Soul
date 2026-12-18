@@ -54,7 +54,7 @@ by CID, executed on Lit nodes or on the Bun runner by the render mode. Globals: 
 | `render/metadata.ts`       | `addAndSignMetadata` (provenance)                                                                                                                                 | live (see GAP-1, GAP-2)                                                            |
 | `libs/protocol.factory.ts` | in-action `getManifest` — the document, one `getManifest()` call on the hardcoded manifest module                                                              | live (dup of shared, see Gotchas)                                                  |
 | `libs/ens.factory.ts`      | `getDomainOwnerAndModules` — the publication and records kinds are read from the factory the manifest document names, and nowhere else; `moduleAddress(safe, kind)` per kind, answer needs code | live |
-| `libs/module.factory.ts`   | `getLatestEntry` / `getAgreements` / `fetchById` / `fetchByPublication` — reads latest cid from the publication module + IPFS cat (replaces `lens.factory`, GAP-10 ✅). The module's published set is `getAgreements(offset, limit)` | live                                                                               |
+| `libs/module.factory.ts`   | `getLatestEntry` / `getAgreements` / `fetchById` / `fetchByPublication` — reads latest cid and recorded `objectId` (`getLatestObjectId`) from the publication module + IPFS cat (replaces `lens.factory`, GAP-10 ✅). The module's published set is `getAgreements(offset, limit)` | live                                                                               |
 | `libs/evm.ts`              | `evmRead` (catch-all failover + aggregated error), `evmGetCode` (one `eth_getCode`, same failover), `evmWrite`, `toHexString`                                      | live ⚠ GAP-15 (partly addressed)                                                   |
 | `libs/ipfs.factory.ts`     | IPFS cat/add/dag/MFS + `contenthashToIPFS`                                                                                                                        | live (dag/cbor helpers mostly dead)                                                |
 | `libs/gates.ts`            | `canPublish`, `canRead`, `hasAgreement`, `isOffered`, `hasPublicationRecord`, `isCallerAuthor`, `canPreview`, `canAuthorVerdict`, `isOutOfForce`, `canReset`, `canReview`, `extractSignerAddress`; the run admission asks `canPublish`, then `isOutOfForce` with `canAuthorVerdict`, or on a preview asks `isOffered` on the requested id: an offered one goes to `canPreview`, one the publication recorded but no longer offers (`hasPublicationRecord` via `isGenesis`) is refused before fetch, and one it never recorded goes to `isCallerAuthor`, which admits only the author of the caller's own draft; the preview item gate asks `hasAgreement` for everyone, then `canPreview` for an offer | live |
@@ -724,7 +724,7 @@ revoke takes the whole folder.
 | `getDomainOwnerAndModules(pub, rpcs, factory)`                                        | `pub`, rpcs, factory | `{ multisig, configModule, publicationModule }` (null per kind the factory cannot name) — one `moduleAddress(safe, kind)` per kind, kept only when `evmGetCode` finds code; a throwing factory read propagates                                                                                              |
 | `getConfig(configCid?, configModule)`                                                 | cid?/addr       | `S2SPublicationConfig` (parsed JSON)                                                                                                                                                                                                                                                                        |
 | `getTaskConfig(config, body)`                                                         | config, body    | `{ templateConfig, rippleConfigs }` (throws if no mapping)                                                                                                                                                                                                                                                  |
-| `fetchById(genesis, pubModule, rpcs, gateway)`                                        | bytes32 genesis | `S2SBody \| undefined` — `getLatest` → IPFS cat → `toBody` (`module.factory`, GAP-10 ✅)                                                                                                                                                                                                                    |
+| `fetchById(genesis, pubModule, rpcs, gateway)`                                        | bytes32 genesis | `S2SBody \| undefined` — `getLatest` + `getLatestObjectId` → IPFS cat → integrity → `toBody` (`module.factory`, GAP-10 ✅)                                                                                                                                                                                     |
 | `fetchByPublication(pubModule, rpcs, gateway)`                                        | module addr     | `S2SBody[]` — `getAgreements` (paginated) → cat each → `toBody`                                                                                                                                                                                                                                                  |
 | `getAgreements(pubModule, rpcs, pageSize=100)`                                        | module addr     | `Entry[]` — enumerates the publication's agreements with `getAgreements(offset, limit)`; `pageSize` defaults to **100** (was 200, briefly 10) to keep each RPC response minimal inside the Lit fetch budget                                                                                                                                                        |
 | `initTemplateData(protocolInfo, authorSafe, auth, templateConfig, body, pubModule, rpcs?, localePaths?, { preview?, collectionKey? })` | — | templateData `{ ...body, gateway, path, content(unescaped), revoked }`; decrypts when `body.encryption` |
@@ -776,14 +776,16 @@ codec), INV-7 (runtime-agnostic), INV-8 (action CID ↔ group), INV-9 (Base/8453
 
 - **A stored item's integrity is checked in one order.**
   `inspectItemIntegrity` (`libs/item-integrity.ts`) checks, in order: the shape, `public.author`
-  against the deal's author, the first-version `objectId` anchor when the caller supplies one,
+  against the deal's author, the recorded `objectId` anchor when the caller supplies one,
   `plaintextHash` against the stored body, and `objectId` against the EIP-712 digest of `public`. The author is the ledger's: `Entry.author`, written by the append. On the
-  direct read path a first-version item is also anchored: when `getVersionCount(genesis) === 1`,
-  its `objectId` must equal the genesis id. That anchor is the only check the ledger can supply,
-  because the ledger records the CID and the author, not the objectId; a later version is
-  unanchored, so a gateway that controls the bytes can serve a forged body under the real author's
-  name. Collection readers keep the pure verdict on purpose: they render many items inside the Lit
-  session's 50-request budget, and those items are still bound by the on-chain deal author.
+  direct read path, the publication module supplies the version's recorded `objectId`
+  (`getLatestObjectId(genesis)`, recorded at `makeOffer(genesis, objectId, cid)`) and the fetched
+  item's `objectId` must equal it. An entry with no recorded `objectId` (written before V0_2, or read
+  from a module that has not upgraded) skips that check. The old first-version genesis anchor is
+  removed: it required `getVersionCount(genesis) === 1` to carry the genesis as its `objectId`, which
+  wrongly refused a note created in one publication and later offered to another. Collection readers
+  keep the pure verdict on purpose: they render many items inside the Lit session's 50-request
+  budget, and those items are still bound by the on-chain deal author.
 
 - **Root txt mirror (update action, not an invariant).** The owner-controlled `assetsCid` may carry a
   `txt/` directory; every FILE in it is mirrored to the tree root, so the site answers both

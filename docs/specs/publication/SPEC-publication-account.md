@@ -8,8 +8,8 @@
 > on it, who can change the code behind it, and how it is taken apart. It does **not** own what the
 > modules do (that is the agreements child) or the ENS layer.
 >
-> **Audited against live code:** 2026-12-14 (source reading; no chain state was read — see
-> [what is not verified](#what-is-not-verified)).
+> **Audited against live code:** 2026-12-18 (`S2SPublicationModuleV0_2`; source reading, no chain
+> state was read — see [what is not verified](#what-is-not-verified)).
 >
 > **Folded from:** `SPEC-contracts-publication` (C1 proxy/deploy/upgrade, teardown), `SPEC-safe-app`
 > (`lib/publication-init.ts`, `lib/ens-registration.ts`), `SPEC-contracts.md` (the split router).
@@ -133,7 +133,8 @@ Filebase and Filecoin).
 
 | module                     | proxy                                                   | NAME / VERSION                          | notes                                                                                                                                                                                                                                                                                                                                                                                         |
 | -------------------------- | ------------------------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `S2SPublicationModuleV0_1` | `S2SModuleProxy` → `Initializable + UUPSUpgradeable` impl | `"S2S Publication Module"` / `"0.1"` | the current build, and the first a fresh deployment runs: one initializer, one approval set, no reinitializer and no slot spent by a predecessor. The name says what the module is and `VERSION()` says which build, so a new version renames nothing. `factory()` is an immutable read, not a slot, and `_authorizeUpgrade` asks that factory whether the target is approved for this kind. `MODULE_KIND` is `keccak256("s2s.module.publication")` |
+| `S2SPublicationModuleV0_2` | `S2SModuleProxy` → `Initializable + UUPSUpgradeable` impl | `"S2S Publication Module"` / `"0.2"` | the current build, and what a fresh deployment runs: it keeps V0_1's surface and adds per-version `objectId` records (`versionObjectIds`), written by `makeOffer(genesis, objectId, cid)` and read by `getLatestObjectId(genesis)`. The name says what the module is and `VERSION()` says which build, so a new version renames nothing. `factory()` is an immutable read, not a slot, and `_authorizeUpgrade` asks that factory whether the target is approved for this kind. `MODULE_KIND` is `keccak256("s2s.module.publication")` |
+| `S2SPublicationModuleV0_1` | `S2SModuleProxy` → `Initializable + UUPSUpgradeable` impl | `"S2S Publication Module"` / `"0.1"` | the predecessor layout: one initializer, one approval set, no reinitializer and no slot spent by a predecessor. It records each version's CID, timestamp and author, not its `objectId`. An existing proxy upgrades in place to V0_2 through its Safe once the factory approves V0_2 for the publication kind; no new publication is needed. Versions appended before the upgrade have no recorded `objectId` and render unanchored until their next append |
 | `S2SRecordsModuleV0_1`     | `S2SModuleProxy` → `Initializable + UUPSUpgradeable` impl | `"S2S Records Module"` / `"0.1"`      | KV records: string to string, insertion-ordered with a swap-pop on delete. The keys this tree writes are `name`, `config`, `repo`, `branch`, `feed` and `manifest_version`; the module accepts any key and every write is `onlySafe`. `MODULE_KIND` is `keccak256("s2s.module.records")` |
 | ERC-4337 module            | installed by the Safe host                              | n/a                                     | the only module on the **author** Safe; a publication Safe created by route A may carry it too                                                                                                                                                                                                                                                                                                |
 
@@ -144,12 +145,15 @@ construction, so its creation code is a constant and its address is a function o
 calls the kind's own `initialize` on the proxy after it exists; no argument can move the address.
 
 **Earlier generations are not in this tree.** V2 through V5, their factories and the records
-factories they used are audited on their own branches; no row here describes them, and this build
-starts from V0_1 with no predecessor storage to be compatible with.
+factories they used are audited on their own branches; no row here describes them. The V0 line starts
+at V0_1; V0_2 is the current implementation over the same proxy and storage, adding
+`versionObjectIds` after the existing slots. Existing V0_1 proxies upgrade in place through their
+Safe using the factory's approval; no new publication is needed. Entries appended before the upgrade
+have no recorded `objectId`, so the press reads them unanchored until their next append.
 
 **Discovery is by kind, and the Safe's list is the proof.** The app asks
 `moduleAddress(safe, kind)` on the factory the `publication_factory` record names, binds the ABI of
-that kind (`S2SPublicationModuleV0_1`, `S2SRecordsModuleV0_1`) and accepts the address only when the
+that kind (`S2SPublicationModuleV0_2`, `S2SRecordsModuleV0_1`) and accepts the address only when the
 Safe lists it; a factory answer of zero is refused. A reader without the factory still scans
 `getModulesPaginated` and matches `NAME()` through `isPublicationModuleName`, which accepts the plain
 name and the older ` V<n>` forms. The app does no `NAME()` probe and no version read.
@@ -183,7 +187,9 @@ position. `setImplementation` adds to both; `revokeImplementation` clears `isApp
 is no longer a target. `_authorizeUpgrade` reads `isApproved` at the moment of the upgrade, so a target
 withdrawn later cannot be used, while a module already running it keeps running it. Rollback to an
 earlier approved implementation is legal. Storage layout is append-only (INV-3), so an upgrade cannot
-reorder what exists.
+reorder what exists. `S2SPublicationModuleV0_2` is approved for the publication kind on the existing
+factory; each publication upgrades its existing proxy in place with `upgradeToAndCall`, keeping the
+module address and its state. No new publication or module is deployed for the upgrade.
 
 **Per deployment — guarded, one address.** `S2SPublicationModulesFactoryV0_1`:
 
@@ -267,8 +273,8 @@ publication that wants a fresh pair needs a new Safe, which means a new name and
 - **INV-3 — append-only storage.** Declaration order is part of the contract: `safe`, `versions`,
   `genesisAuthor`, `latestIndex`, `whitelisted_authors`, `whitelisted_devs`, `_isAgreement`,
   `agreementList`, `agreementPos`, `agreementAt`, `_isOffer`, `offerList`, `offerPos`, `offerAt`,
-  `reviewers`, `reviewerList`, `agreementsHeldBy`, `_ended`, `authorSet`, `devSet`. The immutable
-  `FACTORY` follows them and occupies no slot. Never reorder.
+  `reviewers`, `reviewerList`, `agreementsHeldBy`, `_ended`, `authorSet`, `devSet`, then
+  `versionObjectIds` appended for V0_2. `FACTORY` is immutable and occupies no slot. Never reorder.
 - **INV-4 — the Safe's list is the proof.** The app asks the factory by kind and binds a module only
   when the Safe lists it; `NAME()` stays interface for a reader without the factory.
 - **INV-10 — write authorisation.** Every mutation is either `onlySafe` or explicitly enumerated; the
@@ -308,7 +314,9 @@ publication that wants a fresh pair needs a new Safe, which means a new name and
   bind it; a factory without the kind selector reports no module.
 - Upgrade: `upgradeToAndCall` from a non-Safe EOA reverts `OnlySafe`; from the Safe to an
   implementation the factory has not approved reverts `ImplementationNotApproved`; a former approved
-  implementation succeeds; an implementation approved for another kind is refused.
+  implementation succeeds; an implementation approved for another kind is refused. Upgrading a V0_1
+  proxy to V0_2 keeps its version log, offers and agreements; old versions have no recorded
+  `objectId`, and a new append records one and returns it from `getLatestObjectId`.
 - Factory: `moduleAddress(safe, kind)` equals the deployed proxy for both kinds, before and after the
   create, and is unmoved by `setImplementation`; a second create returns the same address, emits no
   `ModuleCreated` and ignores `params`; a stranger naming another safe reverts

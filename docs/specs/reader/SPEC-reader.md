@@ -90,6 +90,9 @@ Everything else a reader needs lives outside this folder, and mostly inside the 
   colophon names, `authorOf(genesis)` on the publication module, and `hasAgreement(genesis)` for the
   agreement. The genesis record and the append are the authorisation: `authorOf` names the author,
   and the append is the Safe's transaction. The ingredients are on the page and on the ledger; there is no fourth thing to fetch.
+- **The version's digest is on the ledger in V0_2.** The publication module records the `objectId`
+  of each appended version; the press checks the fetched item against it. Entries appended before
+  V0_2 have no recorded `objectId`.
 - **Currency** is decided by the name alone. A page from an older build can carry a valid press
   signature and an author the ledger still records and still not be what the name points to — which
   is the reason READER-2 comes before READER-3 in practice.
@@ -127,10 +130,15 @@ Everything else a reader needs lives outside this folder, and mostly inside the 
 - **READER-4 has no verifier at all.** The pointers are present and the comparisons are specified in
   the note above; no code performs them. The author pointer is a chain read, not a signature check:
   a page can name a Safe that `authorOf(genesis)` does not return.
-- **A version after the first is unanchored.** The press refuses a first-version item whose objectId
-  is not the genesis, but the ledger stores only the genesis, so a later version has no on-chain
-  digest to compare. A reader cannot tie such a body to the record, and a press reading through a
-  gateway it does not trust cannot either. Closing it needs the objectId per version on chain.
+- **Old versions are unanchored; new appends are not.** `S2SPublicationModuleV0_2` records each
+  appended version's `objectId` (`makeOffer(genesis, objectId, cid)`, `getLatestObjectId(genesis)`),
+  so the press refuses a fetched item whose `objectId` does not equal the record for the version it
+  read. The old first-version genesis anchor is gone: it wrongly refused a note created in one
+  publication and later offered to another. An entry written before V0_2, or on a module that has not
+  upgraded, has no recorded objectId and is read unanchored; the gap is closed for new appends only,
+  and old entries remain unanchored until their next append. A reader still has no verifier for
+  either case, and a press reading through a gateway it does not trust cannot tie an old body to the
+  record.
 - **There is no serving path.** The tree contains nothing that turns a name into the pages a
   reader reads. The protocol does not require one — any host that speaks the content addressing of
   PRESS-9 will do — but this implementation offers none, so READER-2's "any page" has no first-party

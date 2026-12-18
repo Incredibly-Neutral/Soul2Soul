@@ -22,7 +22,7 @@
 > **Restructured:** 2026-10-30 — `SPEC-contracts-publication`, `SPEC-safe-app`, `SPEC-website-starter`
 > and `SPEC-contracts.md` were folded into this tree. See [Old → new paths](#old--new-paths).
 >
-> **Audited against live code:** 2026-12-14 (`S2SPublicationModuleV0_1`,
+> **Audited against live code:** 2026-12-18 (`S2SPublicationModuleV0_2`,
 > `S2SPublicationModulesFactoryV0_1`, the safe-app init and the shared gate reads). The 2026-10-30
 > reading covered the fold at `85e9671`; no chain state was read — see [Not verified](#not-verified).
 
@@ -43,21 +43,23 @@ write itself. Everything a holder does is a Safe transaction; everything a reade
 
 | piece      | what it is                                                               | child                                        |
 | ---------- | ------------------------------------------------------------------------ | -------------------------------------------- |
-| account    | Safe + `S2SPublicationModuleV0_1` (proxy) + `S2SRecordsModuleV0_1` (proxy) | [account](SPEC-publication-account.md)       |
+| account    | Safe + `S2SPublicationModuleV0_2` (proxy) + `S2SRecordsModuleV0_1` (proxy) | [account](SPEC-publication-account.md)       |
 | agreements | offer/agreement sets, version log, whitelists                                 | [agreements](SPEC-publication-agreements.md) |
 | read gate  | who may decrypt a pending offer                                          | [review](SPEC-publication-review.md)         |
 | surface    | `safe-app` — the five tabs, proposals, config build                      | [admin-app](SPEC-publication-admin-app.md)   |
 | look       | `mapping.json`, templates, assets, config CID                            | [look](SPEC-publication-look.md)             |
 | site       | MFS tree, copies, root, availability, mirror                             | [storage](SPEC-publication-storage.md)       |
 
-The current build is `S2SPublicationModuleV0_1`: one initializer, one approval set, no reinitializer
-and no predecessor storage. Its factory, `S2SPublicationModulesFactoryV0_1`, deploys both kinds behind
-one proxy at an address derived from `(factory, safe, kind)`; the implementation is approved per kind,
-and the module reads its factory from an immutable constructor argument rather than a slot. The V2–V5
-generations are audited on their own branches and are not part of this tree: this build starts from
-V0_1, with no predecessor to be compatible with. A contract's suffix is the manifest version's major
-and minor joined by an underscore, `V0_1` while the manifest is `0.1.0`; a contract refactor moves that
-number, and a build superseded inside it does not stay.
+The current build is `S2SPublicationModuleV0_2`: it keeps the `S2S Publication Module` name, sets
+`VERSION()` to `0.2`, and extends V0_1's storage with `versionObjectIds`, written at
+`makeOffer(genesis, objectId, cid)` and read through `getLatestObjectId(genesis)`. Its factory,
+`S2SPublicationModulesFactoryV0_1`, deploys both kinds behind one proxy at an address derived from
+`(factory, safe, kind)`; the implementation is approved per kind, and the module reads its factory from
+an immutable constructor argument rather than a slot. Existing V0_1 proxies upgrade in place to V0_2
+through their Safe once the factory approves the implementation; no new publication is needed, and
+versions appended before the upgrade have no recorded `objectId` and render unanchored until their
+next append. The V2–V5 generations are audited on their own branches and are not part of this tree.
+A contract's suffix moves with the contract build (`V0_1`, then `V0_2`), while `NAME()` says the role.
 
 ## Lifecycle
 
@@ -72,8 +74,9 @@ number, and a build superseded inside it does not stay.
    `config` is a CID built from a GitHub repo. The app route also pins `manifest_version`; a
    CLI-created publication has no pin until its Safe writes one, so it reads the current document.
    See [look](SPEC-publication-look.md).
-3. **Fed** — authors append versions (`makeOffer`); entitled callers become agreements, everyone else
-   becomes an offer, and an untrusted revision moves an agreement back to an offer. See
+3. **Fed** — authors append versions (`makeOffer(genesis, objectId, cid)`), recording each version's
+   `objectId` on the module; entitled callers become agreements, everyone else becomes an offer, and
+   an untrusted revision moves an agreement back to an offer. See
    [agreements](SPEC-publication-agreements.md).
 4. **Decided** — `admit` (`onlySafe`), or `reject`, which the Safe uses to demote an agreement or decline an
    offer, reversibly. The author's `retract` is a different matter: on an agreement it is terminal and
@@ -93,7 +96,7 @@ The whole surface, in one table. `onlySafe` is `msg.sender == safe`.
 | `admit`                                            | ✓                                                         | —                                                                                                                                                                   |
 | `reject`                                           | ✓ (demote agreement → offer, or decline an offer — reversible) | —                                                                                                                                                                   |
 | `retract`                                          | ✗ (`NotAuthorized()` for the Safe)                        | the **genesis author** only; terminal on an agreement (ends the genesis), withdraws a bare offer                                                                    |
-| `makeOffer`                                        | ✓ (lands as an agreement)                                 | any address for a genesis's first version; `genesisAuthor` for later versions. A whitelisted author's work is an agreement, a **developer's** is an offer         |
+| `makeOffer(genesis, objectId, cid)`                | ✓ (lands as an agreement)                                 | any address for a genesis's first version; `genesisAuthor` for later versions. A whitelisted author's work is an agreement, a **developer's** is an offer         |
 | whitelist add/remove                               | ✓                                                         | —                                                                                                                                                                   |
 | `setReviewer`                                      | ✓                                                         | — (cap 20)                                                                                                                                                          |
 | `upgradeToAndCall`                                 | ✓ (`msg.sender` is the safe)                              | an implementation the protocol safe has approved for this kind on the factory in the module's immutable `FACTORY`, and no other — the holders carry out the upgrade, they do not choose the code |
@@ -115,6 +118,9 @@ The whole surface, in one table. `onlySafe` is `msg.sender == safe`.
 - **One decision, one genesis.** `genesisAuthor` is written once and never changes; a work's identity and
   its owner are the same fact.
 - **An agreement is a bool.** Membership is the state; the version log is the history; nothing is deleted.
+- **The objectId record is per version.** V0_2 records each appended version's `objectId`; the press
+  checks the fetched item against it when present. Old entries have no recorded `objectId` and are
+  unanchored until their next append.
 
 ## Where the code wins over the folded specs
 
@@ -125,7 +131,7 @@ Recorded because the folded text was read by people who may still quote it.
 | `safe-app` workflow uses `grantLicense` / `acceptLicense` / `revokeLicense`               | `makeOffer` / `admit` / `reject`, with `retract` as the author's terminal verb (see [agreements](SPEC-publication-agreements.md#corrections-to-the-folded-spec))                                                                            |
 | "the offer path is only reachable through the publication"                           | false: a whitelisted **developer** passes `canPublish` and their genesis becomes an offer                                                                                                                                                  |
 | `retract` "author withdraws fully, safe demotes" listed under one row of `onlySafe`       | the two are separate functions: `reject` is `onlySafe` and reversible, `retract` is the genesis author's and terminal on an agreement                                                                                                      |
-| `NAME() == "S2S Publication Module V2"`, V1 "accepted for backwards-compatible discovery" | the reader matches the plain name and any `S2S Publication Module V<n>`; the admin app asks `moduleAddress(safe, kind)`, binds `S2SPublicationModuleV0_1` for the publication kind and calls `admit`/`reject` by name                        |
+| `NAME() == "S2S Publication Module V2"`, V1 "accepted for backwards-compatible discovery" | the reader matches the plain name and any `S2S Publication Module V<n>`; the admin app asks `moduleAddress(safe, kind)`, binds `S2SPublicationModuleV0_2` for the publication kind and calls `admit`/`reject` by name                        |
 | `ConfigBuilder` "fetch `mapping.json` verbatim" as _the_ description                      | still verbatim, but the build also pins the commit, `dagPut`s a template DAG with real IPLD links, and mirrors to two providers                                                                                                            |
 | `website-starter` "legacy local render loop"                                              | replaced: the dev loop drives the real render action through `S2S_RUNNER_URL`, with `contract-pull` as a mode                                                                                                                              |
 | `templateConfig` "filters" implied to work                                                | `templateConfig[].filters` is read by nothing                                                                                                                                                                                              |
