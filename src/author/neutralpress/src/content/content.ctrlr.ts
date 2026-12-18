@@ -321,12 +321,19 @@ export class ContentController implements IContentController {
 				[LEGACY_ENCRYPTION_KEY],
 			);
 
-			// Freeze the slug on first publish: only when the note has no non-empty
-			// string slug, so a manual edit still wins and a title change later
-			// keeps the published path.
-			const storedSlug = cache?.frontmatter?.slug;
-			if (!(typeof storedSlug === 'string' && storedSlug.trim() !== '')) {
-				await this.updateFrontMatter(this.main.plugin.app, file, 'slug', parsed.slug);
+			// Freeze the slug on first publish: check the fresh frontmatter inside
+			// processFrontMatter, not the metadata-cache snapshot, so a manual edit
+			// is not clobbered before Obsidian re-indexes. Never write an empty
+			// derived slug, and never overwrite a non-empty stored one.
+			if (parsed.slug !== '') {
+				await this.main.plugin.app.fileManager.processFrontMatter(
+					file,
+					(fm: Record<string, any>) => {
+						if (!(typeof fm.slug === 'string' && fm.slug.trim() !== '')) {
+							fm.slug = parsed.slug;
+						}
+					},
+				);
 			}
 
 			// Store identity metadata to frontmatter (genesis publish only)
