@@ -577,7 +577,7 @@ export async function authorWrite(
   if (opts.offer) {
     if (!service)
       throw new Error('internal: on-chain offer requested without a resolved publication');
-    txHash = await service.makeOffer(objectId, kuboCid);
+    txHash = await service.makeOffer(objectId, contentItem.objectId, kuboCid);
     ctx.out.log(`✓ offered ${objectId.slice(0, 12)}… → ${subdomain} (tx ${txHash})`);
   }
 
@@ -767,8 +767,14 @@ export async function offerContent(
   //     not have been encrypted (the same question `upload` asks, same guard —
   //     otherwise `offer --cid <plaintext>` re-opens the downgrade).
   await guardEncryptionDowngrade(ctx, parsed, notePath, opts);
+  const contentItem = await fetchStoredItem(ctx.ipfs, kuboCid, notePath);
   if (parsed.encryption) {
-    await assertStoredItemEncrypted(ctx, kuboCid, notePath);
+    assertStoredItemEncrypted(contentItem, kuboCid, notePath);
+  }
+  if (contentItem.objectId === undefined || contentItem.objectId.trim() === '') {
+    throw new UsageError(
+      `refusing to offer ${notePath}: ${kuboCid} carries no objectId, so the version could not be recorded on chain`,
+    );
   }
 
   // The write is sent by the author Safe: the module keys genesisAuthor and the
@@ -844,7 +850,7 @@ export async function offerContent(
     publication,
   );
 
-  const txHash = await service.makeOffer(objectId, kuboCid);
+  const txHash = await service.makeOffer(objectId, contentItem.objectId, kuboCid);
   ctx.out.log(`✓ offered ${objectId.slice(0, 12)}… → ${service.subdomain} (tx ${txHash})`);
 
   return {
@@ -867,12 +873,11 @@ export async function offerContent(
  * for the protocol key does not meet the read-path contract — offering either
  * would anchor something the render path cannot decrypt.
  */
-async function assertStoredItemEncrypted(
-  ctx: CliContext,
+function assertStoredItemEncrypted(
+  stored: Awaited<ReturnType<typeof fetchStoredItem>>,
   kuboCid: string,
   notePath: string,
-): Promise<void> {
-  const stored = await fetchStoredItem(ctx.ipfs, kuboCid, notePath);
+): void {
   if (!stored.encryption) {
     throw new UsageError(
       `refusing to offer ${notePath}: ${kuboCid} declares \`encryption: false\` but the note has \`encryption: true\`. Re-upload the note (\`s2s author upload\`) so the offered CID is encrypted.`,

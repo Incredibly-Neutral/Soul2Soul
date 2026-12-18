@@ -92,8 +92,8 @@ describe('publishToPublication', () => {
 			KUBO_URL,
 		);
 
-		// On-chain append via service.makeOffer(objectId, kuboCid).
-		expect(service.makeOffer).toHaveBeenCalledWith(OBJECT_ID, 'QmKuboCid');
+		// On-chain append via service.makeOffer(genesis, objectId, kuboCid).
+		expect(service.makeOffer).toHaveBeenCalledWith(OBJECT_ID, OBJECT_ID, 'QmKuboCid');
 
 		// Render gate (default opts.render=true, publish=false).
 		expect(renderCalls).toHaveBeenCalledWith(
@@ -128,7 +128,7 @@ describe('publishToPublication', () => {
 			publish: false,
 		});
 
-		expect(service.makeOffer).toHaveBeenCalledWith(OBJECT_ID, 'QmKuboCid');
+		expect(service.makeOffer).toHaveBeenCalledWith(OBJECT_ID, OBJECT_ID, 'QmKuboCid');
 		expect(renderCalls).toHaveBeenCalledWith(
 			main,
 			PUBLICATION,
@@ -160,7 +160,7 @@ describe('publishToPublication', () => {
 
 		await publishToPublication(main, file, PUBLICATION, { render: false });
 
-		expect(service.makeOffer).toHaveBeenCalledWith(OBJECT_ID, 'QmKuboCid');
+		expect(service.makeOffer).toHaveBeenCalledWith(OBJECT_ID, OBJECT_ID, 'QmKuboCid');
 		expect(renderCalls).not.toHaveBeenCalled();
 		expect(main.notice).toBeInstanceOf(SpyNotice);
 		expect(SpyNotice.calls).toEqual([

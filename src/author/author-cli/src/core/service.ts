@@ -18,7 +18,11 @@ import {
   type S2SManifest,
   type S2SIPFSMethods,
 } from '@s2s/soul2soul-shared';
-import { S2SRecordsModuleV0_1, S2SPublicationModuleV0_1 } from '@s2s/publication-contracts';
+import {
+  S2SRecordsModuleV0_1,
+  S2SPublicationModuleV0_1,
+  S2SPublicationModuleV0_2,
+} from '@s2s/publication-contracts';
 import { BaseError, type Address, type Hex } from 'viem';
 import type { TxRunner } from '@s2s/soul2soul-shared';
 import { CliError } from '../lib/errors';
@@ -174,13 +178,20 @@ export class PublicationService {
   }
 
   /** Append a version (deal if the caller is a whitelisted author, else an offer). */
-  async makeOffer(genesis: string, cid: string): Promise<string> {
+  async makeOffer(genesis: string, objectId: string, cid: string): Promise<string> {
     const module = this.requirePublicationModule();
     const author = this.requireAuthor();
     const id = toBytes32Id(genesis) as Hex;
+    const versionObjectId = toBytes32Id(objectId) as Hex;
 
-    await this.simulateAuthorWrite(module, author, 'makeOffer', [id, cid]);
-    return author.runner.genericTx(module, JSON.stringify(S2SPublicationModuleV0_1), 'makeOffer', [id, cid], false);
+    await this.simulateAuthorWrite(module, author, 'makeOffer', [id, versionObjectId, cid]);
+    return author.runner.genericTx(
+      module,
+      JSON.stringify(S2SPublicationModuleV0_2),
+      'makeOffer',
+      [id, versionObjectId, cid],
+      false,
+    );
   }
 
   /**
@@ -249,15 +260,15 @@ export class PublicationService {
     module: Address,
     author: AuthorWriteIdentity,
     method: 'makeOffer' | 'retract',
-    args: [Hex, string] | [Hex],
+    args: [Hex, Hex, string] | [Hex],
   ): Promise<void> {
     try {
       if (method === 'makeOffer') {
         await this.options.l2.simulateContract({
           address: module,
-          abi: S2SPublicationModuleV0_1,
+          abi: S2SPublicationModuleV0_2,
           functionName: 'makeOffer',
-          args: args as [Hex, string],
+          args: args as [Hex, Hex, string],
           account: author.address,
         });
       } else {

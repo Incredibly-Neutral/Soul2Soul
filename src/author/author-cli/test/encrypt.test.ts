@@ -1260,6 +1260,7 @@ describe('offerContent verifies the stored item', () => {
   }
 
   const genesis = '0x' + 'cd'.repeat(32);
+  const versionObjectId = '0x' + '9a'.repeat(32);
   /** The gateway this fixture claims to read through (`config.ipfs.primary`). */
   const KUBO = { provider: 'kubo', url: 'https://gw.test' };
 
@@ -1332,7 +1333,9 @@ describe('offerContent verifies the stored item', () => {
       'kubo_cid: bafyencrypted',
     ]);
     const cipher = JSON.stringify('gAAAAABok');
-    const { ctx } = fakeCtx(() => Promise.resolve({ encryption: true, body: cipher }));
+    const { ctx } = fakeCtx(() =>
+      Promise.resolve({ encryption: true, objectId: versionObjectId, body: cipher }),
+    );
     await expect(offerContent(ctx, path, 'test.soul2soul.eth', undefined)).rejects.toThrow(
       /SAFE_REACHED/,
     );
@@ -1415,7 +1418,11 @@ describe('offerContent verifies the stored item', () => {
       'kubo_cid: bafyencrypted',
     ]);
     const { ctx } = fakeCtx(() =>
-      Promise.resolve({ encryption: true, body: JSON.stringify('gAAAAABold') }),
+      Promise.resolve({
+        encryption: true,
+        objectId: versionObjectId,
+        body: JSON.stringify('gAAAAABold'),
+      }),
     );
     await expect(
       offerContent(ctx, path, 'test.soul2soul.eth', 'bafy--cid-plain', { allowPlaintext: true }),
@@ -1443,7 +1450,9 @@ describe('offerContent verifies the stored item', () => {
       'genesis: "' + genesis + '"',
       'kubo_cid: bafyplain',
     ]);
-    const { ctx, fetchFromKubo } = fakeCtx(() => Promise.resolve({ encryption: false }));
+    const { ctx, fetchFromKubo } = fakeCtx(() =>
+      Promise.resolve({ encryption: false, objectId: versionObjectId }),
+    );
     await expect(offerContent(ctx, path, 'test.soul2soul.eth', undefined)).rejects.toThrow(
       /SAFE_REACHED/,
     );
@@ -1464,7 +1473,11 @@ describe('offerContent verifies the stored item', () => {
     ]);
     const cipher = JSON.stringify('gAAAAABok');
     const { ctx } = fakeCtx(() =>
-      Promise.resolve({ encryption: true, bodies: { s2s: cipher } }),
+      Promise.resolve({
+        encryption: true,
+        objectId: versionObjectId,
+        bodies: { s2s: cipher },
+      }),
     );
     await expect(offerContent(ctx, path, 'test.soul2soul.eth', undefined)).rejects.toThrow(
       /SAFE_REACHED/,
@@ -1553,7 +1566,8 @@ describe('offerContent verifies the stored item', () => {
       'genesis: "' + genesis + '"',
       'kubo_cid: bafylegacy',
     ]);
-    const legacy = { encryption: true, body: JSON.stringify('gAAAAABold') };
+    const legacyObjectId = '0x' + '34'.repeat(32);
+    const legacy = { encryption: true, objectId: legacyObjectId, body: JSON.stringify('gAAAAABold') };
     const { ctx, addToKubo, fetchFromKubo } = fakeCtx(() => Promise.resolve(legacy));
     vi.mocked(authorSafeState).mockResolvedValueOnce(FAKE_SAFE);
 
@@ -1562,7 +1576,7 @@ describe('offerContent verifies the stored item', () => {
     expect(result.kuboCid).toBe('bafylegacy');
     // the CID is what was read, and it is also the CID anchored on chain
     expect(fetchFromKubo).toHaveBeenCalledWith('bafylegacy');
-    expect(makeOfferSpy).toHaveBeenCalledWith(genesis, 'bafylegacy');
+    expect(makeOfferSpy).toHaveBeenCalledWith(genesis, legacyObjectId, 'bafylegacy');
     // offer rewrites nothing: no upload, no re-sign
     expect(addToKubo).not.toHaveBeenCalled();
   });
@@ -1574,34 +1588,37 @@ describe('offerContent verifies the stored item', () => {
       'genesis: "' + genesis + '"',
       'kubo_cid: bafylegacyplain',
     ]);
-    const legacy = { encryption: false, body: '{"title":"Hello"}' };
+    const legacyObjectId = '0x' + '56'.repeat(32);
+    const legacy = { encryption: false, objectId: legacyObjectId, body: '{"title":"Hello"}' };
     const { ctx, addToKubo } = fakeCtx(() => Promise.resolve(legacy));
     vi.mocked(authorSafeState).mockResolvedValueOnce(FAKE_SAFE);
 
     const result = await offerContent(ctx, path, 'test.soul2soul.eth', undefined);
 
     expect(result.kuboCid).toBe('bafylegacyplain');
-    expect(makeOfferSpy).toHaveBeenCalledWith(genesis, 'bafylegacyplain');
+    expect(makeOfferSpy).toHaveBeenCalledWith(genesis, legacyObjectId, 'bafylegacyplain');
     expect(addToKubo).not.toHaveBeenCalled();
   });
 });
 
 describe('fetchStoredItem', () => {
   it('reads the protocol-key body from the current layout', async () => {
+    const objectId = '0x' + '12'.repeat(32);
     const reader = {
       fetchFromKubo: () =>
-        Promise.resolve({ encryption: true, bodies: { s2s: 'x', 'pub.example': 'y' } }),
+        Promise.resolve({ encryption: true, objectId, bodies: { s2s: 'x', 'pub.example': 'y' } }),
     };
     await expect(fetchStoredItem(reader, 'bafy1', 'n.md')).resolves.toEqual({
       encryption: true,
       s2sBody: 'x',
+      objectId,
     });
   });
 
   it('reads a legacy v2 item out of its single `body`', async () => {
     await expect(
       fetchStoredItem({ fetchFromKubo: () => Promise.resolve({ body: 'x' }) }, 'bafy2', 'n.md'),
-    ).resolves.toEqual({ encryption: false, s2sBody: 'x' });
+    ).resolves.toEqual({ encryption: false, s2sBody: 'x', objectId: undefined });
   });
 
   it('reports no body when only another key holder has one', async () => {

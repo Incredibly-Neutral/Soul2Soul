@@ -96,6 +96,8 @@ export interface StoredItemState {
    * not a string; a second key holder's entry is not this function's concern.
    */
   s2sBody: string | undefined;
+  /** This version's objectId, when the item carries one as a string. */
+  objectId: string | undefined;
 }
 
 /**
@@ -309,7 +311,7 @@ export async function fetchStoredItem(
   if (typeof item !== 'object' || item === null) {
     throw new UsageError(`content item ${cid} for ${notePath} is not a JSON object`);
   }
-  const record = item as { encryption?: unknown; bodies?: unknown };
+  const record = item as { encryption?: unknown; bodies?: unknown; objectId?: unknown };
   if (record.encryption !== undefined && typeof record.encryption !== 'boolean') {
     throw new UsageError(
       `content item ${cid} for ${notePath} has a non-boolean \`encryption\` field (${JSON.stringify(record.encryption)})`,
@@ -330,5 +332,6 @@ export async function fetchStoredItem(
   return {
     encryption: record.encryption === true,
     s2sBody: typeof body === 'string' ? body : undefined,
+    objectId: typeof record.objectId === 'string' ? record.objectId : undefined,
   };
 }
