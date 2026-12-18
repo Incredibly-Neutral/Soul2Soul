@@ -813,7 +813,8 @@ that error is thrown. Each chain is read back once after all adds: any missing r
 `owner_not_added` naming the chain, Safe and missing address(es), and a wrong final threshold is
 `owner_threshold_not_written` naming the chain. On success the stored row's targeted chain list is
 updated with the full record and the untouched chain stored list is left as it was; a store failure
-is a warning, never a failed command. The human block prints `publication`, `safe`, one line per
+is a warning, never a failed command. In JSON, only targeted chains are present, and a chain
+carries `txHashes` only when it returned at least one tx hash. The human block prints `publication`, `safe`, one line per
 targeted chain in the read format (`threshold N, owners [...]`) with the `l2` line before the `l1`
 line when both are targeted (the read order), then one `tx (l1)` / `tx (l2)` line per tx hash in
 order; with the default `both`, `l2` prints before `l1`.
@@ -2050,8 +2051,8 @@ envelope carries the status and not the action's words.
   recorded: { l1: string[]; l2: string[] } | null; drift: boolean }
 
 // s2s publication owners add <address>[,<address>...] [--chain <both|l1|l2>] [--threshold <n>] [--name <ens>] [--json]
-// addresses are the requested owners in first-seen order with duplicates removed; changed is true when any targeted chain changed;
-// only targeted chains are present; txHashes is present only when that chain sent at least one tx.
+// addresses are the requested owners in first-seen order with duplicates removed case-insensitively; changed is true when any targeted chain changed;
+// only targeted chains are present; txHashes is present only when that chain returned at least one tx hash.
 { action: 'publication.owners'; name: string; safe: string; addresses: string[];
   chain: 'both' | 'l1' | 'l2'; changed: boolean;
   l1?: { changed: boolean; threshold: number; owners: string[]; txHashes?: string[] };
