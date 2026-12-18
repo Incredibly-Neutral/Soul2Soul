@@ -75,7 +75,7 @@ function fakeChain(options: FakeOptions = {}) {
   };
   const recordOnCreate = options.recordOnCreate ?? true;
 
-  const apply = (method: string, args: any[]): void => {
+  const apply = (role: Role, method: string, args: any[]): void => {
     if (method === 'createModule') {
       if (!recordOnCreate) return;
       const kind = String(args[1]).toLowerCase();
@@ -87,14 +87,16 @@ function fakeChain(options: FakeOptions = {}) {
       enabled.add(String(args[0]).toLowerCase());
     } else if (method === 'addOwnerWithThreshold') {
       const owner = String(args[0]);
-      if (!owners.l2.some((held) => held.toLowerCase() === owner.toLowerCase())) {
+      if (!owners[role].some((held) => held.toLowerCase() === owner.toLowerCase())) {
         // Safe.sol inserts the new owner at the head of the linked list, after
         // the sentinel, so `getOwners()` returns it first.
-        owners.l2.unshift(owner);
+        owners[role].unshift(owner);
       }
     } else if (method === 'removeOwner') {
       const target = String(args[1]).toLowerCase();
-      owners.l2 = owners.l2.filter((held) => held.toLowerCase() !== target);
+      owners[role] = owners[role].filter(
+        (held) => held.toLowerCase() !== target,
+      );
     }
   };
 
@@ -147,7 +149,7 @@ function fakeChain(options: FakeOptions = {}) {
         args,
         connection: connection[role],
       });
-      apply(method, args);
+      apply(role, method, args);
       return TX_HASH;
     },
     batchGenericTx: async (batch: TxCall[]): Promise<string[]> =>
@@ -160,7 +162,7 @@ function fakeChain(options: FakeOptions = {}) {
           args: call.args,
           connection: connection[role],
         });
-        apply(call.method, call.args);
+        apply(role, call.method, call.args);
         return TX_HASH;
       }),
   });
@@ -308,21 +310,34 @@ describe('createPublication', () => {
     const added = chain.calls.filter(
       (call) => call.method === 'addOwnerWithThreshold',
     );
-    expect(added).toHaveLength(1);
-    expect(added[0]?.role).toBe('l2');
-    expect(added[0]?.address).toBe(SAFE);
-    expect(added[0]?.args).toEqual([OWNER_A, 1]);
+    expect(added).toHaveLength(2);
+    expect(added.map((call) => call.role).sort()).toEqual(['l1', 'l2']);
+    for (const call of added) {
+      expect(call.address).toBe(SAFE);
+      expect(call.args).toEqual([OWNER_A, 1]);
+      expect(call.connection).toBe('existing');
+    }
 
     const removed = chain.calls.filter((call) => call.method === 'removeOwner');
-    expect(removed).toHaveLength(1);
-    expect(removed[0]?.role).toBe('l2');
-    expect(removed[0]?.address).toBe(SAFE);
-    // The new owner is at the head, so it is the EOA's predecessor.
-    expect(removed[0]?.args).toEqual([getAddress(OWNER_A), EOA, 1]);
+    expect(removed).toHaveLength(2);
+    expect(removed.map((call) => call.role).sort()).toEqual(['l1', 'l2']);
+    for (const call of removed) {
+      expect(call.address).toBe(SAFE);
+      // The new owner is at the head, so it is the EOA's predecessor.
+      expect(call.args).toEqual([getAddress(OWNER_A), EOA, 1]);
+      expect(call.connection).toBe('existing');
+    }
 
+    const lastWrite = chain.calls[chain.calls.length - 1];
+    expect(lastWrite?.method).toBe('removeOwner');
+    expect(lastWrite?.role).toBe('l2');
     expect(
       chain.calls.filter(
-        (call) => call.role === 'l1' && call.method !== 'registerSubdomain',
+        (call) =>
+          call.role === 'l1' &&
+          !['registerSubdomain', 'addOwnerWithThreshold', 'removeOwner'].includes(
+            call.method,
+          ),
       ),
     ).toHaveLength(0);
 
@@ -353,7 +368,10 @@ describe('createPublication', () => {
       recordsModule: PRED_RECORDS,
       publicationModule: PRED_PUBLICATION,
       authors: [AUTHOR],
-      owners: { l1: [EOA], l2: [getAddress(OWNER_A)] },
+      owners: {
+        l1: [getAddress(OWNER_A)],
+        l2: [getAddress(OWNER_A)],
+      },
       repo: 'github.com/owner/repo',
       branch: 'main',
       configCid: CONFIG_CID,
@@ -382,7 +400,7 @@ describe('createPublication', () => {
     expect(created.branch).toBe('main');
   });
 
-  it('does not add the signing EOA as a second L2 owner', async () => {
+  it('leaves the EOA as sole owner on both chains when there is no extra owner', async () => {
     const chain = fakeChain();
 
     const created = await createPublication(
@@ -391,8 +409,13 @@ describe('createPublication', () => {
     );
 
     expect(
-      chain.calls.filter((call) => call.method === 'addOwnerWithThreshold'),
+      chain.calls.filter(
+        (call) =>
+          call.method === 'addOwnerWithThreshold' ||
+          call.method === 'removeOwner',
+      ),
     ).toHaveLength(0);
+    expect(created.owners.l1).toEqual([EOA]);
     expect(created.owners.l2).toEqual([EOA]);
   });
 
