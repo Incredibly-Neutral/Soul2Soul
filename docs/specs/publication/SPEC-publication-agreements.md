@@ -51,6 +51,7 @@ One function does two things in a fixed order:
 ```solidity
 function makeOffer(bytes32 genesis, bytes32 objectId, string calldata cid) external returns (bool agreed) {
     if (_ended[genesis]) revert Ended();
+    if (objectId == 0) revert ZeroObjectId();
     _append(genesis, objectId, cid, msg.sender);                         // 1. log the version and its objectId
 
     if (msg.sender == safe || authorSet[msg.sender]) {                    // 2a. entitled → agreement
@@ -75,7 +76,7 @@ function makeOffer(bytes32 genesis, bytes32 objectId, string calldata cid) exter
   `_append` writes `genesisAuthor = author` from `msg.sender`.
 - **later versions** — requires `author == genesisAuthor`; else `NotGenesisAuthor()`. There is no
   exemption for the Safe.
-- `genesis == 0` → `ZeroHash()`; empty cid → `EmptyCid()`.
+- `genesis == 0` → `ZeroHash()`; `objectId == 0` → `ZeroObjectId()`; empty cid → `EmptyCid()`.
 
 Every append records the item's `objectId` beside its CID and timestamp. `getLatestObjectId(genesis)` returns only the latest version's recorded id; there is no per-index getter. The press anchors the latest entry it reads by comparing the fetched item's `objectId` with that id. The old first-version genesis anchor is removed: it required a genesis's first append to carry the genesis as its `objectId`, which wrongly refused a note created in one publication and later offered to another. An entry written before V0_2, or on a module that has not upgraded, has no recorded `objectId`; the press skips the comparison for it and renders it unanchored until its next append.
 
