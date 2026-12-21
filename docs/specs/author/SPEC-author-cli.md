@@ -629,6 +629,10 @@ each chain, because the EOA can no longer sign for that Safe once it is off its 
 chains hand over, so `owners.l1` and `owners.l2` are both `[authorSafe]`, or both `[eoa]` with no
 extra owner.
 
+An already-registered subdomain refused by L1 `registerSubdomain` is reported as a `name_taken`
+refusal naming the subdomain and telling the user to choose another, instead of the raw bundler
+revert.
+
 No `--owner` means the author Safe is the default owner, so the default shape is EOA → author Safe →
 publication Safe. `--owner` names that one author Safe; more than one is refused with
 `publication_owners` at the handover, because the handover leaves one contract owner and
