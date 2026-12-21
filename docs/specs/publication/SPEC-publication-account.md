@@ -75,6 +75,14 @@ sequentially:
    the two owners, removes the signing EOA with `removeOwner`, and polls removal. Each Safe ends
    with exactly one owner — the author Safe by default, or the address given with `--owner` — so
    both chains are **1-of-1**. With no extra owner the EOA stays the only owner on both chains.
+8. Store the publication row, then render the starter homepage with content id `init` in publish
+   mode and write the rendered CID as the site root to `contenthash_wrapped`; the root is backed up
+   through Pinata, Filebase and Filecoin only after that root-CID write succeeds. The proof signs as
+   the publication Safe when the creation EOA or the author Safe owns it — nested through the author
+   Safe under the default handover — or directly as the active author Safe when that Safe is a
+   whitelisted author and not an owner; when no identity may sign, the command fails with
+   `starter_home_failed` before calling the render. A render, signer or root-CID write failure keeps
+   the stored row and fails the command with `starter_home_failed`.
 
 **The runner stays on the fresh account until both creates are sent.** The first L2 userOp carries
 the initCode that deploys the salted Safe; reconnecting to the Safe before that would target an

@@ -1262,6 +1262,18 @@ export async function renderContent(
 /** The render call a manuscript republish makes, exposed so tests reach no Lit. */
 export interface RepublishSeams {
   render: typeof renderwithLitActions;
+  /**
+   * Post-render hook, called after the root-CID outcome is read. The
+   * starter-home path uses it to require a successful root write before
+   * `scheduleRenderDurability`; `publication publish` leaves it unset.
+   */
+  onRendered?: (
+    ctx: CliContext,
+    service: PublicationService,
+    res: RenderDurabilityEnvelope,
+    authorSafeAddress: Address,
+    rootTx: RootTxOutcome | undefined,
+  ) => void;
 }
 
 export const defaultRepublishSeams: RepublishSeams = { render: renderwithLitActions };
@@ -1356,6 +1368,8 @@ export async function republishManuscript(
     );
   }
 
+  seams.onRendered?.(ctx, service, res, authorSafe, rootTx);
+
   return { cid, rootTx, trace };
 }
 
@@ -1369,7 +1383,7 @@ export async function republishManuscript(
  * Filebase and Pinata always run, and the Filecoin CAR leg runs when a storage
  * key is configured. Never blocks or fails the command.
  */
-function scheduleRenderDurability(
+export function scheduleRenderDurability(
   ctx: CliContext,
   service: PublicationService,
   res: RenderDurabilityEnvelope,
