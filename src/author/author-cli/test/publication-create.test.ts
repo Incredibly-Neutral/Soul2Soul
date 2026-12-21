@@ -1,4 +1,10 @@
-import { decodeAbiParameters, getAddress, keccak256, toBytes } from 'viem';
+import {
+  decodeAbiParameters,
+  encodeAbiParameters,
+  getAddress,
+  keccak256,
+  toBytes,
+} from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it } from 'vitest';
 
@@ -16,6 +22,7 @@ import {
   type CreatePublicationDeps,
   type CreatePublicationInput,
 } from '../src/core/publication-create';
+import { CliError } from '../src/lib/errors';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 const SAFE = '0x00000000000000000000000000000000000000aa';
@@ -57,6 +64,8 @@ interface FakeOptions {
   recordOnCreate?: boolean;
   /** The address the factory records for a kind, to provoke a mismatch. */
   recordWith?: Map<string, string>;
+  /** Error thrown when L1 `registerSubdomain` runs, to test revert handling. */
+  registerSubdomainError?: unknown;
 }
 
 function fakeChain(options: FakeOptions = {}) {
@@ -149,6 +158,13 @@ function fakeChain(options: FakeOptions = {}) {
         args,
         connection: connection[role],
       });
+      if (
+        role === 'l1' &&
+        method === 'registerSubdomain' &&
+        options.registerSubdomainError !== undefined
+      ) {
+        throw options.registerSubdomainError;
+      }
       apply(role, method, args);
       return TX_HASH;
     },
@@ -417,6 +433,71 @@ describe('createPublication', () => {
     ).toHaveLength(0);
     expect(created.owners.l1).toEqual([EOA]);
     expect(created.owners.l2).toEqual([EOA]);
+  });
+
+  it('reports an already-registered subdomain as a friendly name_taken refusal', async () => {
+    const reasonData =
+      `0x08c379a0${encodeAbiParameters([{ type: 'string' }], ['Subdomain already registered']).slice(2)}` as `0x${string}`;
+    const shortMessage = `UserOperation reverted during simulation with reason: ${reasonData}`;
+    const chain = fakeChain({
+      registerSubdomainError: Object.assign(new Error(shortMessage), {
+        name: 'UserOperationExecutionError',
+        shortMessage,
+      }),
+    });
+
+    const error = await createPublication(depsFor(chain), input()).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+
+    expect(error).toBeInstanceOf(CliError);
+    const cliError = error as CliError;
+    expect(cliError.code).toBe('name_taken');
+    expect(cliError.exitCode).toBe(1);
+    expect(cliError.message).toContain("'blog'");
+    expect(cliError.message).toMatch(/already been taken/i);
+    expect(chain.calls.filter((call) => call.role === 'l2')).toHaveLength(0);
+  });
+
+  it('reports a plain-text Subdomain already registered revert as name_taken', async () => {
+    const chain = fakeChain({
+      registerSubdomainError: new Error(
+        'execution reverted: Subdomain already registered',
+      ),
+    });
+
+    const error = await createPublication(depsFor(chain), input()).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+
+    expect(error).toBeInstanceOf(CliError);
+    const cliError = error as CliError;
+    expect(cliError.code).toBe('name_taken');
+    expect(cliError.exitCode).toBe(1);
+    expect(cliError.message).toContain("'blog'");
+    expect(cliError.message).toMatch(/already been taken/i);
+    expect(chain.calls.filter((call) => call.role === 'l2')).toHaveLength(0);
+  });
+
+  it('leaves other registerSubdomain revert reasons unchanged', async () => {
+    const reasonData =
+      `0x08c379a0${encodeAbiParameters([{ type: 'string' }], ['Invalid subdomain']).slice(2)}` as `0x${string}`;
+    const shortMessage = `UserOperation reverted during simulation with reason: ${reasonData}`;
+    const original = Object.assign(new Error(shortMessage), {
+      name: 'UserOperationExecutionError',
+      shortMessage,
+    });
+    const chain = fakeChain({ registerSubdomainError: original });
+
+    const error = await createPublication(depsFor(chain), input()).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+
+    expect(error).toBe(original);
+    expect(error).not.toBeInstanceOf(CliError);
   });
 
   it('throws when the recorded module contradicts the prediction', async () => {
