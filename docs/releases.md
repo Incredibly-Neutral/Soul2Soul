@@ -25,25 +25,67 @@ reads it, and the next release is judged against the last release rather than ag
 - Press actions render a new publication's starter homepage from its `home` template, with
   colophon identifier `init` and no author node; the changed actions need a rebuild and release
   ([d5771c19](https://github.com/Incredibly-Neutral/Soul2Soul/commit/d5771c19),
-  [548facea](https://github.com/Incredibly-Neutral/Soul2Soul/commit/548facea)).
+  [22f56a8a](https://github.com/Incredibly-Neutral/Soul2Soul/commit/22f56a8a)).
 - The press checks a fetched item's `objectId` against the `objectId` recorded on the publication
   module for the version read, and skips the check for an entry with no recorded id; the old
   first-version genesis anchor is gone, so a note created in one publication can be offered to
-  another. The changed actions need a rebuild and release.
+  another. The changed actions need a rebuild and release
+  ([333ffc28](https://github.com/Incredibly-Neutral/Soul2Soul/commit/333ffc28)).
+- A preview opens for a manuscript the publication holds or is considering, and for the author's
+  own unoffered draft; a preview of an ended offer is refused. The changed actions need a rebuild
+  and release
+  ([1e69be34](https://github.com/Incredibly-Neutral/Soul2Soul/commit/1e69be34),
+  [40602894](https://github.com/Incredibly-Neutral/Soul2Soul/commit/40602894),
+  [22f56a8a](https://github.com/Incredibly-Neutral/Soul2Soul/commit/22f56a8a)).
+- A slug change removes the old page in the same render, after the previous version is verified.
+  The changed actions need a rebuild and release
+  ([1f8d0f6f](https://github.com/Incredibly-Neutral/Soul2Soul/commit/1f8d0f6f)).
+- A published page without the JCS canonicalisation marker is refused with a re-render
+  instruction. The changed actions need a rebuild and release
+  ([822b7449](https://github.com/Incredibly-Neutral/Soul2Soul/commit/822b7449)).
+- A manuscript label is no longer carried into a render, and a collection filter that names a label
+  is refused. The changed actions need a rebuild and release
+  ([7c641416](https://github.com/Incredibly-Neutral/Soul2Soul/commit/7c641416)).
+- A manuscript carries no author signature; the press serves its author from the publication's
+  chain record. The changed actions need a rebuild and release
+  ([0d21e77b](https://github.com/Incredibly-Neutral/Soul2Soul/commit/0d21e77b)).
+- Action builds trim only the minified action, keeping the readable action document intact
+  ([41cb7c25](https://github.com/Incredibly-Neutral/Soul2Soul/commit/41cb7c25)).
 
 ### publication
 
 - The Safe app renders the starter homepage on new-publication completion, backs the new root up
   to Pinata, Filebase and Filecoin, and ignores a duplicate completion event after success
   ([d5771c19](https://github.com/Incredibly-Neutral/Soul2Soul/commit/d5771c19),
-  [548facea](https://github.com/Incredibly-Neutral/Soul2Soul/commit/548facea)).
+  [22f56a8a](https://github.com/Incredibly-Neutral/Soul2Soul/commit/22f56a8a)).
 - New `S2SPublicationModuleV0_2` keeps the `S2S Publication Module` name and sets `VERSION()` to
   `0.2`, records each appended version's `objectId` (`makeOffer(genesis, objectId, cid)`),
   exposes only the latest version's recorded id through `getLatestObjectId(genesis)`, and removes the
   first-version genesis anchor. Existing publication
   proxies upgrade in place through their Safe; no new publication is needed, and old versions have
   no recorded id and render unanchored until their next append. The contract change needs an
-  implementation deploy, factory approval and a Safe upgrade per publication.
+  implementation deploy, factory approval and a Safe upgrade per publication
+  ([333ffc28](https://github.com/Incredibly-Neutral/Soul2Soul/commit/333ffc28)).
+
+### author (cli)
+
+- New author installs create the drafts and records modules only; the owner-history module and
+  signer history are removed from the CLI, and existing Safes keep their history module
+  ([bef60625](https://github.com/Incredibly-Neutral/Soul2Soul/commit/bef60625),
+  [d5e4ab76](https://github.com/Incredibly-Neutral/Soul2Soul/commit/d5e4ab76)).
+- Manuscripts no longer carry an author signature; authorship is the publication module's chain
+  record
+  ([0d21e77b](https://github.com/Incredibly-Neutral/Soul2Soul/commit/0d21e77b)).
+- `s2s publication agreed` shows each agreement's label and author name, aligned like the pending
+  list, and `s2s publication publish` takes a comma-separated list of rows and renders them in one
+  bulk render
+  ([346a1da2](https://github.com/Incredibly-Neutral/Soul2Soul/commit/346a1da2),
+  [06e7ea7a](https://github.com/Incredibly-Neutral/Soul2Soul/commit/06e7ea7a),
+  [5403e64e](https://github.com/Incredibly-Neutral/Soul2Soul/commit/5403e64e)).
+- `s2s publication new` hands the publication Safe to the author Safe on mainnet and Base, and
+  `s2s publication owners add` accepts multiple addresses on both chains by default, with `--chain`
+  to target one
+  ([c7608fbe](https://github.com/Incredibly-Neutral/Soul2Soul/commit/c7608fbe)).
 
 ## 0.1.5 — 2026-12-11
 
