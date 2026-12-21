@@ -4,7 +4,8 @@
 // Runs one kind-factory flow (core/publication-create): register the ENS
 // subdomain on L1, create the records and publication modules on L2 through
 // the one V0_1 factory, enable both, build the content, write the records, add
-// the extra owners, then file the row in the publications store.
+// the extra owners, file the row in the publications store, and render the
+// starter homepage (`init`) so the publication ends with a site root.
 //
 // Two blank-slate host differences remain:
 //   1. The Safe is an ERC-4337 smart account (permissionless + Pimlico
@@ -44,6 +45,7 @@ import { bundlerEndpoints } from '../core/config';
 import { gatewayPimlicoUrlFrom } from '../core/gateway';
 import { normalizeSupportOrigin, requestSupport } from '../core/support';
 import { createPublication } from '../core/publication-create';
+import { renderStarterHome } from '../core/starter-home';
 import {
   upsertPublication,
   findPublication,
@@ -239,12 +241,40 @@ export const newPublication: CommandSpec = {
     };
     const storePath = upsertPublication(record);
 
+    let starterHome: Awaited<ReturnType<typeof renderStarterHome>>;
+    try {
+      starterHome = await renderStarterHome(
+        ctx,
+        {
+          name: created.name,
+          safe: created.safe,
+          owners: created.owners,
+        },
+        author,
+      );
+      if (starterHome.rootTx?.success !== true) {
+        throw new CliError(
+          'the starter homepage render did not confirm a successful root-CID write',
+          1,
+          'starter_home_failed',
+        );
+      }
+    } catch (err) {
+      const reason = err instanceof CliError ? err.message : describeError(err);
+      throw new CliError(
+        `publication ${created.name} was created and stored at ${storePath}, but its starter homepage failed: ${reason}`,
+        1,
+        'starter_home_failed',
+      );
+    }
+
     ctx.out.result(
       {
         action: 'new',
         name,
         safeAddress: created.safe,
         configCid: created.configCid,
+        rootCid: starterHome.cid,
         owners: created.owners.l2,
         authors: created.authors,
         devRepository: created.repo,
@@ -259,6 +289,7 @@ export const newPublication: CommandSpec = {
           ? [`  support      : session for ${created.safe} on chains ${mainnet.id}, ${base.id}`]
           : []),
         `  config       : ${created.configCid}`,
+        `  contenthash  : ${starterHome.cid}`,
         `  feed         : ${created.feed}`,
         `  store        : ${storePath}`,
       ].join('\n'),

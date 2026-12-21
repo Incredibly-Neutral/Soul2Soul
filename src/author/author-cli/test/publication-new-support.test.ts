@@ -139,6 +139,21 @@ vi.mock('../src/core/publications', async (importOriginal) => {
   };
 });
 
+vi.mock('../src/core/starter-home', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/core/starter-home')>();
+  return {
+    ...actual,
+    renderStarterHome: (): Promise<unknown> => {
+      order.push('render');
+      return Promise.resolve({
+        cid: 'bafystarter',
+        rootTx: { success: true, hash: '0xstarterroot' },
+        trace: [],
+      });
+    },
+  };
+});
+
 import { newPublication } from '../src/commands/new';
 
 interface Sink {
@@ -283,7 +298,7 @@ describe('publication new --supported', () => {
 
     // Two signups, L1 then L2, for the predicted publication Safe and signed by
     // the run's EOA — and both before the create touches the chain.
-    expect(order).toEqual(['signup', 'signup', 'create']);
+    expect(order).toEqual(['signup', 'signup', 'create', 'render']);
     expect(stub.received.map((entry) => entry.path)).toEqual(['/auth/signup', '/auth/signup']);
     expect(stub.received.map((entry) => entry.body.chainId)).toEqual([1, 8453]);
     for (const entry of stub.received) {
@@ -326,7 +341,7 @@ describe('publication new --supported', () => {
     const sink = await runNew(['blog', '--repo', 'acme/site', '--branch', 'main'], stub.url);
 
     expect(stub.received).toHaveLength(0);
-    expect(order).toEqual(['create']);
+    expect(order).toEqual(['create', 'render']);
     expect(runnerFor(1).bundlerUrl).toBe(EXPLICIT_BUNDLER);
     expect(runnerFor(1).paymasterUrl).toBe(EXPLICIT_PAYMASTER);
     expect(runnerFor(1).authTokens).toEqual([]);

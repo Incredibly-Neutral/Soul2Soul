@@ -640,6 +640,20 @@ any other would have to be an EOA that could still sign. The created row is writ
 publications store; a row already filed under that name in any case is
 replaced, with a warning on stderr.
 
+After the row is stored, `new` renders the publication's starter homepage through the same press
+publish path `publication publish` uses (`republishManuscript` with `PublicationService.init`):
+content id `init`, mode `publish`, writing the new site root to `contenthash_wrapped` and backing
+it up through Pinata, Filebase and Filecoin. The proof signs as the publication Safe when the
+creation EOA or the author Safe owns it — nested through the author Safe under the default
+handover — or directly as the author Safe when that Safe is a whitelisted author and not an owner.
+When no available identity may sign for the publication Safe, the command fails with
+`starter_home_failed` naming the owner and whitelist refusal before the render is called. Storing
+the row before the render means a failed render or a missing/failed root-CID write keeps the
+publication record; the command then fails with `starter_home_failed` saying the publication was
+created and stored but its starter homepage failed, without claiming the contenthash was written.
+The durability backup runs only after the root-CID write is confirmed successful. On success the
+result carries `rootCid` and the human block prints `  contenthash  : <cid>`.
+
 `--supported` changes where the userOps are paid for, not what the flow writes. The session a
 machine holds belongs to its **author** Safe; the create sends from the **publication** Safe, so
 reusing it is refused as `sender mismatch` at the first L1 userOp. The flag therefore mints one
@@ -2029,7 +2043,7 @@ envelope carries the status and not the action's words.
 
 // s2s publication new <name> [--repo <owner/repo>] [--branch <b>] [--author <a>,…] [--owner <o>,…] [--supported] [--json]
 { action: 'new'; name: string; safeAddress: string;
-  configCid: string | null; owners: string[]; authors: string[];
+  configCid: string | null; rootCid: string; owners: string[]; authors: string[];
   devRepository: string; branch: string; feed: string; supported: boolean }
 
 // s2s publication manifest get [--name <ens>] [--json]   — read only; still needs a key and both RPCs
@@ -2092,7 +2106,8 @@ envelope carries the status and not the action's words.
 ```
 
 `feed` is the zero address when Lens feed wiring is not present (current stub). `new` writes the row
-to the publications store and prints its path as `store        : <path>`. `supported` is true only
+to the publications store and prints its path as `store        : <path>`; it renders the starter
+homepage before returning and prints `  contenthash  : <rootCid>`. `supported` is true only
 when `--supported` minted the per-chain sessions; the human block then carries one
 `  support      : session for <safe> on chains 1, 8453` line.
 
@@ -2419,12 +2434,14 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   `onFilecoinMismatch` CID reporting. The Filecoin leg needs the publication's Safe for the CAR
   recipients, so it resolves the publication lazily inside its own callback — after the Kubo and
   pin work is already done — and reports a warning when the publication cannot be resolved.
-- **Render durability** (publish and revoke re-render only, never preview): after a successful
-  render, shared `backupRenderCids` backs up `res.cid` (site root) and `res.maintainCache.data.cid`
-  (archive pointer) to Filebase and Pinata, and — when a Filecoin key is configured — exports each
-  Kubo DAG with `dagExport` and calls `uploadTree` with `[publication Safe, author Safe]`. The
-  revoke re-render goes through the same `renderContent` path. With no Filecoin key the leg is
-  skipped with one warning and the pins still run; failures warn and never fail the command.
+- **Render durability** (publish, revoke re-render and the `publication new` starter-home render;
+  never preview): after a successful render, shared `backupRenderCids` backs up `res.cid` (site root)
+  and `res.maintainCache.data.cid` (archive pointer) to Filebase and Pinata, and — when a Filecoin
+  key is configured — exports each Kubo DAG with `dagExport` and calls `uploadTree` with
+  `[publication Safe, author Safe]`. The revoke re-render goes through the same `renderContent` path;
+  the starter-home path reaches it through `republishManuscript`'s `onRendered` hook only after the
+  root-CID write succeeds (`starter_home_failed` otherwise). With no Filecoin key the leg is skipped
+  with one warning and the pins still run; failures warn and never fail the command.
 - **Revoke**: on-chain `retract` **first** (author-caller full withdrawal), then a remove-plumbing
   re-render so the revoked path stops resolving. Revoke-path derivation honors the real on-chain
   `localePaths` (read via Records `getRecord('config')` → config CID → mapping), falling back to

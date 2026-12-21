@@ -23,6 +23,7 @@ reads it, and the next release is judged against the last release rather than ag
 ### author-cli
 
 - A note stores its URL `slug` in frontmatter on the first upload, publish or offer when it has no non-empty slug, so a later title change keeps the page path and a manually edited slug still wins; preview writes no slug.
+- `publication new` renders the starter homepage after storing the new publication, writing the rendered CID to `contenthash_wrapped` as the site root and backing it up; the result carries `rootCid` and the human block prints `contenthash`. A render or root-write failure keeps the stored row and fails naming the publication.
 
 ### press
 
