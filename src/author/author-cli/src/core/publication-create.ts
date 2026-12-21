@@ -8,7 +8,13 @@
 // the authority, `moduleAddress` is only a prediction to check it against.
 // ============================================================================
 
-import { encodeAbiParameters, getAddress, type Address } from 'viem';
+import {
+  decodeErrorResult,
+  encodeAbiParameters,
+  getAddress,
+  type Address,
+  type Hex,
+} from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import {
@@ -28,7 +34,7 @@ import {
 } from '@s2s/publication-contracts';
 
 import { predecessorOf } from '../adapters/safe-tx';
-import { CliError } from '../lib/errors';
+import { CliError, errorText } from '../lib/errors';
 
 export const PUBLICATION_MODULE_KIND: `0x${string}` = S2S_MODULE_KIND_PUBLICATION;
 export const RECORDS_MODULE_KIND: `0x${string}` = S2S_MODULE_KIND_RECORDS;
@@ -39,6 +45,14 @@ const RECORDS_ABI = JSON.stringify(S2SRecordsModuleV0_1);
 const SAFE_ABI = JSON.stringify(safeAbi);
 const ENS_REGISTRY_ABI = JSON.stringify(ensSubdomainRegistryAbi);
 const FEED_DESCRIPTION = 'Publication Feed for Soul2Soul Protocol';
+const SUBDOMAIN_TAKEN_REASON = 'Subdomain already registered';
+const ERROR_STRING_ABI = [
+  {
+    type: 'error',
+    name: 'Error',
+    inputs: [{ name: 'reason', type: 'string' }],
+  },
+] as const;
 
 export interface CreatePublicationInput {
   /** Full ENS name, e.g. `blog.soul2soul.eth`. */
@@ -147,13 +161,24 @@ export async function createPublication(
     PUBLICATION_MODULE_KIND,
   );
 
-  await deps.runners.l1.genericTx(
-    deps.ensRegistry,
-    ENS_REGISTRY_ABI,
-    'registerSubdomain',
-    [subdomain, safeL1],
-    false,
-  );
+  try {
+    await deps.runners.l1.genericTx(
+      deps.ensRegistry,
+      ENS_REGISTRY_ABI,
+      'registerSubdomain',
+      [subdomain, safeL1],
+      false,
+    );
+  } catch (err) {
+    if (isSubdomainAlreadyRegistered(err)) {
+      throw new CliError(
+        `sorry, the name '${subdomain}' has already been taken — choose another`,
+        1,
+        'name_taken',
+      );
+    }
+    throw err;
+  }
   log(`registered ${subdomain} on L1`);
 
   await deps.runners.l1.connectToExistingSafe(safeL1);
@@ -348,6 +373,26 @@ export async function createPublication(
 // ============================================================================
 // Internals
 // ============================================================================
+
+function isSubdomainAlreadyRegistered(err: unknown): boolean {
+  const text = errorText(err);
+  if (text.includes(SUBDOMAIN_TAKEN_REASON)) return true;
+
+  const revertData = text.match(/0x08c379a0[0-9a-fA-F]*/g) ?? [];
+  for (const raw of revertData) {
+    const data = (raw.length % 2 === 1 ? raw.slice(0, -1) : raw) as Hex;
+    try {
+      const decoded = decodeErrorResult({ abi: ERROR_STRING_ABI, data });
+      const reason = decoded.args?.[0];
+      if (typeof reason === 'string' && reason.includes(SUBDOMAIN_TAKEN_REASON)) {
+        return true;
+      }
+    } catch {
+      // Not a decodable Error(string); another form or reason may still match.
+    }
+  }
+  return false;
+}
 
 function isUsableAddress(value: unknown): value is `0x${string}` {
   return (
