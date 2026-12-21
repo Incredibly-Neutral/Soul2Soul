@@ -154,6 +154,8 @@ export class ContentController implements IContentController {
 			ENCRYPTED_KEY,
 			LEGACY_ENCRYPTION_KEY,
 			'title',
+			// Written back on publish to freeze the path; kept out of the custom bag.
+			'slug',
 			// Public but unsigned: on the stored public part, never the body, so it
 			// must not fall into the custom bag and shift the objectId.
 			'label',
@@ -318,6 +320,21 @@ export class ContentController implements IContentController {
 				contentItem.encryption,
 				[LEGACY_ENCRYPTION_KEY],
 			);
+
+			// Freeze the slug on first publish: check the fresh frontmatter inside
+			// processFrontMatter, not the metadata-cache snapshot, so a manual edit
+			// is not clobbered before Obsidian re-indexes. Never write an empty
+			// derived slug, and never overwrite a non-empty stored one.
+			if (parsed.slug !== '') {
+				await this.main.plugin.app.fileManager.processFrontMatter(
+					file,
+					(fm: Record<string, any>) => {
+						if (!(typeof fm.slug === 'string' && fm.slug.trim() !== '')) {
+							fm.slug = parsed.slug;
+						}
+					},
+				);
+			}
 
 			// Store identity metadata to frontmatter (genesis publish only)
 			if (!existingGenesis) {

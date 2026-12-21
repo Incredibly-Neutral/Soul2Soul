@@ -20,6 +20,10 @@ reads it, and the next release is judged against the last release rather than ag
 
 ## 0.1.6 — unreleased
 
+### author-cli
+
+- A note stores its URL `slug` in frontmatter on the first upload, publish or offer when it has no non-empty slug, so a later title change keeps the page path and a manually edited slug still wins; preview writes no slug.
+
 ### press
 
 - Press actions render a new publication's starter homepage from its `home` template, with
