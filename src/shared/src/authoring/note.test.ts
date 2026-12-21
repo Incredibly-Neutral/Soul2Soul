@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  KNOWN_FRONTMATTER_KEYS,
   deriveSummary,
   extractFrontmatter,
   extractTitleAndBase,
@@ -54,6 +55,20 @@ describe('authoring/note', () => {
     // the legacy spelling is excluded too, so an un-migrated note leaks nothing
     const legacy = NOTE.replace('custom_field: hello', 'custom_field: hello\nkubo_cid: QmLegacy');
     expect((await parseMarkdownNote(legacy, 'n.md')).custom).toEqual({ custom_field: 'hello' });
+  });
+
+  it('parses a stored slug, keeps it out of the custom bag, and falls back when blank', async () => {
+    const stored = await parseMarkdownNote(NOTE.replace('custom_field: hello', 'custom_field: hello\nslug: frozen-slug'), 'n.md');
+    expect(stored.slug).toBe('frozen-slug');
+    expect(stored.custom).toEqual({ custom_field: 'hello' });
+    expect(KNOWN_FRONTMATTER_KEYS.has('slug')).toBe(true);
+
+    // A blank or non-string slug is no slug at all: derive one from the title.
+    for (const line of ['slug: ""', 'slug: "   "', 'slug: 42']) {
+      const parsed = await parseMarkdownNote(NOTE.replace('custom_field: hello', `custom_field: hello\n${line}`), 'n.md');
+      expect(parsed.slug).toBe('a-real-title');
+      expect(parsed.custom).toEqual({ custom_field: 'hello' });
+    }
   });
 
   it('splits summary from content on the more marker', async () => {

@@ -61,6 +61,10 @@ export const KNOWN_FRONTMATTER_KEYS = new Set([
   // public part and never signed. In the custom bag it would be signed into the
   // body and change the objectId of every note that sets one.
   'label',
+  // The frozen URL slug. It is protocol metadata (the stored body and public
+  // base both carry it), so a note's stored `slug` must not be signed into the
+  // custom bag and change the objectId of every note that has one.
+  'slug',
   'modified_date',
   'creation_date',
   // The CID of the last upload is written back by the CLI for `offer`; it is
@@ -213,7 +217,9 @@ export async function parseMarkdownNote(raw: string, filename: string): Promise<
   const fallbackTitle = filename.replace(/\.[^/.]+$/, '') || (frontmatter.title as string) || '';
   const { body, title: headingTitle } = extractTitleAndBase(rawBody);
   const resolvedTitle = headingTitle?.trim() ? headingTitle : fallbackTitle;
-  const slug = (frontmatter.slug as string) || slugifyTitle(resolvedTitle);
+  const frontmatterSlug =
+    typeof frontmatter.slug === 'string' ? frontmatter.slug.trim() : '';
+  const slug = frontmatterSlug || slugifyTitle(resolvedTitle);
 
   const tags = Array.isArray(frontmatter.tags)
     ? (frontmatter.tags as unknown[])

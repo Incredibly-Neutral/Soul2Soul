@@ -12,7 +12,7 @@
 // real one, driven through the same drafts seam `drafts-append.test.ts` uses.
 // ============================================================================
 
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -212,6 +212,67 @@ describe('offer --cid records the version it anchors', () => {
     expect(order).toEqual(['resolve', 'append', 'offer']);
     // `--cid` still uploads nothing and re-pins nothing.
     expect(addToKubo).not.toHaveBeenCalled();
+  });
+
+  it('freezes the derived slug when the note has none, and leaves an existing one alone', async () => {
+    const { ctx, order } = fakeCtx([]);
+    const path = note();
+
+    await offerContent(ctx, path, PUBLICATION, GIVEN, {}, {
+      draftsSeam: fakeSeam(order, true),
+    });
+    expect(readFileSync(path, 'utf8')).toContain('slug: hello');
+
+    const blankPath = (() => {
+      const dir = mkdtempSync(join(tmpdir(), 's2s-offer-blank-'));
+      dirs.push(dir);
+      const p = join(dir, 'note.md');
+      writeFileSync(
+        p,
+        ['---', 'title: Hello', 'slug: ""', 'encrypted: false', `genesis: "${GENESIS}"`, `cid: ${RECORDED}`, '---', '', '# Hello', '', 'body'].join('\n'),
+      );
+      return p;
+    })();
+    order.length = 0;
+    await offerContent(ctx, blankPath, PUBLICATION, GIVEN, {}, {
+      draftsSeam: fakeSeam(order, true),
+    });
+    expect(readFileSync(blankPath, 'utf8')).toContain('slug: hello');
+
+    const pinnedPath = (() => {
+      const dir = mkdtempSync(join(tmpdir(), 's2s-offer-pinned-'));
+      dirs.push(dir);
+      const p = join(dir, 'note.md');
+      writeFileSync(
+        p,
+        ['---', 'title: Hello', 'slug: pinned-slug', 'encrypted: false', `genesis: "${GENESIS}"`, `cid: ${RECORDED}`, '---', '', '# Changed Title', '', 'body'].join('\n'),
+      );
+      return p;
+    })();
+    order.length = 0;
+    await offerContent(ctx, pinnedPath, PUBLICATION, GIVEN, {}, {
+      draftsSeam: fakeSeam(order, true),
+    });
+    const written = readFileSync(pinnedPath, 'utf8');
+    expect(written).toContain('slug: pinned-slug');
+    expect(written).not.toContain('slug: changed-title');
+  });
+
+  it('writes no slug key when the derived slug is empty', async () => {
+    const { ctx, order } = fakeCtx([]);
+    const dir = mkdtempSync(join(tmpdir(), 's2s-offer-empty-slug-'));
+    dirs.push(dir);
+    const path = join(dir, 'note.md');
+    writeFileSync(
+      path,
+      ['---', 'title: "!!!"', 'encrypted: false', `genesis: "${GENESIS}"`, `cid: ${RECORDED}`, '---', '', '# !!!', '', 'body'].join('\n'),
+    );
+
+    await offerContent(ctx, path, PUBLICATION, GIVEN, {}, {
+      draftsSeam: fakeSeam(order, true),
+    });
+
+    expect(readFileSync(path, 'utf8')).not.toMatch(/^slug:/m);
   });
 
   it('refuses a missing module before the offer is simulated', async () => {

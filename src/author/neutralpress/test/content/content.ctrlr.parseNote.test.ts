@@ -170,15 +170,14 @@ describe('ContentController.parseNote — custom bag', () => {
 		});
 	});
 
-	// slug is NOT in the knownKeys set, so a slug override leaks into the
-	// custom bag alongside being used as the slug. Documents current behavior.
-	it('includes slug in the custom bag because it is not a known key', async () => {
+	// slug is a known key: it sets the path but must not leak into the body.
+	it('excludes slug from the custom bag', async () => {
 		const parsed = await parse(
 			'---\nslug: my-path\n---\n# T\n\nBody',
 			{ slug: 'my-path' },
 		);
 		expect(parsed.slug).toBe('my-path');
-		expect(parsed.custom.slug).toBe('my-path');
+		expect(parsed.custom).not.toHaveProperty('slug');
 	});
 
 	it('excludes frontmatter-managed fields from the custom bag', async () => {

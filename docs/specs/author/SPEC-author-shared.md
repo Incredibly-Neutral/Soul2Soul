@@ -8,7 +8,7 @@
 > owns: the pure half lives in `shared`, and the rule for what may enter that half is the load-bearing
 > part.
 >
-> **Audited against live code:** 2026-12-14.
+> **Audited against live code:** 2026-12-18.
 
 ---
 
@@ -27,7 +27,7 @@ and `revokedPathFor` copies.
 
 | file | role | consumers |
 |---|---|---|
-| `note.ts` | `parseMarkdownNote` — frontmatter + body → `ParsedNote`: `contentId, postType, locale, tags, parent, position, encryption, title, label, slug, content, summary, custom, publications, genesis, frontmatter`. `label` is the manuscript's short public name, trimmed, with a blank or non-string value resolving to `null`; it is public but outside the digest, so it is kept out of `custom` by `KNOWN_FRONTMATTER_KEYS` (in the bag it would enter the body and change the objectId), and it rides on the public part instead | author-cli (neutralpress still keeps its own `parseNote`) |
+| `note.ts` | `parseMarkdownNote` — frontmatter + body → `ParsedNote`: `contentId, postType, locale, tags, parent, position, encryption, title, label, slug, content, summary, custom, publications, genesis, frontmatter`. `label` is the manuscript's short public name, trimmed, with a blank or non-string value resolving to `null`; it is public but outside the digest, so it is kept out of `custom` by `KNOWN_FRONTMATTER_KEYS` (in the bag it would enter the body and change the objectId), and it rides on the public part instead. `slug` is the frozen URL slug: a non-empty string frontmatter `slug` wins (trimmed), otherwise it falls back to `slugifyTitle(title)`; it is also in `KNOWN_FRONTMATTER_KEYS`, so a stored slug never leaks into `custom` | author-cli (neutralpress still keeps its own `parseNote`) |
 | `tags.ts` | `--s2s` publication tags in frontmatter → target publication | author-cli (neutralpress keeps its own `content/ens-tags.ts`) |
 | `links.ts` | publication/site link derivation from resolved config | neutralpress (`pagePathFor`, re-exported through `render/render.helper.ts`); safe-app (`previewLink`, `s2s-deals-tab.ts:958`) |
 | `revoke.ts` | `revokedPathFor` + the locale-prefix fallback | none yet — neutralpress keeps its own `revokedPathFor` in `publication/revoke.ts` |

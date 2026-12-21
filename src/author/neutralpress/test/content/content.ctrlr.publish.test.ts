@@ -257,6 +257,79 @@ describe('ContentController.publishContent', () => {
 		expect(sharedFm.encrypted).toBe(false);
 	});
 
+	it('writes the resolved slug to frontmatter when missing', async () => {
+		const { ctrlr, sharedFm } = setupPublish({}, RAW);
+		await ctrlr.publishContent(makeVaultFile('note.md', RAW), 'acme.soul2soul.eth');
+
+		expect(sharedFm.slug).toBe('my-title');
+		expect(typeof sharedFm.slug).toBe('string');
+		expect(stringify({ slug: sharedFm.slug }).trim()).toBe('slug: my-title');
+		expect(yamlRoundTrip(sharedFm).slug).toBe('my-title');
+	});
+
+	it('preserves an existing frontmatter slug', async () => {
+		const { ctrlr, sharedFm } = setupPublish({ slug: 'stored-slug' }, RAW);
+		const result = await ctrlr.publishContent(
+			makeVaultFile('note.md', RAW),
+			'acme.soul2soul.eth',
+		);
+
+		expect(result).not.toBeNull();
+		expect(sharedFm.slug).toBe('stored-slug');
+		const body = JSON.parse(bodyForKey(result!) as string);
+		expect(body.slug).toBe('stored-slug');
+	});
+
+	it('keeps the stored slug when the title changes', async () => {
+		const { ctrlr, sharedFm, main } = setupPublish({}, RAW);
+		await ctrlr.publishContent(makeVaultFile('note.md', RAW), 'acme.soul2soul.eth');
+		expect(sharedFm.slug).toBe('my-title');
+
+		const RENAMED = '---\ntags: [acme--s2s]\n---\n# New Title\n\nBody';
+		main.plugin.app.vault.read.mockResolvedValue(RENAMED);
+		const result = await ctrlr.publishContent(
+			makeVaultFile('new-title.md', RENAMED),
+			'acme.soul2soul.eth',
+		);
+
+		expect(result).not.toBeNull();
+		expect(sharedFm.slug).toBe('my-title');
+		const body = JSON.parse(bodyForKey(result!) as string);
+		expect(body.title).toBe('New Title');
+		expect(body.slug).toBe('my-title');
+	});
+
+	it('preserves a manual slug even when the metadata cache has no slug', async () => {
+		const { ctrlr, main } = setupPublish({}, RAW);
+		// Current file frontmatter has a manual slug, but the cache snapshot is
+		// stale and lacks it. The check-and-set must read the fresh object.
+		const freshFm: Record<string, any> = { slug: 'manual-slug' };
+		main.plugin.app.fileManager.processFrontMatter.mockImplementation(
+			async (_f: any, fn: (fm: Record<string, any>) => void) => fn(freshFm),
+		);
+
+		const result = await ctrlr.publishContent(
+			makeVaultFile('note.md', RAW),
+			'acme.soul2soul.eth',
+		);
+
+		expect(result).not.toBeNull();
+		expect(freshFm.slug).toBe('manual-slug');
+	});
+
+	it('does not write an empty derived slug', async () => {
+		const EMPTY_SLUG = '---\ntags: [acme--s2s]\n---\n# !!!\n\nBody';
+		const { ctrlr, sharedFm } = setupPublish({}, EMPTY_SLUG);
+		const result = await ctrlr.publishContent(
+			makeVaultFile('note.md', EMPTY_SLUG),
+			'acme.soul2soul.eth',
+		);
+
+		expect(result).not.toBeNull();
+		expect(JSON.parse(bodyForKey(result!) as string).slug).toBe('');
+		expect('slug' in sharedFm).toBe(false);
+	});
+
 	// -----------------------------------------------------------------------
 	// `label`: public, unsigned, never written back, never a shift of the id
 	// -----------------------------------------------------------------------
