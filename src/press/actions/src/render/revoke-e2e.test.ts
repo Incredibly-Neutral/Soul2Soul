@@ -46,7 +46,7 @@ import { fetchById } from '../libs/module.factory';
 import { getConfig } from './config.ctrl';
 import { getManifest } from '../libs/protocol.factory';
 import { getDomainOwnerAndModules } from '../libs/ens.factory';
-import { extractSignerAddress, canPreview, canPublish } from '../libs/gates';
+import { extractSignerAddress, canPreview, canPublish, canPublicationAuthor } from '../libs/gates';
 import { renderHTML } from '../renderer/html.ctrlr';
 import { uploadFile } from '../libs/ipfs.factory';
 
@@ -88,11 +88,16 @@ vi.mock('../libs/gates', () => ({
   bindVerifyProof: vi.fn(() => async () => true),
   extractSignerAddress: vi.fn(),
   canPublish: vi.fn(),
+  canPublicationAuthor: vi.fn(),
   canPreview: vi.fn(),
   isOffered: vi.fn(async () => true),
   hasPublicationRecord: vi.fn(async () => false),
   isOutOfForce: vi.fn(),
   canAuthorVerdict: vi.fn(),
+  isCallerAuthor: vi.fn(),
+}));
+vi.mock('./metadata', () => ({
+  addAndSignMetadata: vi.fn(async (_id: string, html: string) => html),
 }));
 // Stub renderHTML itself: mocking the module does NOT replace the
 // fetchTemplateBundle binding that the module's own renderHTML calls, so the
@@ -184,6 +189,9 @@ describe('renderwithLitActions — revoke propagation (end-to, real render actio
     vi.mocked(getManifest).mockReset();
     vi.mocked(getDomainOwnerAndModules).mockReset();
     vi.mocked(extractSignerAddress).mockReset();
+    vi.mocked(canPublish).mockReset();
+    vi.mocked(canPreview).mockReset();
+    vi.mocked(canPublicationAuthor).mockReset();
     vi.mocked(renderHTML).mockReset();
     vi.mocked(uploadFile).mockReset();
   });
@@ -289,6 +297,88 @@ describe('renderwithLitActions — revoke propagation (end-to, real render actio
     expect(updateInputs.remove.map((r: any) => r.path)).not.toContain(HOME_PATH);
 
     // the orchestrator reports success
+    expect(result.success).toBe(true);
+    expect(result.cid).toBe('QmRootCid');
+  });
+
+  it('admits the revoke path when canPublish is false and the publication records the caller as author', async () => {
+    vi.mocked(extractSignerAddress).mockReturnValue('0xSigner');
+    vi.mocked(canPublish).mockResolvedValue(false);
+    vi.mocked(canPublicationAuthor).mockResolvedValue(true);
+    vi.mocked(getManifest).mockResolvedValue(protocolInfo as any);
+    vi.mocked(getDomainOwnerAndModules).mockResolvedValue({
+      multisig: '0xms',
+      configModule: '0xcfg',
+      publicationModule: '0xpub',
+    } as any);
+    vi.mocked(fetchById).mockImplementation(async (id: string) => {
+      if (id === REVOKED_ID) return revokedBody as any;
+      if (id === HOME_ID) return homeBody as any;
+      throw new Error(`unexpected id: ${id}`);
+    });
+    vi.mocked(getConfig).mockResolvedValue({ localePaths: {} } as any);
+    vi.mocked(evmRead).mockResolvedValue(false);
+    vi.mocked(renderHTML).mockResolvedValue('<html>home</html>');
+    vi.mocked(uploadFile).mockResolvedValue(HOME_HTML_CID);
+
+    const revokedJob = {
+      id: REVOKED_ID,
+      templateConfig: templateConfigPost,
+      templateData: undefined,
+      html: '',
+    };
+    const homeJob = {
+      id: HOME_ID,
+      templateConfig: templateConfigHome,
+      templateData: undefined,
+      html: '',
+    };
+
+    let updateInputs: any = null;
+
+    vi.mocked(runAction).mockImplementation(async (_preview, _lit, cid, inputs) => {
+      if (cid === PREP_CID) {
+        return { ok: true, action: 'prep', data: { jobs: [revokedJob, homeJob] }, trace: [] };
+      }
+      if (cid === RENDER_CID) {
+        return renderMain(inputs as any);
+      }
+      if (cid === UPDATE_CID) {
+        updateInputs = inputs;
+        return { ok: true, action: 'evm-update', data: { cid: 'QmRootCid' }, trace: [] };
+      }
+      throw new Error(`unexpected cid: ${cid}`);
+    });
+
+    const result = await renderwithLitActions(
+      'publish',
+      mockLit,
+      SIGNATURE,
+      'lit-usage-key',
+      protocolInfo as any,
+      null,
+      '0xAuthorSafe',
+      'test.soul2soul.eth',
+      [REVOKED_ID],
+      'QmConfig',
+      rpcs,
+      'https://ipfs.example',
+    );
+
+    expect(updateInputs).not.toBeNull();
+    expect(updateInputs.remove).toEqual([{ path: REVOKED_PATH }]);
+    expect(updateInputs.jobs.map((j: any) => j.id)).not.toContain(REVOKED_ID);
+    expect(updateInputs.jobs.map((j: any) => j.id)).toContain(HOME_ID);
+    expect(vi.mocked(canPublish)).toHaveBeenCalled();
+    expect(vi.mocked(canPublicationAuthor)).toHaveBeenCalledWith(
+      REVOKED_ID,
+      '0xpub',
+      expect.objectContaining({ signer: '0xAuthorSafe', scheme: 'eoa', chainId: 8453 }),
+      expect.any(String),
+      expect.any(Function),
+      ['https://rpc.l2'],
+    );
+    expect(vi.mocked(canPreview)).not.toHaveBeenCalled();
     expect(result.success).toBe(true);
     expect(result.cid).toBe('QmRootCid');
   });

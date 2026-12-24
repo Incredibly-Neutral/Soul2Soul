@@ -35,7 +35,7 @@ hold around them; they are not gates.
 - the author — `canAuthor`: the Safe's modules, the drafts `authorOf` naming that Safe, the drafts `blocksOf` for the block, the proof verified. `isCallerAuthor` is the same answer as a yes or no; `canAuthorVerdict` keeps the block and the modules with it.
 - the reviewers — `canReview`: the module's `canReview` for a bare address, no proof, because the publication admitted the reviewer.
 - the reader — `canRead` under an agreement: the module's `canRead`, then `canAuthor`, then the reader's own proof. `canPreview` before one: `canReview`, `hasAgreement` and `hasOffer` together, then the author path from `authorOf`, `safe` and `canAuthor`, then the publication Safe's proof.
-- the renderer — `canPublish`: the module's `canPublish` and the author Safe's proof, both required.
+- the renderer — `canPublish` and `canPublicationAuthor`: `canPublish` requires the module's `canPublish` and the author Safe's proof; `canPublicationAuthor` reads the publication's `authorOf(genesis)` naming the proof signer and verifies the proof, with no drafts log and no `isOutOfForce`. A publish render admits by either; an init job uses `canPublish`, and when that is false checks `canPublicationAuthor` on `renderedContentIds[0]`. An init job has no id of its own, so a bare init request has no `renderedContentIds[0]` and is refused, while `renderedContentIds[0]` = `init` hashes to an id whose `authorOf` is zero (`authorOf(init) = 0`) and is refused.
 
 `canReset` is this implementation's addition: the publication Safe's proof, no chain read.
 
