@@ -3,6 +3,7 @@ import {
   canAuthor,
   canAuthorVerdict,
   canPreview,
+  canPublicationAuthor,
   canPublish,
   canRead,
   canReset,
@@ -197,6 +198,127 @@ describe('canPublish', () => {
         makeVerifier(true),
       ),
     ).toBe(true);
+  });
+});
+
+describe('canPublicationAuthor', () => {
+  const makePublicationRead = (author: unknown, throws = false) => {
+    const asked: { target: string; fn: string; args: unknown[] }[] = [];
+    const readValue: GateValueRead = async (target, _abi, fn, args) => {
+      asked.push({ target, fn, args });
+      if (fn !== 'authorOf') throw new Error(`unexpected value read ${fn}:${target}`);
+      if (throws) throw new Error('rpc down');
+      return author;
+    };
+    return { readValue, asked };
+  };
+
+  it('admits the publication-recorded author when that identity proves it', async () => {
+    const { readValue, asked } = makePublicationRead(SAFE);
+    const proof = proofFor(SAFE);
+    const verify = makeVerifier(true);
+
+    expect(
+      await canPublicationAuthor(readValue, HEX32, PUBLICATION, proof, DIGEST, verify),
+    ).toBe(true);
+
+    expect(asked).toEqual([{ target: PUBLICATION, fn: 'authorOf', args: [HEX32] }]);
+    expect(verify).toHaveBeenCalledWith(proof, DIGEST);
+  });
+
+  it('refuses a proof for another signer without asking the verifier', async () => {
+    const { readValue } = makePublicationRead(SAFE);
+    const verify = makeVerifier(true);
+
+    expect(
+      await canPublicationAuthor(
+        readValue,
+        HEX32,
+        PUBLICATION,
+        proofFor(OTHER_SAFE),
+        DIGEST,
+        verify,
+      ),
+    ).toBe(false);
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it('refuses the recorded author when the proof does not verify', async () => {
+    const { readValue } = makePublicationRead(SAFE);
+
+    expect(
+      await canPublicationAuthor(
+        readValue,
+        HEX32,
+        PUBLICATION,
+        proofFor(SAFE),
+        DIGEST,
+        makeVerifier(false),
+      ),
+    ).toBe(false);
+  });
+
+  it('refuses zero, malformed and throwing authorOf answers fail-closed', async () => {
+    const verify = makeVerifier(true);
+
+    for (const answer of [ZERO, '0x1234', null, undefined, 42]) {
+      const { readValue } = makePublicationRead(answer);
+      expect(
+        await canPublicationAuthor(
+          readValue,
+          HEX32,
+          PUBLICATION,
+          proofFor(SAFE),
+          DIGEST,
+          verify,
+        ),
+      ).toBe(false);
+    }
+    expect(verify).not.toHaveBeenCalled();
+
+    const throwing = makePublicationRead(SAFE, true);
+    expect(
+      await canPublicationAuthor(
+        throwing.readValue,
+        HEX32,
+        PUBLICATION,
+        proofFor(SAFE),
+        DIGEST,
+        makeVerifier(true),
+      ),
+    ).toBe(false);
+  });
+
+  it('reads only the publication authorOf: no drafts log or Safe module list', async () => {
+    const { readValue, asked } = makePublicationRead(SAFE);
+
+    await canPublicationAuthor(
+      readValue,
+      HEX32,
+      PUBLICATION,
+      proofFor(SAFE),
+      DIGEST,
+      makeVerifier(true),
+    );
+
+    expect(asked.map((a) => a.fn)).toEqual(['authorOf']);
+    expect(asked[0].target).toBe(PUBLICATION);
+  });
+
+  it('normalises a raw reference through the host normaliser', async () => {
+    const { readValue, asked } = makePublicationRead(SAFE);
+
+    await canPublicationAuthor(
+      readValue,
+      'bafyrawwcid',
+      PUBLICATION,
+      proofFor(SAFE),
+      DIGEST,
+      makeVerifier(true),
+      { toId: (ref) => `hashed:${ref}` },
+    );
+
+    expect(asked[0].args).toEqual(['hashed:bafyrawwcid']);
   });
 });
 
