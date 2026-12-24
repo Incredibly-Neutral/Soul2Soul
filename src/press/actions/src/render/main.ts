@@ -40,10 +40,10 @@ import {
   authDigest,
   bindVerifyProof,
   canPublish,
+  canPublicationAuthor,
   canPreview,
   isOffered,
   hasPublicationRecord,
-  isOutOfForce,
   isCallerAuthor,
 } from '../libs/gates';
 import { requireFields, setRpcAuth } from '../libs/helpers';
@@ -300,9 +300,12 @@ async function main(
     // GATES-4: one caller check governs the whole render. A publish asks
     // canPublish, which admits the author Safe and the publication's holders
     // and delegates. A revoked genesis retracts first, so canPublish is false
-    // for its author once the publication has unlisted them; GATES-4 still
-    // serves the author of content the site has carried, so out-of-force plus
-    // the author's own proof admits them.
+    // for its author once the publication has unlisted them; GATES-4 / AUTHOR-3
+    // still serve the author the publication recorded, so
+    // canPublicationAuthor admits the caller when the publication's authorOf
+    // names them and their proof verifies. The init homepage has no manuscript
+    // of its own: if canPublish refuses, it is admitted only when the first
+    // rendered id has a publication-recorded author who proves the caller.
     //
     // A preview asks isOffered first. An offered genesis (open offer or
     // agreement) goes to canPreview, which judges the caller. When it is not
@@ -320,7 +323,9 @@ async function main(
     let admitted: boolean;
     if (initJob) {
       // The homepage is gated as a publication add only; it has no genesis to
-      // offer, draft, or revoke.
+      // offer, draft, or revoke. If canPublish refuses, it can still be rebuilt
+      // as a revoke refresh for the publication's recorded author of the first
+      // rendered id; a bare init request has no such id and is refused.
       admitted = await canPublish(
         authorSafeAddress,
         publicationModule,
@@ -329,6 +334,19 @@ async function main(
         verifyProof,
         rpcs?.L2,
       );
+      if (!admitted) {
+        const renderedId = (renderedContentIds ?? []).at(0);
+        admitted =
+          renderedId !== undefined &&
+          (await canPublicationAuthor(
+            renderedId,
+            publicationModule,
+            proof,
+            digest,
+            verifyProof,
+            rpcs?.L2,
+          ));
+      }
     } else if (preview) {
       const admissionGenesis = toBytes32Id(admissionId);
       const offered = await isOffered(admissionGenesis, publicationModule, rpcs?.L2);
@@ -368,23 +386,14 @@ async function main(
         rpcs?.L2,
       );
       if (!admitted) {
-        const outOfForce = await isOutOfForce(
-          toBytes32Id(admissionId),
+        admitted = await canPublicationAuthor(
+          admissionId,
           publicationModule,
+          proof,
+          digest,
+          verifyProof,
           rpcs?.L2,
         );
-        admitted =
-          outOfForce &&
-          (
-            await isCallerAuthor(
-              admissionId,
-              authorSafeAddress,
-              proof,
-              digest,
-              verifyProof,
-              rpcs?.L2,
-            )
-          );
       }
     }
     if (!admitted) throw 'render refused: signer may neither publish nor preview this content';

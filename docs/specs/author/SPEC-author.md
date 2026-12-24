@@ -147,8 +147,10 @@ The prototype is a layer between these invariants and the code: it may do less
   agreement for its genesis, read through the shared `isOutOfForce`. The tree is the render of the
   agreements in force, so the press takes drift off without asking who asked. A de-listed author
   therefore completes a takedown in one request: their own page removed, every page listing it
-  refreshed. `genesisAuthor[genesis]` survives `retract` and would answer whose work it is; no
-  gate needs it. A preview is the exception: it writes a temp tree and asks no add gate.
+  refreshed. `genesisAuthor[genesis]` survives `retract`, and the publish render admits its author
+  through the publication module's `authorOf(genesis)` when `canPublish` is false, so a de-listed
+  author's revoke re-render needs no whitelist; that author path asks no `isOutOfForce` and reads
+  no drafts log. A preview is the exception: it writes a temp tree and asks no add gate.
   Recorded page by page in
   [SPEC-gates](../gates/SPEC-gates.md#the-update-gate-page-by-page).
 

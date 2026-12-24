@@ -47,11 +47,10 @@ re-render the work it is meant to remove.
 - A revoked path is removed by path, so the invariant is only as good as the
   path mapping: a locale or slug change that leaves the old path in the tree would
   keep the page resolvable. Re-check when `publication.md` fixes path derivation.
-- **Step 2 is authorised by the wrong gate.** `canPublish` asks whether the
-  publication trusts the caller — publication Safe, whitelisted devs, whitelisted
-  authors — not whether the caller authored this manuscript. Since
-  `removeWhitelistedAuthor` is unconditional and publication-only, an author who
-  has been de-whitelisted can still retract on the ledger but cannot get the page
-  rebuilt away. This decision is therefore satisfied in practice and not in
-  principle; the gap is recorded in `docs/specs/author/SPEC-author.md`, and the missing gate
-  belongs in `gates.md`.
+- **Step 2 admits the publication's genesis author as well as `canPublish`.** The
+  render's publish admission accepts `canPublish` — the publication Safe, whitelisted devs,
+  whitelisted authors — and otherwise accepts the proof signer when the publication module's
+  `authorOf(genesis)` names them and the proof verifies. `genesisAuthor` survives `retract` and is
+  set by the first append, so an author who has been de-whitelisted can still end their agreement
+  and get the page rebuilt away. The author path needs no `isOutOfForce` and reads no drafts log.
+  Recorded in `docs/specs/gates/SPEC-gates.md` and `docs/specs/author/SPEC-author.md`.

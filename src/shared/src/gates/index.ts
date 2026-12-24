@@ -26,7 +26,9 @@
 // publication accept this author?", and the full admission also requires the
 // author Safe's own proof. canPublish asks the contract and verifies that
 // proof, so the two together are what the protocol requires of anyone
-// admitting a write.
+// admitting a write. canPublicationAuthor is the revocation-path question: the
+// publication's recorded `authorOf` must name the proof's signer and that proof
+// must verify, with no drafts-log or Safe-module read.
 //
 // V3 splits the takedown in two. `retract` is the genesis author's verb and
 // terminal: it ends the genesis, so `makeOffer` and `admit` revert `Ended()`
@@ -140,9 +142,9 @@ const CAN_READ_ABI = ['function canRead(bytes32 genesis, address reader) view re
 const CAN_REVIEW_ABI = ['function canReview(bytes32 genesis, address who) view returns (bool)'];
 /**
  * DraftsModuleV1 and S2SPublicationModuleV0_1 — the recorded author of a
- * genesis. Both expose the same getter; a preview asks the publication, where
- * the first `makeOffer` writes it, and `canAuthor` asks the author Safe's
- * drafts log.
+ * genesis. Both expose the same getter; `canPreview` and
+ * `canPublicationAuthor` ask the publication, where the first `makeOffer` writes
+ * it, and `canAuthor` asks the author Safe's drafts log.
  */
 const AUTHOR_OF_ABI = ['function authorOf(bytes32 genesis) view returns (address)'];
 /** DraftsModuleV1 — the block behind each version, index for index with history(). */
@@ -232,6 +234,41 @@ export const canPublish = async (
   ]);
 
   return admitted && proved;
+};
+
+/**
+ * Is this proof the publication's recorded author of this genesis?
+ *
+ * The revocation-side admission of GATES-4 (AUTHOR-3): the publication's own
+ * `authorOf(genesis)` names the manuscript's author, and the proof must be that
+ * identity and verify. It reads only the publication module — no drafts log and
+ * no Safe module list — so the publication's record is the whole author
+ * question.
+ *
+ * Fail-closed: a read that throws, an answer that is not an address, and the
+ * zero address all refuse. `contentId` is normalised as {@link canRead}
+ * normalises it; pass `toId` when your host has no ethers.
+ */
+export const canPublicationAuthor = async (
+  readValue: GateValueRead,
+  contentId: string,
+  publicationModule: string,
+  proof: GateProof,
+  digest: string,
+  verifyProof: ProofVerifier,
+  options: CanReadOptions = {},
+): Promise<boolean> => {
+  const genesis = (options.toId ?? toBytes32Id)(contentId);
+  let author: unknown;
+  try {
+    author = await readValue(publicationModule, AUTHOR_OF_ABI, 'authorOf', [genesis]);
+  } catch {
+    return false;
+  }
+  if (typeof author !== 'string' || !ADDRESS.test(author) || ZERO_ADDRESS.test(author)) {
+    return false;
+  }
+  return provesIdentity(proof, author, digest, verifyProof);
 };
 
 /**

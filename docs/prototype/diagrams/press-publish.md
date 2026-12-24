@@ -22,8 +22,7 @@ flowchart TD
   manifest["read the manifest"]
   discover["discover the publication module"]
   publishGate{"<b>canPublish</b>"}
-  outOfForce{"<b>isOutOfForce</b><br/>hasAgreement is false"}
-  callerAuthor{"<b>isCallerAuthor()</b><br/>the drafts log names the caller"}
+  publicationAuthor{"<b>authorOf(genesis)</b><br/>the publication names the caller<br/>and the proof verifies"}
   refuse(["render refused<br/>no page, path untouched"])
   fetch["fetch the body by CID<br/>at-rest integrity check"]
   fetchOk{"body loads and<br/>passes at-rest integrity?"}
@@ -62,11 +61,9 @@ flowchart TD
 
   job --> manifest --> discover --> publishGate
   publishGate -->|"yes"| fetch
-  publishGate -->|"no"| outOfForce
-  outOfForce -->|"yes"| callerAuthor
-  outOfForce -->|"no"| refuse
-  callerAuthor -->|"yes"| fetch
-  callerAuthor -->|"no"| refuse
+  publishGate -->|"no"| publicationAuthor
+  publicationAuthor -->|"yes"| fetch
+  publicationAuthor -->|"no"| refuse
   fetch --> fetchOk
   fetchOk -->|"no"| fail
   fetchOk -->|"yes"| config --> encrypted

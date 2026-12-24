@@ -21,6 +21,7 @@ import {
     canRead as gateCanRead,
     canReset as gateCanReset,
     canReview as gateCanReview,
+    canPublicationAuthor as gateCanPublicationAuthor,
     isOutOfForce as gateIsOutOfForce,
     canAuthorVerdict as gateCanAuthorVerdict,
     type CanAuthorOptions,
@@ -111,6 +112,29 @@ export const canPublish = (
     gateCanPublish(
         bindRead(rpcs),
         authorSafeAddress,
+        publicationModule,
+        proof,
+        digest,
+        verifyProof,
+    );
+
+/**
+ * Is this proof the publication's recorded author of this genesis? The render
+ * asks this on the revocation path: the publication's own `authorOf` must name
+ * the proof's signer and that proof must verify, without consulting the author
+ * Safe's drafts log or modules.
+ */
+export const canPublicationAuthor = (
+    genesis: string,
+    publicationModule: string,
+    proof: GateProof,
+    digest: string,
+    verifyProof: ProofVerifier,
+    rpcs?: string[],
+): Promise<boolean> =>
+    gateCanPublicationAuthor(
+        bindValueRead(rpcs),
+        genesis,
         publicationModule,
         proof,
         digest,
@@ -276,9 +300,10 @@ export const canAuthorVerdict = (
  * Is this caller the author of this genesis? The caller's own drafts log must
  * record the genesis and the proof must verify for the caller.
  *
- * The render asks this twice: for a preview of a manuscript no publication was
- * offered, and for a publish whose canPublish refuses but whose page the site
- * has carried. It is `canAuthorVerdict` where the caller only needs the yes.
+ * The render asks this for a preview of a manuscript no publication was
+ * offered. A publish whose canPublish refuses asks `canPublicationAuthor`
+ * instead, because the publication's recorded author is the question there. It
+ * is `canAuthorVerdict` where the caller only needs the yes.
  */
 export const isCallerAuthor = async (
     genesis: string,

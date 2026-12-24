@@ -2,7 +2,9 @@
  * render/main.ts — the init homepage job.
  *
  * A job whose identity is `init` (or absent defensively) has no manuscript
- * behind it: render admits it through canPublish only, skips fetchById,
+ * behind it: render admits it through canPublish first, falling back to the
+ * publication-recorded author of renderedContentIds[0] only when canPublish
+ * refuses (start-gate.test.ts covers that path). It skips fetchById,
  * fetchCollections and the on-chain revoke check, renders the home template
  * with empty template data, signs the colophon as `init`, and uploads it.
  */
@@ -36,6 +38,7 @@ vi.mock('../libs/gates', () => ({
   bindVerifyProof: vi.fn(() => async () => true),
   extractSignerAddress: vi.fn(),
   canPublish: vi.fn(),
+  canPublicationAuthor: vi.fn(),
   canPreview: vi.fn(),
   isOffered: vi.fn(),
   hasPublicationRecord: vi.fn(async () => false),
@@ -69,6 +72,7 @@ import { getManifest } from '../libs/protocol.factory';
 import { getDomainOwnerAndModules } from '../libs/ens.factory';
 import {
   canPublish,
+  canPublicationAuthor,
   canPreview,
   isOffered,
   isOutOfForce,
@@ -141,6 +145,7 @@ describe('render — init homepage job', () => {
     expect(result.data.job.html).toBe('QmInitHtml');
 
     expect(canPublish).toHaveBeenCalledTimes(1);
+    expect(canPublicationAuthor).not.toHaveBeenCalled();
     expect(isOffered).not.toHaveBeenCalled();
     expect(canPreview).not.toHaveBeenCalled();
     expect(isCallerAuthor).not.toHaveBeenCalled();

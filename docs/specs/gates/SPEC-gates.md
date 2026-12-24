@@ -119,10 +119,11 @@ The renderer MUST build and publish a site when asked by: the author of a manusc
 carries **or has carried**; a holder of the publication; or someone the holders have authorised.
 
 Note: three callers, and the first survives the end of the agreement — "has carried" is what makes
-a withdrawn manuscript still removable by its author. The requirement as stated is an obligation to
-serve these callers; it does not by itself exclude others, which is a prose claim in the paper
-rather than a numbered one. A request MUST NOT be able to put anything on the site: the renderer
-builds only from the agreements in force.
+a withdrawn manuscript still removable by its author. The author is the publication's recorded
+`genesisAuthor` (`authorOf(genesis)`), set by the first append and unchanged by `retract`. The
+requirement as stated is an obligation to serve these callers; it does not by itself exclude
+others, which is a prose claim in the paper rather than a numbered one. A request MUST NOT be able
+to put anything on the site: the renderer builds only from the agreements in force.
 
 ## GATES-5 — gates do not move
 
@@ -181,12 +182,16 @@ carries it, and nothing but a rebuild takes it off.
 The effect on a de-listed author: one request completes the takedown, their own page removed and
 every page listing it refreshed. A render admits its caller once, after the publication's modules
 resolve and before any page's body is fetched: a publish asks `canPublish` first, and only when
-that is false admits the revocation path: `isOutOfForce(genesis)` must be true, meaning no
-agreement is in force (an open offer answers out of force), and `isCallerAuthor` must hold, meaning
-the caller's drafts log records the genesis and the proof verifies (GATES-4). A caller
-admitted by neither is refused before the render. Refreshes are unmetered, so a refresh stays open
-to the callers GATES-4 admits, and the output is unchanged because the render is a function of the
-ledger.
+that is false admits the author path, which judges the requested id, `renderedContentIds[0]`
+falling back to the body id, reads the publication module's `authorOf(genesis)` on that id, and
+admits the caller when it names the proof's signer and the proof verifies (GATES-4). The author
+path needs no `isOutOfForce`, reads no drafts log, and resolves no Safe modules. An init job is
+admitted by `canPublish`; when that is false the same author check is made against
+`renderedContentIds[0]`. An init job has no id of its own, so a bare init request has no
+`renderedContentIds[0]` and is refused, while `renderedContentIds[0]` = `init` hashes to an id
+whose `authorOf` is zero (`authorOf(init) = 0`) and is refused. A caller admitted by neither is
+refused before the render. Refreshes are unmetered, so a refresh stays open to the callers
+GATES-4 admits, and the output is unchanged because the render is a function of the ledger.
 
 A preview admits its caller against the id it was asked to render, the first of
 `renderedContentIds`, falling back to the body id. It asks `isOffered` on that id first. A genesis
