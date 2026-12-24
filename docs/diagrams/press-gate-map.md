@@ -35,7 +35,7 @@ hold around them; they are not gates.
 - the author — `canAuthor`: the Safe's modules, the drafts `authorOf` naming that Safe, the drafts `blocksOf` for the block, the proof verified. `isCallerAuthor` is the same answer as a yes or no; `canAuthorVerdict` keeps the block and the modules with it.
 - the reviewers — `canReview`: the module's `canReview` for a bare address, no proof, because the publication admitted the reviewer.
 - the reader — `canRead` under an agreement: the module's `canRead`, then `canAuthor`, then the reader's own proof. `canPreview` before one: `canReview`, `hasAgreement` and `hasOffer` together, then the author path from `authorOf`, `safe` and `canAuthor`, then the publication Safe's proof.
-- the renderer — `canPublish`: the module's `canPublish` and the author Safe's proof, both required.
+- the renderer — `canPublish`: the module's `canPublish` and the author Safe's proof, both required; a publish render also admits the proof signer when the publication's `authorOf(genesis)` names them and the proof verifies, with no drafts log and no `isOutOfForce`. An init job uses `canPublish`; when that is false it checks `authorOf(renderedContentIds[0])`, and `authorOf(init)` is zero.
 
 `canReset` is this implementation's addition: the publication Safe's proof, no chain read.
 

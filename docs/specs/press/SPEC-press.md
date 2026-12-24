@@ -118,7 +118,9 @@ parse, is refused), decrypts it, and releases the plaintext only if it hashes to
 pointer, and `render-dev` renders an injected template, partials and plaintext body with no chain,
 key or upload, for the starter dev kit. `prep` also accepts the id `init`: it selects the `home`
 template and emits one job for `/` with no manuscript. `render` admits that job through `canPublish`
-in both publish and preview, skips the body fetch, decrypt, revoke check, collections and
+in both publish and preview, and when that is false makes the same publication-author check against
+`renderedContentIds[0]`; `authorOf(init)` is zero, so a bare init request stays refused. It skips
+the body fetch, decrypt, revoke check, collections and
 slug-change detection, and renders empty template data with every collection slug as an empty array;
 its colophon has identifier `init` and no author node, while the publication node still names the
 publication Safe. `update` writes it through the normal root path and path gate.

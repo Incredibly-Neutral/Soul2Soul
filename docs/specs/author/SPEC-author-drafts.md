@@ -300,7 +300,8 @@ other. What follows:
   whitelist entry, upgrade the publication module — the draft entry stays. That is AUTHOR-3 and AUTHOR-9
   working at the author's end of the relation.
 - **`authorOf` here is not evidence of authorship for the publication.** The record a gate and a byline
-  read is the publication-side `genesisAuthor`, written when the offer is made. The draft-side binding
+  read is the publication-side `genesisAuthor`, written when the offer is made; the publish render's
+  author fallback reads that `authorOf` and does not read this drafts log. The draft-side binding
   says only "this Safe kept this document here".
 - **Being a draft is not a step in a state machine.** Nothing transitions; a genesis may be a draft
   forever, a draft and a deal at once, or a deal with no draft entry ever having existed.
