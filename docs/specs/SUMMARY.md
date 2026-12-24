@@ -165,8 +165,10 @@ ignores it and the safe-app requires it for an offer row.
 admits its caller once against the id it was asked to render: `canPublish`, or the publication
 module's `authorOf(genesis)` naming the proof signer and the proof verifying, with no
 `isOutOfForce`, drafts log or Safe-module read on that fallback. An init job is admitted by
-`canPublish`, or when that is false by the same author check against `renderedContentIds[0]`, and
-`authorOf(init)` is zero so a bare init request stays refused. A preview admits its caller once
+`canPublish`, or when that is false by the same author check against `renderedContentIds[0]`; an
+init job has no id of its own, so a bare init request has no `renderedContentIds[0]` and is
+refused, while `renderedContentIds[0]` = `init` hashes to an id whose `authorOf` is zero
+(`authorOf(init) = 0`) and is refused. A preview admits its caller once
 against the id it was asked to render: `isOffered` first, where an
 offered id needs `canPreview`, an id never offered is admitted only for its own author from the
 drafts log, and an id whose offer has ended is refused. It then decrypts each item through `hasAgreement`, so an agreed item is public to

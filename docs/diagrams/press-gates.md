@@ -23,13 +23,13 @@ a recovery over `authDigest()`.
 
 | question | method | where the run asks it |
 |---|---|---|
-| may this identity publish here | `canPublish(address)` `src/shared/src/gates/index.ts:229`, `S2SPublicationModuleV0_2.sol`; publish render fallback `authorOf(genesis)` on the publication module | render `src/press/actions/src/render/main.ts:324`, `:362`; update `mayPublish` `src/press/actions/src/update/main.ts:253-255`, called at `:583` |
-| may this identity preview here | `canReview(genesis, who)`, `hasAgreement`, `hasOffer`, `authorOf`, `safe()` `src/shared/src/gates/index.ts:575-577`, `:595-596` | render `src/press/actions/src/render/main.ts:334-343`; item `src/press/actions/src/libs/decrypt.ts:109` |
-| has this publication recorded this genesis | `isGenesis(genesis)` `S2SPublicationModuleV0_2.sol` | render preview admission `src/press/actions/src/render/main.ts:345-349`, through `hasPublicationRecord` |
+| may this identity publish here | `canPublish(address)` `src/shared/src/gates/index.ts:229`, `S2SPublicationModuleV0_2.sol`; publish render fallback `authorOf(genesis)` on the publication module | render `src/press/actions/src/render/main.ts:329`, `:380`; publish fallback `:389-396` (init fallback `:341-348`); update `mayPublish` `src/press/actions/src/update/main.ts:253-255`, called at `:583` |
+| may this identity preview here | `canReview(genesis, who)`, `hasAgreement`, `hasOffer`, `authorOf`, `safe()` `src/shared/src/gates/index.ts:612-614`, `:632-633` | render `src/press/actions/src/render/main.ts:354-361`; item `src/press/actions/src/libs/decrypt.ts:109` |
+| has this publication recorded this genesis | `isGenesis(genesis)` `S2SPublicationModuleV0_2.sol` | render preview admission `src/press/actions/src/render/main.ts:363-367`, through `hasPublicationRecord` |
 | is this manuscript under an agreement | `hasAgreement(genesis)` `S2SPublicationModuleV0_2.sol` | render `src/press/actions/src/libs/decrypt.ts:70`; update `src/press/actions/src/update/verify.ts:446` |
-| is this identity the drafts author | `authorOf(genesis)`, `blocksOf(genesis)` on the drafts log `src/shared/src/gates/index.ts:406`, `:419` | render `src/press/actions/src/render/main.ts:352`, `:379` |
-| which module speaks for this Safe | `getModulesPaginated(start, pageSize)`, then `supportsInterface` `src/shared/src/gates/modules.ts:62`, `:149` | `canPreview`, `isCallerAuthor` and `canAuthorVerdict`, through `authorVerdict` `src/shared/src/gates/index.ts:394` |
-| did this identity sign | Safe `isValidSignature(digest, signature)`, or EOA recovery `src/shared/src/gates/index.ts:176`, `src/press/actions/src/libs/gates.ts:66-82` | every gate, through `ProofVerifier` |
+| is this identity the drafts author | `authorOf(genesis)`, `blocksOf(genesis)` on the drafts log `src/shared/src/gates/index.ts:443`, `:456` | render `src/press/actions/src/render/main.ts:370` (preview `isCallerAuthor`) |
+| which module speaks for this Safe | `getModulesPaginated(start, pageSize)`, then `supportsInterface` `src/shared/src/gates/modules.ts:62`, `:149` | `canPreview`, `isCallerAuthor` and `canAuthorVerdict`, through `authorVerdict` `src/shared/src/gates/index.ts:431` |
+| did this identity sign | Safe `isValidSignature(digest, signature)`, or EOA recovery `src/shared/src/gates/index.ts:178`, `src/press/actions/src/libs/gates.ts:67-83` | every gate, through `ProofVerifier` |
 
 The write side is the Safe's own transaction. `makeOffer(genesis, objectId, cid)` appends the
 version, records its `objectId`, and strikes an agreement when the sender is the Safe or a

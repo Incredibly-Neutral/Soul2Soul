@@ -182,13 +182,15 @@ carries it, and nothing but a rebuild takes it off.
 The effect on a de-listed author: one request completes the takedown, their own page removed and
 every page listing it refreshed. A render admits its caller once, after the publication's modules
 resolve and before any page's body is fetched: a publish asks `canPublish` first, and only when
-that is false admits the author path, which reads the publication module's `authorOf(genesis)` for
-the requested id, `renderedContentIds[0]` falling back to the body id, and admits the caller when
-it names the proof's signer and the proof verifies (GATES-4). The author path needs no
-`isOutOfForce`, reads no drafts log, and resolves no Safe modules. An init job is admitted by
-`canPublish`; when that is false the same author check is made against `renderedContentIds[0]`,
-and `authorOf(init)` is zero, so a bare init request stays refused. A caller admitted by neither
-is refused before the render. Refreshes are unmetered, so a refresh stays open to the callers
+that is false admits the author path, which judges the requested id, `renderedContentIds[0]`
+falling back to the body id, reads the publication module's `authorOf(genesis)` on that id, and
+admits the caller when it names the proof's signer and the proof verifies (GATES-4). The author
+path needs no `isOutOfForce`, reads no drafts log, and resolves no Safe modules. An init job is
+admitted by `canPublish`; when that is false the same author check is made against
+`renderedContentIds[0]`. An init job has no id of its own, so a bare init request has no
+`renderedContentIds[0]` and is refused, while `renderedContentIds[0]` = `init` hashes to an id
+whose `authorOf` is zero (`authorOf(init) = 0`) and is refused. A caller admitted by neither is
+refused before the render. Refreshes are unmetered, so a refresh stays open to the callers
 GATES-4 admits, and the output is unchanged because the render is a function of the ledger.
 
 A preview admits its caller against the id it was asked to render, the first of

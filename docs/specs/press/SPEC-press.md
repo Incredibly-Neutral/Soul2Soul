@@ -119,7 +119,9 @@ pointer, and `render-dev` renders an injected template, partials and plaintext b
 key or upload, for the starter dev kit. `prep` also accepts the id `init`: it selects the `home`
 template and emits one job for `/` with no manuscript. `render` admits that job through `canPublish`
 in both publish and preview, and when that is false makes the same publication-author check against
-`renderedContentIds[0]`; `authorOf(init)` is zero, so a bare init request stays refused. It skips
+`renderedContentIds[0]`; an init job has no id of its own, so a bare init request has no
+`renderedContentIds[0]` and is refused, while `renderedContentIds[0]` = `init` hashes to an id
+whose `authorOf` is zero (`authorOf(init) = 0`) and is refused. It skips
 the body fetch, decrypt, revoke check, collections and
 slug-change detection, and renders empty template data with every collection slug as an empty array;
 its colophon has identifier `init` and no author node, while the publication node still names the
