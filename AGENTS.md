@@ -45,6 +45,10 @@ Scratch notes for a live task go in `.work/` (gitignored). Nothing durable lives
 spec, ADR or RFC may cite it — if a finding matters, it gets promoted to `docs/research/`, an RFC,
 an ADR or the branch spec. A review is the PR, not a file. See `docs/conventions.md`.
 
+## Diagnosing a regression
+
+When something that used to work stops working, lead with what changed, when it was introduced, and why the code does it. The cause is the change that broke the behaviour, not the visible difference in the data (a copied note, a stale field, a confusing log line). Check the commit date against when the thing last worked. Explain the cause in plain words before code names, and give the reason for the check only once the mistake is clear.
+
 The paper — the protocol's argument — lives in its own repo, `~/code/polyphony/whitepaper/`
 (published: polyphony.eth.link). `docs/prototype/` is what this build is. Neither is authority
 for behaviour. The twin spec is. `docs/research/` and `docs/audits/` are dated

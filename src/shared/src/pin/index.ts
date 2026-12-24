@@ -26,7 +26,7 @@ export const pinCidFromRemote = async (
 
 async function pinCidFilebase(cid: string, token: string): Promise<boolean> {
   try {
-    console.log(`✓ filebase ${cid}`);
+    console.error(`✓ filebase ${cid}`);
 
     const response = await fetch('https://api.filebase.io/v1/ipfs/pins', {
       method: 'POST',
@@ -72,7 +72,7 @@ async function pinCidPinata(cid: string, remote: string, pinataJwt: string): Pro
       },
     };
 
-    console.log(`✓ pinata ${cid}`);
+    console.error(`✓ pinata ${cid}`);
 
     const response = await fetch('https://api.pinata.cloud/pinning/pinByHash', {
       method: 'POST',

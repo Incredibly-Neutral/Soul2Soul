@@ -9,6 +9,7 @@ import type { FlagSpec, FlagSpecs } from '../lib/args';
 
 export const PUBLICATION_FLAG: FlagSpec = {
   type: 'string',
+  alias: 'pub',
   value: '<ens>',
   summary: "target publication ENS (default: the note's --s2s frontmatter tag)",
 };
