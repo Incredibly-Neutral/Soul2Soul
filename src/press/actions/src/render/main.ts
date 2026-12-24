@@ -335,7 +335,7 @@ async function main(
         rpcs?.L2,
       );
       if (!admitted) {
-        const renderedId = (renderedContentIds ?? [])[0];
+        const renderedId = (renderedContentIds ?? []).at(0);
         admitted =
           renderedId !== undefined &&
           (await canPublicationAuthor(
