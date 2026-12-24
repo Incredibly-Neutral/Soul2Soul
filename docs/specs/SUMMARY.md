@@ -161,13 +161,13 @@ revokes only when neither holds, while a publish still treats a genesis with no 
 revoked. The manifest advertises `capabilities.offerPreview` beside `unsignedRender`; the press
 ignores it and the safe-app requires it for an offer row.
 
-**Decrypt gate.** A publish decrypts through `hasAgreement(genesis)`, the renderer's GATES-3. A
-publish render admits its caller once against the id it was asked to render: `canPublish`, or the
-publication module's `authorOf(genesis)` naming the proof signer and the proof verifying, with no
-`isOutOfForce`, drafts log or Safe-module read on that fallback; an init job is admitted by
+**Decrypt gate.** A publish decrypts through `hasAgreement(genesis)`, the renderer's GATES-3, and
+admits its caller once against the id it was asked to render: `canPublish`, or the publication
+module's `authorOf(genesis)` naming the proof signer and the proof verifying, with no
+`isOutOfForce`, drafts log or Safe-module read on that fallback. An init job is admitted by
 `canPublish`, or when that is false by the same author check against `renderedContentIds[0]`, and
-`authorOf(init)` is zero so a bare init request stays refused. A
-preview admits its caller once against the id it was asked to render: `isOffered` first, where an
+`authorOf(init)` is zero so a bare init request stays refused. A preview admits its caller once
+against the id it was asked to render: `isOffered` first, where an
 offered id needs `canPreview`, an id never offered is admitted only for its own author from the
 drafts log, and an id whose offer has ended is refused. It then decrypts each item through `hasAgreement`, so an agreed item is public to
 every author, and falls through to `canPreview` for an offer. `canPreview` requires the genesis to sit under an
