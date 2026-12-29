@@ -104,6 +104,7 @@ interface IngestHarness {
   uploads: { content: string; name: string }[];
   writes: string[];
   recordWrites: string[];
+  pins: { cid: string; content: unknown; publication: string | null; authorSafe: Address }[];
   getRecord(): string | null;
   setRecord(value: string | null): void;
   frontmatterWrites: { path: string; updates: Record<string, string | boolean> }[];
@@ -114,6 +115,8 @@ function ingestHarness(overrides: Partial<TreeIngestDeps> = {}): IngestHarness {
   const uploads: { content: string; name: string }[] = [];
   const writes: string[] = [];
   const recordWrites: string[] = [];
+  const pins: { cid: string; content: unknown; publication: string | null; authorSafe: Address }[] =
+    [];
   const frontmatterWrites: { path: string; updates: Record<string, string | boolean> }[] = [];
   let record: string | null = null;
   let uploadCount = 0;
@@ -135,6 +138,9 @@ function ingestHarness(overrides: Partial<TreeIngestDeps> = {}): IngestHarness {
     },
     dagGet: (_ctx, cid) => dag.get(cid),
     dagPut: (_ctx, content, name) => dag.put(content, name),
+    pin: (_ctx, request) => {
+      pins.push(request);
+    },
     now: () => now,
     readRecord: () => Promise.resolve(record),
     writeRecord: (value) => {
@@ -151,6 +157,7 @@ function ingestHarness(overrides: Partial<TreeIngestDeps> = {}): IngestHarness {
     uploads,
     writes,
     recordWrites,
+    pins,
     getRecord: () => record,
     setRecord: (value) => {
       record = value;
@@ -185,20 +192,22 @@ function capture(): {
   results: Record<string, unknown>[];
   human: string[];
   logs: string[];
+  warnings: string[];
 } {
   const results: Record<string, unknown>[] = [];
   const human: string[] = [];
   const logs: string[] = [];
+  const warnings: string[] = [];
   const out: CliOut = {
     json: false,
     log: (message: string) => logs.push(message),
-    warn: () => undefined,
+    warn: (message: string) => warnings.push(message),
     result: (data: unknown, text?: string) => {
       results.push(data as Record<string, unknown>);
       if (text !== undefined) human.push(text);
     },
   };
-  return { out, results, human, logs };
+  return { out, results, human, logs, warnings };
 }
 
 let dir: string;
@@ -467,6 +476,70 @@ describe('tree ingest', () => {
       key: 'hello',
       cid: 'bafyitem000001',
     });
+  });
+
+  it('schedules durability for each uploaded item CID and each built tree node CID exactly once', async () => {
+    const one = writeNote('one.md', noteText('One', 'encrypted: false\n'));
+    const two = writeNote('two.md', noteText('Two', 'encrypted: false\n'));
+    const harness = ingestHarness();
+    const outcome = await addTreeNotes(
+      plainCtx(),
+      { paths: [one, two], branch: 'blog', collection: 'posts' },
+      harness.deps,
+    );
+
+    const itemCids = outcome.items.map((item) => item.cid);
+    const nodeCids = harness.dag.puts.map((_put, index) => fakeCid('dag', index + 1));
+    expect(itemCids).toEqual(['bafyitem000001', 'bafyitem000002']);
+    expect(nodeCids).toHaveLength(3);
+    expect(harness.pins.map((pin) => pin.cid).sort()).toEqual([...itemCids, ...nodeCids].sort());
+    expect(harness.pins).toHaveLength(5);
+    expect(harness.pins.every((pin) => pin.publication === 'blog')).toBe(true);
+    expect(harness.pins.every((pin) => pin.authorSafe === SAFE)).toBe(true);
+    const uploaded = JSON.parse(harness.uploads[0]?.content ?? '') as Record<string, unknown>;
+    const itemPin = harness.pins.find((pin) => pin.cid === 'bafyitem000001');
+    expect(itemPin?.content).toEqual(uploaded);
+    const rootNode = JSON.parse(harness.dag.puts[2]?.content ?? '') as Record<string, unknown>;
+    const rootPin = harness.pins.find((pin) => pin.cid === outcome.root);
+    expect(rootPin?.content).toEqual(rootNode);
+  });
+
+  it('uses the first item publication for drafts tree node pins', async () => {
+    const note = writeNote('draft.md', noteText('Draft', 'encrypted: false\n'));
+    const harness = ingestHarness();
+    const outcome = await addTreeNotes(
+      plainCtx(),
+      { paths: [note], branch: 'drafts', collection: 'posts', publication: 'my.soul2soul.eth' },
+      harness.deps,
+    );
+    expect(outcome.items[0]?.publication).toBe('my.soul2soul.eth');
+    expect(harness.pins.map((pin) => pin.publication)).toEqual([
+      'my.soul2soul.eth',
+      'my.soul2soul.eth',
+      'my.soul2soul.eth',
+      'my.soul2soul.eth',
+    ]);
+  });
+
+  it('warns and still writes the record when a pinning request fails', async () => {
+    const note = writeNote('hello.md', noteText('Hello', 'encrypted: false\n'));
+    const harness = ingestHarness();
+    const sink = capture();
+    const deps: TreeIngestDeps = {
+      ...harness.deps,
+      pin: () => {
+        throw new Error('pin provider offline');
+      },
+    };
+    const outcome = await addTreeNotes(
+      { out: sink.out } as unknown as CliContext,
+      { paths: [note], branch: 'blog', collection: 'posts' },
+      deps,
+    );
+    expect(outcome.state).toBe('written');
+    expect(harness.writes).toHaveLength(1);
+    expect(sink.warnings.length).toBeGreaterThan(0);
+    expect(sink.warnings.every((message) => message.includes('pin provider offline'))).toBe(true);
   });
 
   it('merges into an existing tree, preserving other branches/items and replacing by key', async () => {
@@ -808,6 +881,7 @@ describe('tree commands', () => {
         upload: ingestHarnessObj.deps.upload,
         dagGet: (_ctx, cid) => dag.get(cid),
         dagPut: (_ctx, content, name) => dag.put(content, name),
+        pin: ingestHarnessObj.deps.pin,
         now: () => FIXED_NOW,
         ...overrides.ingest,
       },

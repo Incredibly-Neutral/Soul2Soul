@@ -38,11 +38,12 @@ import {
 import type { Address } from 'viem';
 
 import { noteSigningInputs } from './author';
+import { scheduleDurability } from './durability';
 import { buildEncryptFn, type EncryptFn } from './encrypt';
 import { authorSafeState } from './author-safe';
 import type { CliContext } from './context';
 import { frontmatterPublication } from './publications';
-import { CliError, UsageError } from '../lib/errors';
+import { CliError, UsageError, describeError } from '../lib/errors';
 import {
   CID_KEY,
   ENCRYPTED_KEY,
@@ -103,6 +104,17 @@ export interface TreeAddOutcome {
   updated: string;
 }
 
+/** One fire-and-forget durability request: a CID, its JSON, and its attribution. */
+export interface TreePinRequest {
+  cid: string;
+  content: unknown;
+  publication: string | null;
+  authorSafe: Address;
+}
+
+/** The pinning seam: production calls the shared durability helper. */
+export type TreePin = (ctx: CliContext, request: TreePinRequest) => void | Promise<void>;
+
 /** The injected world one ingest runs against. */
 export interface TreeIngestDeps {
   safeState(ctx: CliContext): Promise<{ address: Address }>;
@@ -122,6 +134,7 @@ export interface TreeIngestDeps {
   upload(ctx: CliContext, content: string, name: string): Promise<string>;
   dagGet(ctx: CliContext, cid: string): Promise<unknown>;
   dagPut(ctx: CliContext, content: string, name: string): Promise<string>;
+  pin: TreePin;
   now(): number;
   readRecord(): Promise<string | null>;
   writeRecord(value: string): Promise<TreeRecordWriteResult>;
@@ -143,6 +156,14 @@ export function treeIngestDeps(
     upload: (innerCtx, content, name) => innerCtx.ipfs.addToKubo(content, name),
     dagGet: (innerCtx, cid) => innerCtx.ipfs.dagGet(cid),
     dagPut: (innerCtx, content, name) => innerCtx.ipfs.dagPut(content, name),
+    pin: (innerCtx, request) =>
+      scheduleDurability(
+        innerCtx,
+        request.publication,
+        request.content,
+        request.cid,
+        request.authorSafe,
+      ),
     now: () => Math.floor(Date.now() / 1000),
     readRecord: () =>
       Promise.reject(
@@ -396,6 +417,21 @@ function treeNodeName(node: unknown): string {
   return 'node.json';
 }
 
+/** Schedule one pin without letting a failure (sync or async) fail the command. */
+function scheduleTreePin(ctx: CliContext, deps: TreeIngestDeps, request: TreePinRequest): void {
+  const warn = (err: unknown) => {
+    ctx.out?.warn(`backup failed: ${describeError(err)}`);
+  };
+  try {
+    const pending = deps.pin(ctx, request);
+    if (pending !== undefined && typeof (pending as PromiseLike<void>).then === 'function') {
+      void Promise.resolve(pending).catch(warn);
+    }
+  } catch (err) {
+    warn(err);
+  }
+}
+
 interface PreparedTreeNote {
   notePath: string;
   parsed: ParsedNote;
@@ -536,7 +572,9 @@ export async function addTreeNotes(
   }
 
   // Phase two: upload every content item (2-space JSON matches the Filecoin
-  // CAR root parity used by upload).
+  // CAR root parity used by upload). Each uploaded CID is scheduled for
+  // durability as it lands; the helper is fire-and-forget and only warns.
+  const pinnedCids = new Set<string>();
   const uploaded: { prepared: PreparedTreeNote; cid: string }[] = [];
   for (const item of prepared) {
     try {
@@ -545,6 +583,15 @@ export async function addTreeNotes(
         throw new CliError(`the upload returned no CID for ${item.notePath}`);
       }
       uploaded.push({ prepared: item, cid });
+      if (!pinnedCids.has(cid)) {
+        pinnedCids.add(cid);
+        scheduleTreePin(ctx, deps, {
+          cid,
+          content: item.contentItem,
+          publication: item.publication,
+          authorSafe: author.address,
+        });
+      }
     } catch (err) {
       throw wrapNoteError(err, item.notePath);
     }
@@ -591,13 +638,56 @@ export async function addTreeNotes(
     collection,
     results.map((item) => ({ key: item.key, genesis: item.genesis, cid: item.cid })),
   );
-  const treeResult = await buildAuthorTree(input, async (node) =>
-    deps.dagPut(ctx, JSON.stringify(node), treeNodeName(node)),
-  );
+  const builtNodes: { node: unknown; cid: string }[] = [];
+  const treeResult = await buildAuthorTree(input, async (node) => {
+    const cid = await deps.dagPut(ctx, JSON.stringify(node), treeNodeName(node));
+    builtNodes.push({ node, cid });
+    return cid;
+  });
   const branches: Record<string, string> = {};
   for (const [name, branchResult] of Object.entries(treeResult.branches)) {
     branches[name] = branchResult.cid;
   }
+
+  // Schedule durability for every built tree node (collection, branch, root).
+  // A node's publication is its branch name unless the branch is `drafts`, in
+  // which case the first item's resolution is used; null skips only Filecoin.
+  const publicationByItemCid = new Map<string, string>();
+  for (const result of results) publicationByItemCid.set(result.cid, result.publication);
+  const firstItemPublication = results[0]?.publication ?? null;
+  const firstPublicationInBranch = (branchName: string): string | null => {
+    const inputBranch = input.branches.find((candidate) => candidate.name === branchName);
+    if (inputBranch !== undefined) {
+      for (const branchCollection of inputBranch.collections) {
+        for (const item of branchCollection.items) {
+          const publication = publicationByItemCid.get(item.cid);
+          if (publication !== undefined) return publication;
+        }
+      }
+    }
+    return firstItemPublication;
+  };
+  const nodeBranch = new Map<string, string>();
+  for (const [name, branchResult] of Object.entries(treeResult.branches)) {
+    nodeBranch.set(branchResult.cid, name);
+    for (const collectionResult of Object.values(branchResult.collections)) {
+      nodeBranch.set(collectionResult.cid, name);
+    }
+  }
+  for (const built of builtNodes) {
+    if (pinnedCids.has(built.cid)) continue;
+    pinnedCids.add(built.cid);
+    const ownerBranch = nodeBranch.get(built.cid) ?? branch;
+    const publication =
+      ownerBranch !== 'drafts' ? ownerBranch : firstPublicationInBranch(ownerBranch);
+    scheduleTreePin(ctx, deps, {
+      cid: built.cid,
+      content: built.node,
+      publication,
+      authorSafe: author.address,
+    });
+  }
+
   const updated = new Date(now * 1000).toISOString();
   const record: TreeRecord = {
     format: AUTHOR_TREE_FORMAT,

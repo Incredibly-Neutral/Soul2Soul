@@ -141,6 +141,16 @@ multisig Safe the CLI sends nothing and returns the `setRecord` call for the own
   and leaf. `buildAuthorTree` rebuilds bottom-up with `dagPut` (node names
   `<branch>.json`, `<collection>.json`, `root.json`). Validation, duplicate-key checks
   and content-item build all run before upload; a failed build writes no record.
+- **Durability.** Each uploaded content item CID and each built tree node CID
+  (collection, branch and root) is scheduled through the same fire-and-forget
+  durability helper as `authorWrite` (`core/durability.ts`): Filebase and Pinata,
+  plus the Filecoin leg only when configured. An item uses its resolved publication
+  for Filecoin attribution; a tree node uses its branch name when the branch is not
+  `drafts`, else the first item's publication. A node with no publication skips only
+  the Filecoin leg; Filebase and Pinata still run. The helper is never awaited, and
+  provider failures or misses warn on stderr without failing the command or the
+  record write. The record write remains the command's success point; there is no
+  retry and a provider outage only produces warnings.
 - **Output.** Human lines plus a `--json` result with `action: "tree.add"`, `branch`,
   `collection`, `items` (each note path, `key`, `genesis`, `cid`, publication,
   `frontmatterWritten`), `root`, `branches`, record module and write state
@@ -167,10 +177,6 @@ When no `tree` record exists it prints `no author tree record yet` and exits 0 w
 - No deletion, history, rename or dedupe of leaves beyond replacing by key.
 - No CAR export command here; a reader can export from the root or a branch CID with
   the existing DAG export path.
-- No durability scheduling: `tree add` uploads each content item to Kubo only and does
-  not call `scheduleDurability` or `backupToProviders`, so items added only through
-  `tree add` live on the Kubo node until another command such as `upload` or `publish`
-  schedules their backup.
 
 ## Gotchas
 
@@ -189,16 +195,22 @@ When no `tree` record exists it prints `no author tree record yet` and exits 0 w
 - **The record and the DAG can diverge if someone edits the record outside the CLI.**
   `show` trusts the record's `root` and resolves the DAG; the CLI refuses to parse or
   overwrite a malformed record rather than repairing it.
+- **Drafts/non-publication branch pins can warn when Filecoin is configured.** Pinning
+  a tree node or item whose publication name does not resolve may log a Filecoin
+  backup warning per node or item; Filebase/Pinata pins still run and the command
+  succeeds.
 
 ## Test seams
 
 The core ingest takes `TreeIngestDeps`: `safeState`, `readFile`, `writeFrontmatter`,
-`buildEncrypt`, `buildContentItem`, `upload`, `dagGet`, `dagPut`, `now`, `readRecord`
-and `writeRecord`. Tests use an in-memory DAG and record map with no network, chain,
-Lit or Kubo, and cover folder expansion, publication resolution, merge preservation,
-replacement by key, duplicate-key refusal before upload, missing-key fail-closed,
-frontmatter write-back, idempotent rerun, record shape, read-back proof, pending-safe
-and the command JSON/human output.
+`buildEncrypt`, `buildContentItem`, `upload`, `dagGet`, `dagPut`, `pin`, `now`,
+`readRecord` and `writeRecord`. Production wires `pin` to `scheduleDurability`. Tests
+use an in-memory DAG and record map with no network, chain, Lit or Kubo, and cover
+folder expansion, publication resolution, merge preservation, replacement by key,
+duplicate-key refusal before upload, missing-key fail-closed, frontmatter write-back,
+idempotent rerun, record shape, read-back proof, pending-safe, durability scheduling
+for every item and tree-node CID exactly once, warning-only pin failures, and the
+command JSON/human output.
 
 ## Safe-to-change
 
