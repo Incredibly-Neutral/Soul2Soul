@@ -167,6 +167,10 @@ When no `tree` record exists it prints `no author tree record yet` and exits 0 w
 - No deletion, history, rename or dedupe of leaves beyond replacing by key.
 - No CAR export command here; a reader can export from the root or a branch CID with
   the existing DAG export path.
+- No durability scheduling: `tree add` uploads each content item to Kubo only and does
+  not call `scheduleDurability` or `backupToProviders`, so items added only through
+  `tree add` live on the Kubo node until another command such as `upload` or `publish`
+  schedules their backup.
 
 ## Gotchas
 

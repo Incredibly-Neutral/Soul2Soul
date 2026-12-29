@@ -717,6 +717,14 @@ describe('tree ingest', () => {
   });
 });
 
+describe('tree ingest default seams', () => {
+  it('throws when the default record seams are used instead of the command overrides', async () => {
+    const deps = treeIngestDeps(plainCtx());
+    await expect(deps.readRecord()).rejects.toThrow(/readRecord is not configured/);
+    await expect(deps.writeRecord('{}')).rejects.toThrow(/writeRecord is not configured/);
+  });
+});
+
 describe('tree show core', () => {
   it('treats an absent record as an empty tree', async () => {
     const data = await readTreeShow(null, () => Promise.reject(new Error('should not read')));

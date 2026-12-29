@@ -216,6 +216,7 @@ export async function runTreeAdd(
     paths,
     branch,
     collection,
+    pathsExpanded: true,
     ...(publicationFlag === undefined ? {} : { publication: publicationFlag }),
   };
   const ingest = treeIngestDeps(ctx, {

@@ -88,6 +88,8 @@ export interface TreeAddOptions {
   branch: string;
   collection: string;
   publication?: string;
+  /** Internal: the command already expanded `paths`; skip a second filesystem pass. */
+  pathsExpanded?: boolean;
 }
 
 export interface TreeAddOutcome {
@@ -142,8 +144,14 @@ export function treeIngestDeps(
     dagGet: (innerCtx, cid) => innerCtx.ipfs.dagGet(cid),
     dagPut: (innerCtx, content, name) => innerCtx.ipfs.dagPut(content, name),
     now: () => Math.floor(Date.now() / 1000),
-    readRecord: () => Promise.resolve(null),
-    writeRecord: () => Promise.resolve({ state: 'written' }),
+    readRecord: () =>
+      Promise.reject(
+        new Error('treeIngestDeps readRecord is not configured; runTreeAdd must override it'),
+      ),
+    writeRecord: () =>
+      Promise.reject(
+        new Error('treeIngestDeps writeRecord is not configured; runTreeAdd must override it'),
+      ),
     ...overrides,
   };
 }
@@ -414,7 +422,8 @@ export async function addTreeNotes(
 ): Promise<TreeAddOutcome> {
   const branch = validateTreeSegment(options.branch, 'branch');
   const collection = validateTreeSegment(options.collection, 'collection');
-  const notePaths = expandNotePaths(options.paths);
+  const notePaths =
+    options.pathsExpanded === true ? [...options.paths] : expandNotePaths(options.paths);
   const now = deps.now();
 
   // Read the existing pointer and tree before any encryption or upload: a

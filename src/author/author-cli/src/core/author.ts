@@ -1712,4 +1712,3 @@ function warnOnAuthorMismatch(
   );
 }
 
-export { writeNoteFrontmatter, nonEmptyString, missingPostType } from '../lib/frontmatter';
