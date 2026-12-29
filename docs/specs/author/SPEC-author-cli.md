@@ -1749,15 +1749,21 @@ Draft = { module: string;          // the drafts module the Safe sent append to
 // s2s author info [--json]         — the author identity: pet name, then the Safe, predicted; no tx
 { action: 'author.info'; address: string; eoa: string; salt: string;
   chain: 'base'; deployed: boolean;
-  author: string | null }         // pet name of the active stored author; null when the key
+  author: string | null;          // pet name of the active stored author; null when the key
                                   // came from env or a file
+  tree: string | null }           // root CID from the author Safe's records-module `tree`
+                                  // record; null when no record exists, no records module is
+                                  // installed, or it cannot be read. An unexpected read or
+                                  // parse failure warns on stderr and the command still succeeds.
                                   // human: `author : <pet name>` on the first line, else
-                                  // `author : (none — key not in the author store)`
+                                  // `author : (none — key not in the author store)`; plus
+                                  // `tree : <root CID>` or `tree : (none)`
 
 // s2s author address [--json]      — alias of `author info`: same fields, action 'author.address'
 { action: 'author.address'; address: string; eoa: string; salt: string;
   chain: 'base'; deployed: boolean;
-  author: string | null }         // the vscode extension and the nvim plugin still call this one
+  author: string | null;
+  tree: string | null }           // the vscode extension and the nvim plugin still call this one
 
 // s2s author init [--json]         — deploy the Safe, install the author contracts, register the name
 { action: 'author.init'; address: string; eoa: string; salt: string;

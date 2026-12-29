@@ -8,6 +8,7 @@
 // ============================================================================
 
 import type { Address } from 'viem';
+import { AUTHOR_TREE_FORMAT } from '@s2s/soul2soul-shared';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -62,8 +63,16 @@ function context(out: CliOut, author: { name: string; source: string } | undefin
   return { out, config: { author } } as unknown as CliContext;
 }
 
-function deps(state: AuthorSafeState = STATE): AuthorIdentityDeps {
-  return { safeState: () => Promise.resolve(state), remember: vi.fn() };
+function deps(
+  state: AuthorSafeState = STATE,
+  treeRecord: string | null | (() => Promise<string | null>) = null,
+): AuthorIdentityDeps {
+  return {
+    safeState: () => Promise.resolve(state),
+    remember: vi.fn(),
+    readTreeRecord:
+      typeof treeRecord === 'function' ? treeRecord : () => Promise.resolve(treeRecord),
+  };
 }
 
 describe('s2s author info', () => {
@@ -84,6 +93,7 @@ describe('s2s author info', () => {
         `salt        : s2s_${EOA}`,
         'chain       : base',
         'deployed    : no — run: s2s author init',
+        'tree        : (none)',
       ].join('\n'),
     );
     expect(cap.results[0]).toEqual({
@@ -95,6 +105,7 @@ describe('s2s author info', () => {
       safeSource: 'derived',
       deployed: false,
       author: 'zomi',
+      tree: null,
     });
   });
 
@@ -118,7 +129,57 @@ describe('s2s author info', () => {
       'salt        : (none, the Safe was given, not derived)',
       'chain       : base',
       'deployed    : no — this CLI never deploys a given Safe; its owners have to',
+      'tree        : (none)',
     ]);
+  });
+
+  it('reports the tree root CID when a record is present', async () => {
+    const cap = capture();
+    const record = JSON.stringify({
+      format: AUTHOR_TREE_FORMAT,
+      root: 'bafyroot',
+      branches: { blog: 'bafybranch' },
+      updated: '2026-12-29T00:00:00.000Z',
+    });
+
+    await runAuthorIdentity(
+      context(cap.out, { name: 'zomi', source: 'store' }),
+      'author.info',
+      deps(STATE, record),
+    );
+
+    expect(cap.results[0]?.tree).toBe('bafyroot');
+    expect(cap.human[0]?.split('\n').at(-1)).toBe('tree        : bafyroot');
+    expect(cap.warnings).toEqual([]);
+  });
+
+  it('keeps tree null and warns on an unexpected read failure', async () => {
+    const cap = capture();
+
+    await runAuthorIdentity(
+      context(cap.out, { name: 'zomi', source: 'store' }),
+      'author.info',
+      deps(STATE, () => Promise.reject(new Error('rpc down'))),
+    );
+
+    expect(cap.results[0]?.tree).toBeNull();
+    expect(cap.human[0]?.split('\n').at(-1)).toBe('tree        : (none)');
+    expect(cap.warnings).toHaveLength(1);
+    expect(cap.warnings[0]).toContain('rpc down');
+  });
+
+  it('warns and keeps tree null on a malformed tree record', async () => {
+    const cap = capture();
+
+    await runAuthorIdentity(
+      context(cap.out, { name: 'zomi', source: 'store' }),
+      'author.info',
+      deps(STATE, 'not json'),
+    );
+
+    expect(cap.results[0]?.tree).toBeNull();
+    expect(cap.warnings).toHaveLength(1);
+    expect(cap.warnings[0]).toMatch(/tree record/i);
   });
 });
 
@@ -139,6 +200,7 @@ describe('s2s author address (alias)', () => {
         `salt        : s2s_${EOA}`,
         'chain       : base',
         'deployed    : no — run: s2s author init',
+        'tree        : (none)',
       ].join('\n'),
     );
     expect(cap.results[0]?.action).toBe('author.address');
@@ -149,7 +211,11 @@ describe('s2s author address (alias)', () => {
   it('names no deprecation on the alias path', async () => {
     const cap = capture();
 
-    await runAuthorIdentity(context(cap.out, { name: 'zomi', source: 'store' }), 'author.address', deps());
+    await runAuthorIdentity(
+      context(cap.out, { name: 'zomi', source: 'store' }),
+      'author.address',
+      deps(),
+    );
 
     expect(cap.warnings).toEqual([]);
     expect(cap.human[0]).not.toMatch(/deprecat/i);
