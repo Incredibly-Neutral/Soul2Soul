@@ -1,0 +1,205 @@
+# SPEC-author-tree — the author's content-addressed tree
+
+> **Parent:** [SPEC-author](SPEC-author.md) — the authoring front door.
+> **Siblings:** [SPEC-author-shared](SPEC-author-shared.md) — where the pure tree
+> module lives; [SPEC-author-cli](SPEC-author-cli.md) — the binary that carries the
+> commands; [SPEC-author-drafts](SPEC-author-drafts.md) — the optional chain draft log,
+> which this tree does not touch.
+>
+> **Type:** component spec. It covers the pure author-tree model in `shared` and the
+> author-side CLI half in `author-cli`.
+>
+> **Status:** implemented (shared module, CLI tree group, offline tests). No chain
+> publication, offer, render or draft append is part of these commands.
+
+---
+
+## Responsibility
+
+The author tree is one content-addressed namespace for an author's notes, kept as a
+DAG under an author Safe's records module. It stores paths, identities and item CIDs,
+not item bytes. The shared module (`src/shared/src/authoring/tree.ts`) owns the pure
+node model and build/read walk; the CLI (`src/author/author-cli/src/core/tree.ts` and
+`src/author/author-cli/src/commands/tree.ts`) owns note expansion, content-item
+upload, frontmatter write-back, merge and the `tree` record.
+
+The tree does not replace the drafts log, the publication log, the works list or the
+render. It is a pointer from a Safe to an IPLD DAG of already-uploaded content CIDs.
+
+## Path scheme
+
+Every leaf is addressed as:
+
+```
+<branch>/<collection>/<key>
+```
+
+- `<branch>` is `drafts` or a publication name; it is a single segment with no `/`.
+- `<collection>` is a group such as `posts` or `pages`; a single segment with no `/`.
+- `<key>` is the note's stable leaf key: its frozen `slug` from the note (trimmed,
+  non-empty), else its genesis when the slug is blank. A key contains no `/`.
+  The same key in the same branch/collection replaces the leaf; other leaves keep
+  their order and a new key is appended.
+
+Names are deterministic: branches and collections are sorted by UTF-16 code unit
+(`compareNames` in `tree.ts`), while folder expansion on the CLI uses bytewise UTF-8
+filename order.
+
+## Node formats
+
+All nodes are dag-json. A child reference is an IPLD link in the form `{ "/": "<cid>" }`.
+
+Root node:
+
+```json
+{ "format": "s2s-author-tree/1", "branches": { "<branch>": { "/": "<branchCid>" } } }
+```
+
+Branch node:
+
+```json
+{
+  "format": "s2s-author-tree/branch/1",
+  "name": "<branch>",
+  "collections": { "<collection>": { "/": "<collectionCid>" } }
+}
+```
+
+Collection node:
+
+```json
+{
+  "format": "s2s-author-tree/collection/1",
+  "name": "<collection>",
+  "items": [{ "key": "<key>", "genesis": "<genesis>", "cid": { "/": "<contentCid>" } }]
+}
+```
+
+The item's `cid` is the CID of an already-uploaded content item; leaf item nodes are
+not put by the tree builder. `readAuthorTree` walks only root, branch and collection
+nodes through injected `getNode`, never the item leaves.
+
+## A CAR from a branch root
+
+Because every branch, collection and leaf reference is a DAG link, a CAR exported
+from a branch CID carries that branch's collection nodes and the item leaf nodes they
+point to in one export. A CAR from the root carries every branch, collection and
+leaf. The leaf bytes are the content items already on IPFS; the tree exports the
+links to them, not their bytes.
+
+## The `tree` record
+
+The pointer sits on the active author Safe's records module under the exact key
+`tree`:
+
+```json
+{
+  "format": "s2s-author-tree/1",
+  "root": "<rootCid>",
+  "branches": { "<branch>": "<branchCid>", "...": "..." },
+  "updated": "2026-12-29T09:20:00.000Z"
+}
+```
+
+`root` is the tree root CID; `branches` mirrors each built branch CID; `updated` is
+the UTC ISO timestamp of the build. The value is one small JSON string.
+
+It is written with `setRecord` through the author Safe's records module route: resolve
+the installed module the same way `works` does (factory → implementation → Safe's
+enabled list), prove the Safe solely owns the key or return the call as
+`pending-safe`, and after a send read the record back and verify the `root`, `branches`
+and `updated` before claiming `written`. A failed read-back or a malformed stored
+record is an error, never a silent overwrite. The records module is `onlySafe`; on a
+multisig Safe the CLI sends nothing and returns the `setRecord` call for the owners.
+
+## Commands
+
+### `s2s tree add <path...> --branch <name> --collection <name> [--publication <ens>] [--json]`
+
+- **Paths.** Each `<path>` is a note file or a folder. A folder expands to its `.md`
+  files in bytewise filename order, skipping `_collection.md`. Every note is parsed
+  with `parseMarkdownNote` using its basename (never the absolute path).
+- **Publication.** Each note's content item publication resolves as: explicit
+  `--publication`; else the note's frontmatter `publications` entry (the same
+  normalisation as `resolvePublication`); else the branch name when the branch is not
+  `drafts`; otherwise a usage error naming the note.
+- **Encryption.** Same rules as `upload`: default encrypted; only YAML `false`,
+  `null`, `0` or `""` opt out. The existing `buildEncryptFn` runs before upload, so a
+  missing `LIT_USAGE_KEY` or `protocolInfo.pkp` fails closed before any bytes leave.
+- **Content item.** Built with `noteSigningInputs` + `buildContentItem`, using the
+  author Safe address from `authorSafeState`, and uploaded as 2-space JSON via
+  `addToKubo(..., 'content.json')`. Genesis is the note's existing frontmatter
+  `genesis`, else the new item `objectId`.
+- **Frontmatter write-back.** The same schema and conditions as `upload`, through the
+  shared `writeNoteFrontmatter`/`upsertFrontmatter` helpers: `genesis`, `author`,
+  `creation_date`, `slug` (when absent), `modified_date`, `cid`, `encrypted`,
+  `post_type` (when missing), and the legacy `kubo_cid`/`encryption` keys removed.
+  A rerun reads the written `genesis` and replaces the same key.
+- **Merge and build.** The existing `tree` record is parsed and its root resolved via
+  `readAuthorTree` with `dagGet`; new items merge into `<branch>/<collection>`,
+  replacing a leaf with the same key and preserving every other branch, collection
+  and leaf. `buildAuthorTree` rebuilds bottom-up with `dagPut` (node names
+  `<branch>.json`, `<collection>.json`, `root.json`). Validation, duplicate-key checks
+  and content-item build all run before upload; a failed build writes no record.
+- **Output.** Human lines plus a `--json` result with `action: "tree.add"`, `branch`,
+  `collection`, `items` (each note path, `key`, `genesis`, `cid`, publication,
+  `frontmatterWritten`), `root`, `branches`, record module and write state
+  (`written` or `pending-safe`, with `safeTxs` when pending). Every sent write is
+  proved by the read-back record.
+
+No draft append, no offer, no render and no publication chain write happen here.
+
+### `s2s tree show [--json]`
+
+Reads the active author Safe's `tree` record, resolves the root through `dagGet` and
+`readAuthorTree`, and prints every branch, collection and item path with its CID.
+When no `tree` record exists it prints `no author tree record yet` and exits 0 with
+`root: null, branches: []` in JSON. It exits non-zero only on a read or parse failure
+(missing record-module, RPC/read error, malformed record, missing or malformed node).
+
+## Deliberately not done
+
+- No draft append, no offer, no render, no publication module write and no chain
+  publication record. The tree record is the only chain-adjacent write.
+- No per-branch keys and no per-item encryption key. Encryption is the protocol PKP
+  and opening an item remains the gates' decision; the tree is a namespace of
+  links.
+- No deletion, history, rename or dedupe of leaves beyond replacing by key.
+- No CAR export command here; a reader can export from the root or a branch CID with
+  the existing DAG export path.
+
+## Gotchas
+
+- **Folder order is bytewise.** `expandNotePaths` sorts UTF-8 bytes, not locale
+  collation; `_collection.md` is skipped. Duplicate keys across notes in one run are
+  refused before upload, naming the key and both files.
+- **Rerun idempotence depends on the frontmatter write-back.** The first run writes
+  `genesis`; the next run reads it and preserves the tree identity even though the
+  content item's `item.objectId` can differ with a new `modified_date`.
+- **`dagGet` returns parsed dag-json.** Links come back as `{ "/": "<cid>" }`, which
+  is what `readAuthorTree` expects; passing raw bytes or a different link shape is a
+  parse failure.
+- **Multisig records writes are `pending-safe`.** Nothing is sent and the record does
+  not change until the Safe's owners execute the returned `setRecord` call; the DAG
+  nodes built for the proposal are already on IPFS at their CIDs.
+- **The record and the DAG can diverge if someone edits the record outside the CLI.**
+  `show` trusts the record's `root` and resolves the DAG; the CLI refuses to parse or
+  overwrite a malformed record rather than repairing it.
+
+## Test seams
+
+The core ingest takes `TreeIngestDeps`: `safeState`, `readFile`, `writeFrontmatter`,
+`buildEncrypt`, `buildContentItem`, `upload`, `dagGet`, `dagPut`, `now`, `readRecord`
+and `writeRecord`. Tests use an in-memory DAG and record map with no network, chain,
+Lit or Kubo, and cover folder expansion, publication resolution, merge preservation,
+replacement by key, duplicate-key refusal before upload, missing-key fail-closed,
+frontmatter write-back, idempotent rerun, record shape, read-back proof, pending-safe
+and the command JSON/human output.
+
+## Safe-to-change
+
+- 🟢 new node fields appended at the end of a node with the format version bumped when
+  the contract changes; new collection/branch metadata; additional show formatting.
+- 🔴 the path scheme and node link shape; the record key `tree`; the record's
+  `format`/`root`/`branches`/`updated` fields; the read-back proof; the default-encrypt
+  rule and fail-closed missing-key path; preserving other branches/collections on add.

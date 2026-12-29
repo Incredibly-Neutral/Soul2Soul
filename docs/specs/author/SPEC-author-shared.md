@@ -31,6 +31,7 @@ and `revokedPathFor` copies.
 | `tags.ts` | `--s2s` publication tags in frontmatter → target publication | author-cli (neutralpress keeps its own `content/ens-tags.ts`) |
 | `links.ts` | publication/site link derivation from resolved config | neutralpress (`pagePathFor`, re-exported through `render/render.helper.ts`); safe-app (`previewLink`, `s2s-deals-tab.ts:958`) |
 | `revoke.ts` | `revokedPathFor` + the locale-prefix fallback | none yet — neutralpress keeps its own `revokedPathFor` in `publication/revoke.ts` |
+| `tree.ts` | the content-addressed author tree: `<branch>/<collection>/<key>` paths, dag-json root/branch/collection nodes with `{ '/': cid }` links, `buildAuthorTree` and `readAuthorTree` | author-cli (`s2s tree add` / `s2s tree show`) |
 | `publication.ts` | `resolvePublicationSafe` / `resolvePublicationModules` / `subdomainOf` — ENS name → Safe, then module resolution: a CREATE2 factory's prediction when the `publication_factory` record is passed (the address is read before it is deployed), the Safe's `NAME()` scan otherwise, which is also the only route for a V2-created publication | author-cli |
 
 Reachability rule: `authoring/` is exported **only** from the root barrel (`shared/src/index.ts:8`)

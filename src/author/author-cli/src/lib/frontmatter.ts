@@ -7,6 +7,8 @@
 // module so pure tests never drag in the Filecoin/synapse import graph.
 // ============================================================================
 
+import { readFileSync, writeFileSync } from 'node:fs';
+
 import { extractFrontmatter } from '@s2s/soul2soul-shared';
 import { Document } from 'yaml';
 
@@ -170,4 +172,39 @@ export function upsertFrontmatter(
   }
   const yamlText = doc.toString().trimEnd();
   return `---\n${yamlText}\n---\n${body}`;
+}
+
+/**
+ * Write `updates` into a note's frontmatter on disk, returning whether the file
+ * changed. Shared by `upload` and `tree add` so both write the same schema the
+ * same way.
+ */
+export function writeNoteFrontmatter(
+  notePath: string,
+  updates: Record<string, string | boolean>,
+  remove: readonly string[] = [],
+): boolean {
+  const raw = readFileSync(notePath, 'utf8');
+  const next = upsertFrontmatter(raw, updates, remove);
+  if (next === raw) return false;
+  writeFileSync(notePath, next, 'utf8');
+  return true;
+}
+
+/** A trimmed, non-empty string from raw frontmatter; anything else is absent. */
+export function nonEmptyString(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed === '' ? undefined : trimmed;
+}
+
+/**
+ * True when the raw `post_type` is unusable: the key is absent, the value is
+ * `null`, or the value is a string that is only whitespace. Any other value,
+ * including a non-string, is an explicit type and is left alone.
+ */
+export function missingPostType(frontmatter: Record<string, unknown>): boolean {
+  if (!('post_type' in frontmatter)) return true;
+  const value = frontmatter['post_type'];
+  return value === null || (typeof value === 'string' && value.trim() === '');
 }

@@ -44,6 +44,10 @@ The Obsidian plugin creates its own key, stored on the author's device and added
 
 The Obsidian plugins share one method library, and the editor wrappers call the command-line tool. The host-agnostic core sits in the shared library, while neutralpress still carries its own note parser, tag helpers and revoke path. Adding another frontend means writing an interface, not reimplementing the protocol, and no single client stands between an author and publishing.
 
+## The author tree
+
+An author also keeps a tree of their notes, one content-addressed namespace on their own Safe. A note sits at a path of branch, collection and key, and the tree is a small DAG of root, branch and collection nodes whose leaves link to the content items already uploaded. `s2s tree add <path...> --branch <name> --collection <name>` uploads each note, writes its identity and CID back into the note, and rebuilds the tree under the records key `tree`; a folder expands to its `.md` files in bytewise order, skipping `_collection.md`. Adding a note with the same key in the same branch and collection replaces that leaf and leaves every other branch, collection and item alone. `s2s tree show` reads the record and prints every branch, collection and item path with its CID. Encryption is the same as an upload, encrypted to the press key by default and failing closed when the key is missing; the tree writes no draft, makes no offer, runs no render and writes nothing to a publication. The pointer record is written through the Safe's records module, sent directly by a sole owner and returned as a pending Safe call on a multisig.
+
 ## Storage: several hosts in parallel
 
 A manuscript goes to the prototype's own Kubo node for immediate retrieval, to Pinata and Filebase for redundancy, and twice to Filecoin warm storage for the long term. All of them serve the same CID (version 0, the node's default), so any copy can be checked against the CID the author published.

@@ -49,6 +49,8 @@ import { signerQueue } from './signer-queue';
 import { signerConfirm } from './signer-confirm';
 import { signerPropose } from './signer-propose';
 import { worksAppend, worksRead, worksRemove } from './works';
+import { treeAdd, treeShow } from './tree';
+export { treeAdd, treeShow };
 
 export { worksRead };
 
@@ -185,6 +187,43 @@ export function resolveWorksAction(
 /** The usage error for a token after `s2s works` that names no action. */
 export function worksUnknownActionMessage(action: string): string {
   return `unknown works action '${action}' — expected 'list', 'append' or 'remove'`;
+}
+
+/** `s2s tree` — the author tree: `add` uploads/merges leaves, `show` reads it. */
+export const treeCommands: readonly StoreCommandSpec[] = [treeShow];
+
+export const treeContentCommands: readonly CommandSpec[] = [treeAdd];
+
+export const treeHelpEntries: readonly { name: string; summary: string; params?: string }[] = [
+  treeAdd,
+  treeShow,
+];
+
+export function findTreeCommand(name: string): CommandSpec | undefined {
+  return treeContentCommands.find((command) => command.name === name);
+}
+
+export function findTreeStoreCommand(name: string): StoreCommandSpec | undefined {
+  return treeCommands.find((command) => command.name === name);
+}
+
+/** Resolve the action after `s2s tree`: `show` needs no context, `add` does. */
+export function resolveTreeAction(
+  action: string | undefined,
+):
+  | { kind: 'store'; command: StoreCommandSpec }
+  | { kind: 'content'; command: CommandSpec }
+  | undefined {
+  const store = action === undefined ? undefined : findTreeStoreCommand(action);
+  if (store) return { kind: 'store', command: store };
+  const content = action === undefined ? undefined : findTreeCommand(action);
+  if (content) return { kind: 'content', command: content };
+  return undefined;
+}
+
+/** The usage error for a token after `s2s tree` that names no action. */
+export function treeUnknownActionMessage(action: string): string {
+  return `unknown tree action '${action}' — expected 'add' or 'show'`;
 }
 
 /** Help order for `s2s author --help`: identity first, then content. */

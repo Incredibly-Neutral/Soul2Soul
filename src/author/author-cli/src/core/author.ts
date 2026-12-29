@@ -12,7 +12,7 @@
 //   revoked path stops resolving on the production site.
 // ============================================================================
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 
 import {
@@ -47,9 +47,11 @@ import {
   LEGACY_CID_KEY,
   LEGACY_ENCRYPTED_KEY,
   frontmatterDateToUnix,
+  missingPostType,
+  nonEmptyString,
   resolveEncryption,
   resolveKuboCid,
-  upsertFrontmatter,
+  writeNoteFrontmatter,
 } from '../lib/frontmatter';
 import { CliError, UsageError, ActionError, describeError } from '../lib/errors';
 import { authorSafeState } from './author-safe';
@@ -1710,32 +1712,4 @@ function warnOnAuthorMismatch(
   );
 }
 
-function writeNoteFrontmatter(
-  notePath: string,
-  updates: Record<string, string | boolean>,
-  remove: readonly string[] = [],
-): boolean {
-  const raw = readFileSync(notePath, 'utf8');
-  const next = upsertFrontmatter(raw, updates, remove);
-  if (next === raw) return false;
-  writeFileSync(notePath, next, 'utf8');
-  return true;
-}
-
-/** A trimmed, non-empty string from raw frontmatter; anything else is absent. */
-function nonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const trimmed = value.trim();
-  return trimmed === '' ? undefined : trimmed;
-}
-
-/**
- * True when the raw `post_type` is unusable: the key is absent, the value is
- * `null`, or the value is a string that is only whitespace. Any other value,
- * including a non-string, is an explicit type and is left alone.
- */
-function missingPostType(frontmatter: Record<string, unknown>): boolean {
-  if (!('post_type' in frontmatter)) return true;
-  const value = frontmatter['post_type'];
-  return value === null || (typeof value === 'string' && value.trim() === '');
-}
+export { writeNoteFrontmatter, nonEmptyString, missingPostType } from '../lib/frontmatter';
