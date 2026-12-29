@@ -84,6 +84,15 @@ describe('authoring/note', () => {
     expect(parsed.slug).toBe('h1-title');
   });
 
+  it('reads a heading indented by leading whitespace as the title', async () => {
+    const parsed = await parseMarkdownNote(
+      `---\nslug: ""\n---\n\n # Indented Heading\n\nBody`,
+      'asclepius.md',
+    );
+    expect(parsed.title).toBe('Indented Heading');
+    expect(parsed.slug).toBe('indented-heading');
+  });
+
   it('handles a file with no frontmatter', async () => {
     const parsed = await parseMarkdownNote('# Only A Heading', 'note.md');
     expect(parsed.frontmatter).toEqual({});
