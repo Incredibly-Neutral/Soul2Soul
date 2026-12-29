@@ -27,8 +27,9 @@ import { parseTreeRecord, TREE_KEY } from '../core/tree';
 /** The two actions this module answers; the JSON reports which one ran. */
 export type AuthorIdentityAction = 'author.info' | 'author.address';
 
-/** The result both actions return: the address result plus the pet name. */
+/** The result both actions return: the address result plus the pet name and tree root. */
 export interface AuthorIdentityResult extends AuthorSafeState {
+  /** Which action produced this report: `author.info` or its `address` alias. */
   action: AuthorIdentityAction;
   /** The active author's pet name; null when the key did not come from the store. */
   author: string | null;
@@ -140,6 +141,7 @@ export async function runAuthorIdentity(
   );
 }
 
+/** `s2s author info` — the identity report under its own name. */
 export const authorInfo: CommandSpec = {
   name: 'info',
   summary: "Print the author identity: pet name, Safe address (author id), owner EOA.",
@@ -147,6 +149,10 @@ export const authorInfo: CommandSpec = {
   run: (ctx) => runAuthorIdentity(ctx, 'author.info'),
 };
 
+/**
+ * `s2s author address` — the same report under its old name. The VS Code
+ * extension and Neovim plugin call it and read `action: 'author.address'`.
+ */
 export const authorAddress: CommandSpec = {
   name: 'address',
   summary: 'Alias of info — the name the VS Code extension and Neovim plugin call.',

@@ -195,6 +195,10 @@ When no `tree` record exists it prints `no author tree record yet` and exits 0 w
 - **The record and the DAG can diverge if someone edits the record outside the CLI.**
   `show` trusts the record's `root` and resolves the DAG; the CLI refuses to parse or
   overwrite a malformed record rather than repairing it.
+- **Drafts/non-publication branch pins can warn when Filecoin is configured.** Pinning
+  a tree node or item whose publication name does not resolve may log a Filecoin
+  backup warning per node or item; Filebase/Pinata pins still run and the command
+  succeeds.
 
 ## Test seams
 

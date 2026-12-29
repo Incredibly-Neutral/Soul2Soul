@@ -658,8 +658,8 @@ export async function addTreeNotes(
   const firstPublicationInBranch = (branchName: string): string | null => {
     const inputBranch = input.branches.find((candidate) => candidate.name === branchName);
     if (inputBranch !== undefined) {
-      for (const collection of inputBranch.collections) {
-        for (const item of collection.items) {
+      for (const branchCollection of inputBranch.collections) {
+        for (const item of branchCollection.items) {
           const publication = publicationByItemCid.get(item.cid);
           if (publication !== undefined) return publication;
         }
