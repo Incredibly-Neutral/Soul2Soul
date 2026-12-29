@@ -13,4 +13,4 @@ export * from './links';
 export * from './revoke';
 export * from './publication';
 export * from './collection';
-export * from './tree';
+export * from '../tree';
