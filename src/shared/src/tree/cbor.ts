@@ -14,13 +14,7 @@ export interface DagJsonLink {
   '/': string;
 }
 
-if (typeof TextDecoder === 'undefined') {
-  // Kept as a runtime guard rather than an import: TextDecoder is a global in
-  // browsers, Node and the Lit Action isolate.
-  throw new Error('TextDecoder is required for dag-cbor text decoding');
-}
-
-const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
+let utf8Decoder: TextDecoder | undefined;
 const MAX_DEPTH = 512;
 
 interface DecodeState {
@@ -77,14 +71,58 @@ function readLengthArgument(state: DecodeState, additional: number, what: string
   return length;
 }
 
+function decodeUtf8Fallback(bytes: Uint8Array): string {
+  const out: string[] = [];
+  let i = 0;
+  const continuation = (min: number, max: number): number => {
+    if (i >= bytes.length) throw new Error('invalid UTF-8 in dag-cbor text string');
+    const byte = bytes[i++];
+    if (byte < min || byte > max) throw new Error('invalid UTF-8 in dag-cbor text string');
+    return byte;
+  };
+  while (i < bytes.length) {
+    const b0 = bytes[i++];
+    if (b0 < 0x80) {
+      out.push(String.fromCharCode(b0));
+      continue;
+    }
+    let codePoint: number;
+    if (b0 >= 0xc2 && b0 <= 0xdf) {
+      const b1 = continuation(0x80, 0xbf);
+      codePoint = ((b0 & 0x1f) << 6) | (b1 & 0x3f);
+    } else if (b0 >= 0xe0 && b0 <= 0xef) {
+      const b1 = continuation(b0 === 0xe0 ? 0xa0 : 0x80, b0 === 0xed ? 0x9f : 0xbf);
+      const b2 = continuation(0x80, 0xbf);
+      codePoint = ((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f);
+    } else if (b0 >= 0xf0 && b0 <= 0xf4) {
+      const b1 = continuation(b0 === 0xf0 ? 0x90 : 0x80, b0 === 0xf4 ? 0x8f : 0xbf);
+      const b2 = continuation(0x80, 0xbf);
+      const b3 = continuation(0x80, 0xbf);
+      codePoint = ((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f);
+    } else {
+      throw new Error('invalid UTF-8 in dag-cbor text string');
+    }
+    out.push(String.fromCodePoint(codePoint));
+  }
+  return out.join('');
+}
+
+function decodeUtf8(bytes: Uint8Array): string {
+  if (typeof TextDecoder !== 'undefined') {
+    utf8Decoder ??= new TextDecoder('utf-8', { fatal: true });
+    try {
+      return utf8Decoder.decode(bytes);
+    } catch {
+      throw new Error('invalid UTF-8 in dag-cbor text string');
+    }
+  }
+  return decodeUtf8Fallback(bytes);
+}
+
 function decodeText(state: DecodeState, length: number): string {
   const slice = state.bytes.subarray(state.pos, state.pos + length);
   state.pos += length;
-  try {
-    return UTF8_DECODER.decode(slice);
-  } catch {
-    throw new Error('invalid UTF-8 in dag-cbor text string');
-  }
+  return decodeUtf8(slice);
 }
 
 function decodeItem(state: DecodeState): unknown {
@@ -147,7 +185,13 @@ function decodeItem(state: DecodeState): unknown {
             throw new Error(`duplicate dag-cbor map key "${key}"`);
           }
           seen.add(key);
-          out[key] = decodeItem(state);
+          const value = decodeItem(state);
+          Object.defineProperty(out, key, {
+            value,
+            enumerable: true,
+            configurable: true,
+            writable: true,
+          });
         }
         return out;
       }

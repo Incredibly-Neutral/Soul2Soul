@@ -51,6 +51,14 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function parseErrorDetail(error: unknown): string {
+  const message = errorMessage(error);
+  const match = /^malformed author tree (?:root|branch|collection)(?: "[^"]*")?: (.*)$/.exec(
+    message,
+  );
+  return match ? `malformed node: ${match[1]}` : message;
+}
+
 function requireBranchName(branch: string): string {
   if (typeof branch !== 'string' || branch.trim() === '') {
     throw new Error('empty branch name');
@@ -80,6 +88,11 @@ type ParsedCar = CarV1;
 function pickRootCid(car: ParsedCar, opts?: ResolveAuthorTreeOptions): string {
   if (car.roots.length === 0) {
     throw new Error('author tree CAR has no root');
+  }
+  if (car.roots.length !== 1) {
+    throw new Error(
+      `author tree CAR has ${String(car.roots.length)} roots; expected exactly one root: ${car.roots.join(', ')}`,
+    );
   }
   const rootCid = canonicalCid(car.roots[0], 'CAR root');
   if (opts?.expectedRoot !== undefined) {
@@ -137,7 +150,7 @@ function resolveCollections(
     try {
       collection = parseAuthorTreeCollection(value);
     } catch (error) {
-      throw new Error(`${invalidPrefix} (cid "${collectionCid}"): ${errorMessage(error)}`);
+      throw new Error(`${invalidPrefix} (cid "${collectionCid}"): ${parseErrorDetail(error)}`);
     }
     if (collection.name !== collectionName) {
       throw new Error(
@@ -206,7 +219,7 @@ export function resolveAuthorTreeBranch(
       node = parseAuthorTreeBranch(rootValue);
     } catch (error) {
       throw new Error(
-        `invalid author tree branch node "${branchName}" (cid "${rootCid}"): ${errorMessage(error)}`,
+        `invalid author tree branch node "${branchName}" (cid "${rootCid}"): ${parseErrorDetail(error)}`,
       );
     }
     if (node.name !== branchName) {
@@ -222,7 +235,7 @@ export function resolveAuthorTreeBranch(
     try {
       root = parseAuthorTreeRoot(rootValue);
     } catch (error) {
-      throw new Error(`invalid author tree root node "${rootCid}": ${errorMessage(error)}`);
+      throw new Error(`invalid author tree root node "${rootCid}": ${parseErrorDetail(error)}`);
     }
     const branchLinks = new Map<string, string>();
     for (const name of Object.keys(root.branches)) {
@@ -248,7 +261,7 @@ export function resolveAuthorTreeBranch(
     try {
       node = parseAuthorTreeBranch(branchValue);
     } catch (error) {
-      throw new Error(`${invalidPrefix} (cid "${branchCid}"): ${errorMessage(error)}`);
+      throw new Error(`${invalidPrefix} (cid "${branchCid}"): ${parseErrorDetail(error)}`);
     }
     if (node.name !== branchName) {
       throw new Error(

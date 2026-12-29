@@ -43,7 +43,7 @@ describe('tree/dag-cbor decoder', () => {
   });
 
   it('refuses malformed tag 42 links', () => {
-    const cidBytes = new Uint8Array([0x01, 0x71, 0x12, 0x20, ...new Array(32).fill(0)]);
+    const cidBytes = concatBytes(new Uint8Array([0x01, 0x71, 0x12, 0x20]), new Uint8Array(32));
     const tag42 = (payload: Uint8Array) =>
       concatBytes(
         new Uint8Array([0xd8, 0x2a]),
@@ -82,6 +82,49 @@ describe('tree/dag-cbor decoder', () => {
     expect(() => decodeRaw([0xa2, 0x61, 0x61, 0x01, 0x61, 0x61, 0x02])).toThrow(
       /duplicate dag-cbor map key "a"/,
     );
+  });
+
+  it('keeps a __proto__ map key as an own property rather than mutating the prototype', () => {
+    const withProtoKey = (value: unknown): Record<string, unknown> => {
+      const out: Record<string, unknown> = {};
+      Object.defineProperty(out, '__proto__', {
+        value,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+      return out;
+    };
+
+    for (const value of [{ polluted: true }, 'primitive-value', 7]) {
+      const decoded = decodeDagCbor(encodeDagCbor(withProtoKey(value))) as Record<string, unknown>;
+      expect(Object.getPrototypeOf(decoded)).toBe(Object.prototype);
+      expect(Object.prototype.hasOwnProperty.call(decoded, '__proto__')).toBe(true);
+      const descriptor = Object.getOwnPropertyDescriptor(decoded, '__proto__');
+      expect(descriptor?.enumerable).toBe(true);
+      expect(descriptor?.value).toEqual(value);
+      expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    }
+  });
+
+  it('decodes UTF-8 with the pure fallback when TextDecoder is absent', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'TextDecoder');
+    const value = { text: 'héllo — 世界' };
+    try {
+      Object.defineProperty(globalThis, 'TextDecoder', {
+        value: undefined,
+        configurable: true,
+        writable: true,
+      });
+      expect(decodeDagCbor(encodeDagCbor(value))).toEqual(value);
+      expect(() => decodeRaw([0x62, 0xff, 0xfe])).toThrow(/invalid UTF-8/);
+    } finally {
+      if (descriptor === undefined) {
+        Reflect.deleteProperty(globalThis, 'TextDecoder');
+      } else {
+        Object.defineProperty(globalThis, 'TextDecoder', descriptor);
+      }
+    }
   });
 
   it('refuses invalid UTF-8, trailing bytes and truncation', () => {

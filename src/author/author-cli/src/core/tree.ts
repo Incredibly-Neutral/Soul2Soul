@@ -1,7 +1,7 @@
 // ============================================================================
 // The author tree — the CLI side of the content-addressed author namespace.
 //
-// The pure tree model lives in `@s2s/soul2soul-shared` (`authoring/tree.ts`):
+// The pure tree model lives in `@s2s/soul2soul-shared` (`shared/src/tree/tree.ts`):
 // paths are `<branch>/<collection>/<key>`, and root → branch → collection →
 // item nodes are dag-json with child links in `{ '/': <cid> }` form. This
 // module owns the CLI's document handling around it: expanding note paths,

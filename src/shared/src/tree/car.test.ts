@@ -18,7 +18,7 @@ describe('tree/CAR v1 reader', () => {
     const dataA = new Uint8Array([0x01, 0x02, 0x03]);
     const dataB = new Uint8Array([0xaa, 0xbb]);
     const cidA = cidForBlock(dataA, 0x71);
-    const cidB = cidForBlock(dataB, 0x70);
+    const cidB = cidForBlock(dataB, 0x71);
     const carBytes = assembleCar(
       [cidA],
       [
@@ -67,6 +67,14 @@ describe('tree/CAR v1 reader', () => {
       /expected a \{ '\/': cid \} link/,
     );
     expect(() => parseCarV1(new Uint8Array([0x00]))).toThrow(/zero-length header/);
+  });
+
+  it('refuses non-minimal varint encodings', () => {
+    expect(() => parseCarV1(new Uint8Array([0x80, 0x00]))).toThrow(/non-minimal varint/);
+    const valid = assembleCar([], []);
+    expect(() => parseCarV1(concatBytes(valid, new Uint8Array([0x80, 0x00])))).toThrow(
+      /non-minimal varint/,
+    );
   });
 
   it('refuses truncated headers, truncated blocks and trailing garbage', () => {

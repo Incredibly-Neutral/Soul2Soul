@@ -103,22 +103,30 @@ Pure, no-I/O API:
 
 - `parseCarV1(bytes)` / `parseAuthorTreeCar(bytes)` — parse CAR v1 bytes to
   `{ roots: string[]; blocks: ReadonlyMap<string, Uint8Array> }`. The reader accepts
-  unsigned LEB128 varints, a dag-cbor header `{ version: 1, roots: [CID links] }` and
-  `(length, CID, data)` blocks; verifies each block with its sha2-256 multihash (code
-  `0x12`) and refuses unsupported hash codes, truncated input, trailing garbage,
-  unsupported versions, non-dag-cbor headers, malformed CIDs and duplicate CIDs with
-  differing bytes. Block keys are deterministic canonical CID strings.
+  minimal unsigned LEB128 varints, a dag-cbor header `{ version: 1, roots: [CID links] }`
+  and `(length, CID, data)` blocks; verifies each block with its sha2-256 multihash
+  (code `0x12`) and refuses unsupported hash codes, non-minimal varints, truncated
+  input, trailing garbage, unsupported versions, non-dag-cbor headers, malformed CIDs
+  and duplicate CIDs with differing bytes. Block keys are deterministic canonical CID
+  strings.
 - `decodeDagCbor(bytes)` — decode the node shapes the tree uses: unsigned/negative
   integers, byte strings, text strings, arrays, string-keyed maps, booleans, null and
   tag 42 links (bytes starting `0x00` plus a binary CID) as dag-json links
-  `{ "/": "<cid>" }`. Indefinite lengths, floats, other tags/simple values, non-string
-  map keys, duplicate map keys, invalid UTF-8 and trailing bytes are refused.
+  `{ "/": "<cid>" }`. Map keys become own properties, so a `__proto__` key neither
+  mutates nor is dropped by a prototype setter. Indefinite lengths, floats, other
+  tags/simple values, non-string map keys, duplicate map keys, invalid UTF-8 and
+  trailing bytes are refused. Text decoding constructs `TextDecoder` lazily and falls
+  back to a pure UTF-8 decoder when it is absent, so module load never depends on it.
+  The decoder is generic about tag 42 CID hash codes; tree/CAR link validation
+  (`canonicalCid` and CAR block verification) enforces sha2-256 (code `0x12`).
 - `resolveAuthorTreeBranch(car, branch, opts?)` — accepts a parsed CAR or raw bytes;
   `resolveAuthorTreeBranchFromCar(bytes, branch, opts?)` is the bytes convenience.
-  The CAR root may be the root node (`AUTHOR_TREE_FORMAT`, resolving
-  `branches[branch]`) or the branch node itself (`AUTHOR_TREE_BRANCH_FORMAT`,
-  requiring `node.name === branch`). `opts.expectedRoot` requires the CAR root CID to
-  equal that CID. The result is the validated branch
+  The CAR must carry exactly one root; zero roots and multi-root CARs are refused
+  naming the count and root CIDs. The root may be the root node
+  (`AUTHOR_TREE_FORMAT`, resolving `branches[branch]`) or the branch node itself
+  (`AUTHOR_TREE_BRANCH_FORMAT`, requiring `node.name === branch`).
+  `opts.expectedRoot` requires the CAR root CID to equal that CID. The result is the
+  validated branch
   `{ name, cid, collections: [{ name, cid, items: [{ key, genesis, cid }] }] }` plus
   the CAR's `blocks` map and `block(cid)` lookup. Node formats, node names, item link
   CIDs, duplicate item keys, missing node blocks and cycles are refused with errors

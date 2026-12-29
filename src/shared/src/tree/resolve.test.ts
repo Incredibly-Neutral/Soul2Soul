@@ -12,6 +12,7 @@ import { cidFromDigest } from './cid';
 import { resolveAuthorTreeBranch, resolveAuthorTreeBranchFromCar } from './resolve';
 import { assembleCar, cidForBlock, dagCborNodeStore, encodeDagCbor } from './test-helpers';
 
+// Item leaf blocks are UnixFS/dag-pb file blocks, not dag-cbor tree nodes.
 const LEAF_CODEC = 0x70;
 
 async function treeFixture() {
@@ -88,6 +89,12 @@ function expectedDrafts(fixture: Awaited<ReturnType<typeof treeFixture>>) {
   };
 }
 
+function requireBlock(blocks: ReadonlyMap<string, Uint8Array>, cid: string): Uint8Array {
+  const bytes = blocks.get(cid);
+  if (bytes === undefined) throw new Error(`missing fixture block "${cid}"`);
+  return bytes;
+}
+
 function rootCar(fixture: Awaited<ReturnType<typeof treeFixture>>): Uint8Array {
   return assembleCar([fixture.result.rootCid], fixture.blocks);
 }
@@ -95,9 +102,9 @@ function rootCar(fixture: Awaited<ReturnType<typeof treeFixture>>): Uint8Array {
 function draftsBranchCar(fixture: Awaited<ReturnType<typeof treeFixture>>): Uint8Array {
   const drafts = fixture.result.branches.drafts;
   const entries: [string, Uint8Array][] = [
-    [drafts.cid, fixture.blocks.get(drafts.cid)!],
-    [drafts.collections.pages.cid, fixture.blocks.get(drafts.collections.pages.cid)!],
-    [drafts.collections.posts.cid, fixture.blocks.get(drafts.collections.posts.cid)!],
+    [drafts.cid, requireBlock(fixture.blocks, drafts.cid)],
+    [drafts.collections.pages.cid, requireBlock(fixture.blocks, drafts.collections.pages.cid)],
+    [drafts.collections.posts.cid, requireBlock(fixture.blocks, drafts.collections.posts.cid)],
     [fixture.leafCids.c, fixture.leafBytes.c],
     [fixture.leafCids.b, fixture.leafBytes.b],
     [fixture.leafCids.a, fixture.leafBytes.a],
@@ -127,23 +134,20 @@ describe('tree/CAR branch resolver', () => {
         cid: fixture.result.branches.drafts.cid,
       }),
     );
-    expect(
-      resolveAuthorTreeBranchFromCar(carBytes, 'zeta', {
-        expectedRoot: fixture.result.rootCid,
-      }),
-    ).toEqual({
-      name: 'zeta',
-      cid: fixture.result.branches.zeta.cid,
-      collections: [
-        {
-          name: 'notes',
-          cid: fixture.result.branches.zeta.collections.notes.cid,
-          items: [{ key: 'n1', genesis: '0x2222', cid: fixture.leafCids.n }],
-        },
-      ],
-      blocks: parsed.blocks,
-      block: expect.any(Function),
+    const zeta = resolveAuthorTreeBranchFromCar(carBytes, 'zeta', {
+      expectedRoot: fixture.result.rootCid,
     });
+    expect(zeta.name).toBe('zeta');
+    expect(zeta.cid).toBe(fixture.result.branches.zeta.cid);
+    expect(zeta.collections).toEqual([
+      {
+        name: 'notes',
+        cid: fixture.result.branches.zeta.collections.notes.cid,
+        items: [{ key: 'n1', genesis: '0x2222', cid: fixture.leafCids.n }],
+      },
+    ]);
+    expect(zeta.blocks).toEqual(parsed.blocks);
+    expect(zeta.block(fixture.leafCids.n)).toEqual(fixture.leafBytes.n);
 
     // Item leaves are never decoded as CBOR; their bytes stay retrievable.
     for (const key of ['a', 'b', 'c'] as const) {
@@ -172,6 +176,17 @@ describe('tree/CAR branch resolver', () => {
     expect(resolved.cid).toBe(branchCid);
     expect(resolved.collections).toEqual(expectedDrafts(fixture).collections);
     expect(resolved.block(fixture.leafCids.a)).toEqual(fixture.leafBytes.a);
+  });
+
+  it('refuses a multi-root CAR with the root count and CIDs', async () => {
+    const fixture = await treeFixture();
+    const carBytes = assembleCar(
+      [fixture.result.rootCid, fixture.result.branches.drafts.cid],
+      fixture.blocks,
+    );
+    expect(() => resolveAuthorTreeBranch(carBytes, 'drafts')).toThrow(
+      `author tree CAR has 2 roots; expected exactly one root: ${fixture.result.rootCid}, ${fixture.result.branches.drafts.cid}`,
+    );
   });
 
   it('refuses an expectedRoot mismatch and a wrong branch name in a branch CAR', async () => {
@@ -205,12 +220,15 @@ describe('tree/CAR branch resolver', () => {
       /missing author tree root node/,
     );
 
-    const rootOnly = assembleCar([rootCid], [[rootCid, fixture.blocks.get(rootCid)!]]);
+    const rootOnly = assembleCar([rootCid], [[rootCid, requireBlock(fixture.blocks, rootCid)]]);
     expect(() => resolveAuthorTreeBranch(rootOnly, 'drafts')).toThrow(
       /missing author tree branch node "drafts".*cid/,
     );
 
-    const branchOnly = assembleCar([drafts.cid], [[drafts.cid, fixture.blocks.get(drafts.cid)!]]);
+    const branchOnly = assembleCar(
+      [drafts.cid],
+      [[drafts.cid, requireBlock(fixture.blocks, drafts.cid)]],
+    );
     expect(() => resolveAuthorTreeBranch(branchOnly, 'drafts')).toThrow(
       /missing author tree collection node "pages" in branch "drafts".*cid/,
     );
@@ -222,16 +240,16 @@ describe('tree/CAR branch resolver', () => {
     const treeOnly = assembleCar(
       [drafts.cid],
       [
-        [drafts.cid, fixture.blocks.get(drafts.cid)!],
-        [drafts.collections.pages.cid, fixture.blocks.get(drafts.collections.pages.cid)!],
-        [drafts.collections.posts.cid, fixture.blocks.get(drafts.collections.posts.cid)!],
+        [drafts.cid, requireBlock(fixture.blocks, drafts.cid)],
+        [drafts.collections.pages.cid, requireBlock(fixture.blocks, drafts.collections.pages.cid)],
+        [drafts.collections.posts.cid, requireBlock(fixture.blocks, drafts.collections.posts.cid)],
       ],
     );
     const resolved = resolveAuthorTreeBranch(treeOnly, 'drafts');
     expect(resolved.collections).toEqual(expectedDrafts(fixture).collections);
     expect(resolved.block(fixture.leafCids.a)).toBeUndefined();
 
-    const unsupportedCid = cidFromDigest(0x70, new Uint8Array(32).fill(3), 0x13).toString();
+    const unsupportedCid = cidFromDigest(0x71, new Uint8Array(32).fill(3), 0x13).toString();
     const store = dagCborNodeStore();
     const result = await buildAuthorTree(
       {
@@ -255,7 +273,7 @@ describe('tree/CAR branch resolver', () => {
     );
   });
 
-  it('refuses malformed nodes, wrong formats, wrong names and bad links', async () => {
+  it('refuses malformed nodes, wrong formats, wrong names and bad links', () => {
     const badBytes = new Uint8Array([0xff]);
     const badCid = cidForBlock(badBytes, 0x71);
     expect(() =>
@@ -267,6 +285,15 @@ describe('tree/CAR branch resolver', () => {
     expect(() =>
       resolveAuthorTreeBranch(assembleCar([wrongCid], [[wrongCid, wrongFormat]]), 'drafts'),
     ).toThrow(/invalid author tree CAR root node .*expected format/);
+
+    const malformedRoot = encodeDagCbor({ format: AUTHOR_TREE_FORMAT });
+    const malformedRootCid = cidForBlock(malformedRoot, 0x71);
+    expect(() =>
+      resolveAuthorTreeBranch(
+        assembleCar([malformedRootCid], [[malformedRootCid, malformedRoot]]),
+        'drafts',
+      ),
+    ).toThrow(/invalid author tree root node .*: malformed node: expected keys format, branches/);
 
     const badBranch = encodeDagCbor({
       format: AUTHOR_TREE_BRANCH_FORMAT,
@@ -376,7 +403,7 @@ describe('tree/CAR branch resolver', () => {
     ).toThrow(/duplicate item key "same" in collection "posts"/);
   });
 
-  it('refuses a cycle along the resolved branch path', async () => {
+  it('refuses a cycle along the resolved branch path', () => {
     const rootCid = cidForBlock(encodeDagCbor({ dummy: 1 }), 0x71);
     const branchCid = cidForBlock(encodeDagCbor({ dummy: 2 }), 0x71);
     const rootBytes = encodeDagCbor({

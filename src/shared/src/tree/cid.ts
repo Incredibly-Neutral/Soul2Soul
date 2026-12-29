@@ -48,6 +48,9 @@ export function readUnsignedVarint(
       throw new Error(`${what} exceeds safe integer range`);
     }
     if ((byte & 0x80) === 0) {
+      if (byte === 0 && pos > offset + 1) {
+        throw new Error(`${what}: non-minimal varint encoding`);
+      }
       return [value, pos];
     }
     shift += 7;

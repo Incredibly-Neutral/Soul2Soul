@@ -138,7 +138,7 @@ export function dagCborNodeStore() {
   const blocks = new Map<string, Uint8Array>();
   return {
     blocks,
-    putNode(node: unknown): Promise<string> {
+    putNode: (node: unknown): Promise<string> => {
       const bytes = encodeDagCbor(node);
       const cid = cidForBlock(bytes, 0x71);
       blocks.set(cid, bytes);
