@@ -23,10 +23,11 @@
 // ============================================================================
 
 import { randomUUID } from 'node:crypto';
+import { S2S_ENS_SUFFIX } from '@s2s/soul2soul-shared';
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { CliError } from '../lib/errors';
+import { CliError, UsageError } from '../lib/errors';
 import { withStoreLock } from './authors';
 
 /** The ENS suffix a publication name carries. */
@@ -54,6 +55,36 @@ export interface PublicationRecord {
 export interface PublicationsStore {
   v: 1;
   publications: Record<string, PublicationRecord>;
+}
+
+/**
+ * The first usable entry of a note's frontmatter `publications` key: a YAML
+ * sequence of strings or a single string. Entries are trimmed and lowercased;
+ * blanks and non-strings are skipped. A dot-free entry is a bare subdomain and
+ * gains the s2s ENS suffix. An entry under `.soul2soul.eth` is kept only when
+ * exactly one non-empty, dot-free, whitespace-free label precedes the suffix:
+ * a deeper name would lose everything but its leftmost label in the ENS lookup.
+ * A dot-free entry is likewise refused when it contains whitespace. Any other
+ * dotted name is refused. This normalisation is CLI policy, not shared policy.
+ */
+export function frontmatterPublication(value: unknown): string | undefined {
+  const entries = Array.isArray(value) ? value : [value];
+  for (const entry of entries) {
+    if (typeof entry !== 'string') continue;
+    const trimmed = entry.trim();
+    if (trimmed === '') continue;
+    const name = trimmed.toLowerCase();
+    if (name.endsWith(S2S_ENS_SUFFIX)) {
+      const label = name.slice(0, -S2S_ENS_SUFFIX.length);
+      if (label !== '' && !label.includes('.') && !/\s/.test(label)) return name;
+    } else if (!name.includes('.') && !/\s/.test(name)) {
+      return name + S2S_ENS_SUFFIX;
+    }
+    throw new UsageError(
+      `invalid publications entry "${trimmed}": use a bare subdomain or exactly one label under ${S2S_ENS_SUFFIX}`,
+    );
+  }
+  return undefined;
 }
 
 /**
