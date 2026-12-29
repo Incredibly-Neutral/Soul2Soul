@@ -26,7 +26,6 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 import { getAddress, isAddress, type Address, type Hex } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
 import { COLLECTION_MANIFEST_FILENAME, parseMarkdownNote } from '@s2s/soul2soul-shared';
 
 import { flagBool, flagString } from '../lib/args';
@@ -40,19 +39,16 @@ import { authorSafeState } from '../core/author-safe';
 import {
   authorContractsFactory,
   defaultAuthorContractsSeam,
-  solelyOwned,
   type SafeOwners,
 } from '../core/author-contracts';
 import {
   defaultRecordsSeam,
   requireInstalledRecords,
   resolveRecords,
-  sendRecordCall,
-  setRecordCall,
   WORKS_KEY,
-  type RecordsCall,
   type RecordsResolution,
 } from '../core/author-records';
+import { writeAuthorRecord, type AuthorRecordWriteState } from '../core/record-write';
 import { authorWrite, type AuthorWriteOptions, type AuthorWriteResult } from '../core/author';
 import { activeAuthorRecord, readAuthors, type AuthorsStore } from '../core/authors';
 import { loadConfig, type CliConfig } from '../core/config';
@@ -73,7 +69,7 @@ import { NOTE_FLAGS } from './flags';
 import { requireNotePath, resolvePublication } from './helpers';
 
 /** Where a write ended: sent and read back, or waiting for the Safe's owners. */
-type WriteState = 'written' | 'pending-safe';
+type WriteState = AuthorRecordWriteState;
 
 /** The reads, the write and the sources of ambient state; a test replaces them whole. */
 export interface WorksDeps {
@@ -165,7 +161,7 @@ async function readWorks(module: Address, rpcUrl: string, deps: WorksDeps): Prom
  * the record is read back afterwards. On a multisig nothing is sent: the call is
  * returned for the owners to propose, because one key cannot complete it.
  */
-async function writeWorks(
+function writeWorks(
   args: {
     safe: Address;
     module: Address;
@@ -176,29 +172,8 @@ async function writeWorks(
     out: CliOut;
   },
   deps: WorksDeps,
-): Promise<{ state: WriteState; safeTxs?: RecordsCall[] }> {
-  const eoa = privateKeyToAccount(args.privateKey as Hex).address;
-  const owners = await deps.readOwners({ safe: args.safe, rpcUrl: args.rpcUrl });
-  const call = setRecordCall(args.module, WORKS_KEY, args.value);
-  if (!solelyOwned(owners, eoa)) {
-    args.out.log(
-      `the Safe ${args.safe} is not solely owned by this key; its owners must propose the write:`,
-    );
-    args.out.log(`  to:   ${call.to}`);
-    args.out.log(`  data: ${call.data}`);
-    return { state: 'pending-safe', safeTxs: [call] };
-  }
-  args.out.log(`writing the works record on ${args.module}…`);
-  await sendRecordCall(
-    args.module,
-    'setRecord',
-    [WORKS_KEY, args.value],
-    { safe: args.safe, privateKey: args.privateKey },
-    args.config,
-    args.rpcUrl,
-    deps,
-  );
-  return { state: 'written' };
+): Promise<{ state: WriteState; safeTxs?: import('../core/author-records').RecordsCall[] }> {
+  return writeAuthorRecord({ ...args, key: WORKS_KEY }, deps);
 }
 
 /** The note's title, trimmed and non-empty, refused before any record write. */
@@ -474,7 +449,7 @@ export const worksRemove: StoreCommandSpec = {
   summary: 'Drop a work by genesis or note path, or one publication pair, from the works list.',
   params: '<genesis|note>',
   detail:
-    "Takes either the 0x genesis from `s2s works list --json`, or a note path whose frontmatter carries `genesis`; a directory resolves to its collection manifest. Removes every entry for that genesis, or only the entry for --publication. A note with no genesis is refused before anything is read from or written to the chain.",
+    'Takes either the 0x genesis from `s2s works list --json`, or a note path whose frontmatter carries `genesis`; a directory resolves to its collection manifest. Removes every entry for that genesis, or only the entry for --publication. A note with no genesis is refused before anything is read from or written to the chain.',
   flags: {
     publication: {
       type: 'string',

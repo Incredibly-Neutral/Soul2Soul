@@ -39,10 +39,14 @@ import {
   findPublicationCommand,
   findPublicationStoreCommand,
   findSignerCommand,
+  findTreeCommand,
+  findTreeStoreCommand,
   draftsHelpEntries,
   publicationHelpEntries,
   resolveWorksAction,
   signerHelpEntries,
+  treeHelpEntries,
+  treeUnknownActionMessage,
   worksHelpEntries,
   worksUnknownActionMessage,
   worksRead,
@@ -64,6 +68,7 @@ Groups:
   author        Author identities + content actions (new/switch/list/rm, upload, publish)
   drafts        The drafts log on the author Safe (list what has been appended)
   works         The author's curated list of published works
+  tree          The author tree: add notes to a branch collection, show the tree
   signer        Add or rotate a key on a Safe, list the queue, confirm a proposal
   publication   Create publications (alias: pub)
   config        Manage CLI settings (bring-your-own RPC, Kubo, keys)
@@ -83,7 +88,7 @@ Global flags:
   --version                         print the CLI version
   -v, --manifest-version <version>  force the manifest document this run uses for every action CID
 
-Run "s2s author --help", "s2s drafts --help", "s2s works --help", "s2s signer --help" or "s2s publication --help" for the actions.`;
+Run "s2s author --help", "s2s drafts --help", "s2s works --help", "s2s tree --help", "s2s signer --help" or "s2s publication --help" for the actions.`;
 
 /** Set in `main`; the failure handler prints in the same mode the run chose. */
 let jsonMode = false;
@@ -122,6 +127,12 @@ const draftsHelp = (): string =>
   groupHelp(draftsHelpEntries, 'drafts', 'the drafts log on the author Safe');
 const worksHelp = (): string =>
   groupHelp(worksHelpEntries, 'works', "the author's curated list of published works");
+const treeHelp = (): string =>
+  groupHelp(
+    treeHelpEntries,
+    'tree',
+    'the author tree: upload notes into a branch collection, show the tree',
+  );
 
 /**
  * Resolve, describe and run one command that needs a `CliContext`. The two
@@ -334,6 +345,54 @@ async function main(argv: string[]): Promise<number> {
     });
   }
 
+  // `tree show` reads the pointer record and resolves the tree through the IPFS
+  // read path, so it needs no context build; `tree add` uploads and encrypts and
+  // goes through runContextCommand. `s2s tree` with no action prints help.
+  if (group === 'tree') {
+    const help = treeHelp();
+    if (!action) {
+      out.result({ help }, help);
+      return 0;
+    }
+    const resolved = (() => {
+      const store = findTreeStoreCommand(action);
+      if (store) return { kind: 'store' as const, command: store };
+      const content = findTreeCommand(action);
+      if (content) return { kind: 'content' as const, command: content };
+      return undefined;
+    })();
+    if (!resolved) {
+      throw new UsageError(treeUnknownActionMessage(action));
+    }
+    const command = resolved.command;
+    const text = commandHelp(
+      'tree',
+      command.name,
+      command.summary,
+      command.flags,
+      command.params,
+      command.detail,
+    );
+    if (wantHelp) {
+      out.result({ help: text }, text);
+      return 0;
+    }
+    if (resolved.kind === 'store') {
+      const parsed = parseCommandArgs(argv, resolved.command.flags);
+      await prepareGateway(out);
+      await resolved.command.run(out, {
+        flags: parsed.flags,
+        positionals: parsed.positionals.slice(2),
+      });
+      return 0;
+    }
+    return runContextCommand(out, resolved.command, argv, {
+      group: 'tree',
+      offset: 2,
+      wantHelp,
+    });
+  }
+
   // The five content verbs answer without the `author` prefix. Exact names
   // only, so a typo falls through to the unknown-group error rather than being
   // prefix-matched. Both forms resolve to the same command and the same run
@@ -348,7 +407,7 @@ async function main(argv: string[]): Promise<number> {
 
   if (group !== 'author' && group !== 'publication' && group !== 'drafts') {
     throw new UsageError(
-      `unknown command group '${group}' — expected 'author', 'drafts', 'works', 'signer', 'publication', 'config', 'support', or 'setup'`,
+      `unknown command group '${group}' — expected 'author', 'drafts', 'works', 'tree', 'signer', 'publication', 'config', 'support', or 'setup'`,
     );
   }
 

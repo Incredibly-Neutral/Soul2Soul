@@ -5,13 +5,13 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
-import { COLLECTION_MANIFEST_FILENAME, parseMarkdownNote, S2S_ENS_SUFFIX } from '@s2s/soul2soul-shared';
+import { COLLECTION_MANIFEST_FILENAME, parseMarkdownNote } from '@s2s/soul2soul-shared';
 
 import { flagString, type ParsedArgs } from '../lib/args';
 import { UsageError } from '../lib/errors';
 import type { RenderOutcome } from '../core/author';
 import type { CliContext } from '../core/context';
-import { readPublications } from '../core/publications';
+import { frontmatterPublication, readPublications } from '../core/publications';
 
 /**
  * The publication name: the `--name` flag, or the publications store's single
@@ -60,36 +60,6 @@ export function requireNotePath(args: ParsedArgs): string {
     throw new UsageError(`note file not found: ${notePath}`);
   }
   return target;
-}
-
-/**
- * The first usable entry of the frontmatter `publications` key: a YAML
- * sequence of strings or a single string. Entries are trimmed and lowercased;
- * blanks and non-strings are skipped. A dot-free entry is a bare subdomain and
- * gains the s2s ENS suffix. An entry under `.soul2soul.eth` is kept only when
- * exactly one non-empty, dot-free, whitespace-free label precedes the suffix:
- * a deeper name would lose everything but its leftmost label in the ENS lookup.
- * A dot-free entry is likewise refused when it contains whitespace. Any other
- * dotted name is refused. This normalisation is CLI policy, not shared policy.
- */
-function frontmatterPublication(value: unknown): string | undefined {
-  const entries = Array.isArray(value) ? value : [value];
-  for (const entry of entries) {
-    if (typeof entry !== 'string') continue;
-    const trimmed = entry.trim();
-    if (trimmed === '') continue;
-    const name = trimmed.toLowerCase();
-    if (name.endsWith(S2S_ENS_SUFFIX)) {
-      const label = name.slice(0, -S2S_ENS_SUFFIX.length);
-      if (label !== '' && !label.includes('.') && !/\s/.test(label)) return name;
-    } else if (!name.includes('.') && !/\s/.test(name)) {
-      return name + S2S_ENS_SUFFIX;
-    }
-    throw new UsageError(
-      `invalid publications entry "${trimmed}": use a bare subdomain or exactly one label under ${S2S_ENS_SUFFIX}`,
-    );
-  }
-  return undefined;
 }
 
 /**
