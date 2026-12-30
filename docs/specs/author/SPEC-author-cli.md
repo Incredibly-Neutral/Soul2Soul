@@ -169,7 +169,9 @@ and the leaf goes under every collection whose `mapping.templateConfig[].collect
 filters match the item. The automatic write is fail-open: a missing records module,
 unreadable config, no matching collection, malformed tree, pending-safe multisig or write
 failure warns and never fails an offer that already landed. `upload` and `preview` never
-write the tree; `s2s tree add` stays for manual branches and drafts.
+write the tree; `s2s tree add` stays for manual branches and drafts. On `publish` the
+tree write runs before the render. The write's outcome is the optional `tree` field on
+the `--json` result; its warnings go to stderr.
 
 **`upload` does not resolve the publication on-chain.** The publication contributes only its
 name (the `subdomain` label of the ENS name, derived locally), so an upload succeeds for a
@@ -1760,11 +1762,14 @@ Draft = { module: string;          // the drafts module the Safe sent append to
   draft: Draft }          // the append; no top-level txHash, because it makes no offer
 
 // s2s author offer <note> [--cid <cid>] [--publication <ens>] [--json] — drafts append, on-chain offer, then automatic tree write
-// The automatic tree write adds no fields to offer --json; its warnings go to stderr.
+// tree is present when the automatic write ended written or pending-safe; warnings go to stderr.
 { action: 'offer'; note: string; publication: string; subdomain: string;
   objectId: string; cid: string; txHash: string;
   ipfsUrl: string; gatewayUrl: string;
-  draft: Draft }
+  draft: Draft;
+  tree?: { branch: string; collections: string[]; key: string; root: string;
+    updated: string; state: 'written' | 'pending-safe';
+    safeTxs?: { to: string; data: string }[] } }
 
 // s2s author preview <note> [--publication <ens>] [--json]    — ipfs + render of the publication's current version (no offer, no append)
 { action: 'preview'; note: string; publication: string; subdomain: string;
@@ -1772,10 +1777,13 @@ Draft = { module: string;          // the drafts module the Safe sent append to
   render?: { cid: string; path: string; previewUrl: string } }
 
 // s2s author publish <note> [--publication <ens>] [--json]    — all-in-one: upload + append + offer + automatic tree write + render + pins
-// The automatic tree write adds no fields to publish --json; its warnings go to stderr.
+// tree is present when the automatic write ended written or pending-safe; warnings go to stderr.
 { action: 'publish'; note: string; publication: string; subdomain: string;
   objectId: string; cid: string; txHash: string;
   draft: Draft;
+  tree?: { branch: string; collections: string[]; key: string; root: string;
+    updated: string; state: 'written' | 'pending-safe';
+    safeTxs?: { to: string; data: string }[] };
   render?: { cid: string; path: string; previewUrl: string; prodUrl: string } }
 
 // s2s author revoke <note> [--publication <ens>] [--json]     — on-chain retract + remove re-render
@@ -1803,6 +1811,7 @@ Shared field meanings:
 | `render` | Render descriptor: `cid` (render CID), `path`, `previewUrl`, `prodUrl`. |
 | `frontmatterWritten` | True when upload changed the note's frontmatter (`genesis`/`author`/`creation_date` on first publish, `slug` on a real write when the note has no non-empty string one and the derived slug is non-empty, `cid`, `modified_date` and `encrypted` always). |
 | `draft` | The drafts append: `module`, `genesis`, `cid`, `versionCount`, `txHash`. On `upload`, `offer` and `publish`; absent on `preview`, which records no version. |
+| `tree` | The automatic tree write on `offer` and `publish`: `branch`, matched `collections`, leaf `key`, new `root`, `updated`, and `state` (`written` or `pending-safe`, with `safeTxs` when pending). Present only when the write ends written or pending-safe; a fail-open warning goes to stderr and omits the field. |
 
 `ipfsUrl`/`gatewayUrl` are **additive scalars** on `upload` and `offer` — existing keys are unchanged, so
 hosts that read the result as an open shape need no change: the Neovim plugin formats known fields,

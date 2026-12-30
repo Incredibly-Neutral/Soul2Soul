@@ -178,19 +178,30 @@ through the gateway. It takes the collection entries from
 `mapping.templateConfig[].collections` and matches the offered item against each
 collection's `filters` with the press filter semantics: every filter object must match,
 a value matches by scalar equality or array inclusion, and absent or empty filters
-match every item. A slug declared more than once is included when any matching
-declaration matches. The branch is the publication name; the leaf key is the note slug,
-or the genesis when the slug is blank; the leaf carries the offered item's genesis and
-CID. The item is added under every matching collection slug.
+match every item. Collection membership is the union across every
+`mapping.templateConfig[]` entry: the tree branch has one collection per slug, while
+press resolves each template's collections separately. A slug declared more than once
+is included when any matching declaration matches. The branch is the publication name;
+the leaf key is the note slug, or the genesis when the slug is blank; the leaf carries
+the offered item's genesis and CID. The item is added under every matching collection
+slug.
+
+A malformed filter set is refused and reduces to the fail-open warning: `filters` that
+is not an array, a filter entry that is not an object, or a filter on `label` (press
+also refuses label filters). For an encrypted stored item on `offer --cid`, `title`,
+`slug` and `custom` in the matching view come from the current note because the stored
+body is ciphertext. Membership affects only tree placement, not gates or integrity.
 
 The existing `tree` record is read, merged and preserved: other branches, collections
 and leaves stay as they are. Tree nodes are pinned through the same durability helper as
-`tree add`, and the record is written with the same read-back proof.
+`tree add`; non-drafts branches attribute pins to the branch name, and drafts to the
+offered publication. The record is written with the same read-back proof. `publish`
+writes the tree before its render.
 
 The automatic write is fail-open. A missing records module, a missing or unreadable
-config, no matching collection, a malformed tree record, a pending-safe multisig or a
-write failure warns on stderr and never fails an offer that already landed. Pending-safe
-sends nothing. The offer's own success point is unchanged.
+config, malformed filters, no matching collection, a malformed tree record, a
+pending-safe multisig or a write failure warns on stderr and never fails an offer that
+already landed. Pending-safe sends nothing. The offer's own success point is unchanged.
 
 ## Commands
 
