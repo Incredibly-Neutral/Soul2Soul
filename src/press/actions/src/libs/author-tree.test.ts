@@ -47,7 +47,7 @@ const mockChain = (options: ChainOptions = {}): void => {
   const recordsModules = (options.recordsModules ?? [RECORDS_MODULE]).map((value) =>
     value.toLowerCase(),
   );
-  vi.mocked(evmRead).mockImplementation((async (
+  vi.mocked(evmRead).mockImplementation(((
     _chain: string,
     target: string,
     _abi: unknown,
@@ -55,23 +55,26 @@ const mockChain = (options: ChainOptions = {}): void => {
     args: unknown[],
   ): Promise<unknown> => {
     if (method === 'getModulesPaginated') {
-      if (options.failModules) throw new Error('rpc down');
-      return [enabled, END];
+      if (options.failModules) return Promise.reject(new Error('rpc down'));
+      return Promise.resolve([enabled, END]);
     }
     if (method === 'supportsInterface') {
-      if (options.supportsThrows?.includes(target)) throw new Error('reverted');
-      return (
-        args[0] === S2S_RECORDS_MODULE_INTERFACE_ID && recordsModules.includes(target.toLowerCase())
+      if (options.supportsThrows?.includes(target)) {
+        return Promise.reject(new Error('reverted'));
+      }
+      return Promise.resolve(
+        args[0] === S2S_RECORDS_MODULE_INTERFACE_ID &&
+          recordsModules.includes(target.toLowerCase()),
       );
     }
     if (method === 'getRecord') {
-      if (options.failRecord) throw new Error('KeyNotFound');
+      if (options.failRecord) return Promise.reject(new Error('KeyNotFound'));
       if (target.toLowerCase() !== RECORDS_MODULE.toLowerCase()) {
-        throw new Error(`unexpected record module ${target}`);
+        return Promise.reject(new Error(`unexpected record module ${target}`));
       }
-      return options.record ?? null;
+      return Promise.resolve(options.record ?? null);
     }
-    throw new Error(`unexpected evmRead: ${method}`);
+    return Promise.reject(new Error(`unexpected evmRead: ${method}`));
   }) as never);
 };
 
@@ -97,7 +100,7 @@ const buildFixture = async (
   const publication = options.publication ?? PUBLICATION;
   const store = dagCborNodeStore();
   const items = requested.map((item, index) => {
-    const text = item.text ?? JSON.stringify({ title: `title-${index}` });
+    const text = item.text ?? JSON.stringify({ title: `title-${String(index)}` });
     const bytes = new TextEncoder().encode(text);
     const cid = item.cid ?? cidForBlock(bytes, 0x55);
     return { key: item.key, genesis: item.genesis, cid, text, bytes };
@@ -147,7 +150,7 @@ const respondWithCar = (bytes: Uint8Array): void => {
     ok: true,
     status: 200,
     statusText: 'OK',
-    arrayBuffer: async () => arrayBufferOf(bytes),
+    arrayBuffer: () => Promise.resolve(arrayBufferOf(bytes)),
   });
 };
 
@@ -296,7 +299,7 @@ describe('createAuthorTreeLoader — tree record and branch selection', () => {
     const recordWithoutPub = JSON.parse(fixture.record) as {
       branches: Record<string, string>;
     };
-    delete recordWithoutPub.branches[PUBLICATION];
+    recordWithoutPub.branches = {};
     mockChain({ record: JSON.stringify(recordWithoutPub) });
     expect(await createAuthorTreeLoader(PUBLICATION, GATEWAY, RPCS)(entry)).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
@@ -324,8 +327,10 @@ describe('createAuthorTreeLoader — CAR item reads', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(
       `${GATEWAY}/api/v0/dag/export?arg=${fixture.branchCid}`,
-      expect.objectContaining({ method: 'POST', signal: expect.anything() }),
+      expect.objectContaining({ method: 'POST' }),
     );
+    const init = fetchMock.mock.calls[0]?.[1] as { signal?: AbortSignal } | undefined;
+    expect(init?.signal).toBeDefined();
   });
 
   it('loads one branch CAR and resolves modules once for multiple entries', async () => {
@@ -373,7 +378,7 @@ describe('createAuthorTreeLoader — CAR item reads', () => {
   it('falls back to catFile when the CAR export or CAR parse fails, and caches the negative load', async () => {
     const fixture = await buildFixture([{ key: 'k1', genesis: GENESIS, text: '{"tree":true}' }]);
     mockChain({ record: fixture.record });
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     fetchMock.mockResolvedValue({ ok: false, status: 502, statusText: 'Bad Gateway' });
     const loader = createAuthorTreeLoader(PUBLICATION, GATEWAY, RPCS);
@@ -387,7 +392,7 @@ describe('createAuthorTreeLoader — CAR item reads', () => {
       ok: true,
       status: 200,
       statusText: 'OK',
-      arrayBuffer: async () => arrayBufferOf(new TextEncoder().encode('garbage-car')),
+      arrayBuffer: () => Promise.resolve(arrayBufferOf(new TextEncoder().encode('garbage-car'))),
     });
     const parseLoader = createAuthorTreeLoader(PUBLICATION, GATEWAY, RPCS);
     expect(await readItemTextWithFallback(entry, GATEWAY, parseLoader)).toBe('{"from":"cat"}');
@@ -395,6 +400,24 @@ describe('createAuthorTreeLoader — CAR item reads', () => {
     const warnings = warn.mock.calls.map((call) => String(call[0])).join(' ');
     expect(warnings).not.toContain(GATEWAY);
     warn.mockRestore();
+  });
+
+  it('decodes item text without TextDecoder', async () => {
+    const fixture = await buildFixture([
+      { key: 'k1', genesis: GENESIS, text: '{"title":"caf\u00e9"}' },
+    ]);
+    mockChain({ record: fixture.record });
+    respondWithCar(fixture.carBytes);
+
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'TextDecoder');
+    try {
+      Object.defineProperty(globalThis, 'TextDecoder', { configurable: true, value: undefined });
+      const loader = createAuthorTreeLoader(PUBLICATION, GATEWAY, RPCS);
+      expect(await loader(entryFor(fixture.items[0]))).toBe(fixture.items[0].text);
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, 'TextDecoder', descriptor);
+      else Reflect.deleteProperty(globalThis, 'TextDecoder');
+    }
   });
 
   it('falls back to catFile when the item block is absent from the CAR', async () => {
@@ -416,14 +439,16 @@ describe('readItemTextWithFallback', () => {
     const entry: TreeItemEntry = { genesis: GENESIS, author: SAFE, cid: 'bafycid' };
 
     expect(await readItemTextWithFallback(entry, GATEWAY)).toBe('{"from":"cat"}');
-    expect(await readItemTextWithFallback(entry, GATEWAY, async () => null)).toBe('{"from":"cat"}');
-    expect(
-      await readItemTextWithFallback(entry, GATEWAY, async () => {
-        throw new Error('loader failed');
-      }),
-    ).toBe('{"from":"cat"}');
-    expect(await readItemTextWithFallback(entry, GATEWAY, async () => '{"preloaded":true}')).toBe(
-      '{"preloaded":true}',
+    expect(await readItemTextWithFallback(entry, GATEWAY, () => Promise.resolve(null))).toBe(
+      '{"from":"cat"}',
     );
+    expect(
+      await readItemTextWithFallback(entry, GATEWAY, () =>
+        Promise.reject(new Error('loader failed')),
+      ),
+    ).toBe('{"from":"cat"}');
+    expect(
+      await readItemTextWithFallback(entry, GATEWAY, () => Promise.resolve('{"preloaded":true}')),
+    ).toBe('{"preloaded":true}');
   });
 });

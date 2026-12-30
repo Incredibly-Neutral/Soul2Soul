@@ -87,6 +87,60 @@ const errorSummary = (error: unknown): string =>
 const validCidString = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() !== '' && !/\s/.test(value);
 
+interface Utf8Decoder {
+  decode(bytes: Uint8Array): string;
+}
+
+let utf8Decoder: Utf8Decoder | undefined;
+
+function decodeUtf8Fallback(bytes: Uint8Array): string {
+  const out: string[] = [];
+  let i = 0;
+  const continuation = (min: number, max: number): number => {
+    if (i >= bytes.length) throw new Error('invalid UTF-8 in author tree item');
+    const byte = bytes[i++];
+    if (byte < min || byte > max) throw new Error('invalid UTF-8 in author tree item');
+    return byte;
+  };
+  while (i < bytes.length) {
+    const b0 = bytes[i++];
+    if (b0 < 0x80) {
+      out.push(String.fromCharCode(b0));
+      continue;
+    }
+    let codePoint: number;
+    if (b0 >= 0xc2 && b0 <= 0xdf) {
+      const b1 = continuation(0x80, 0xbf);
+      codePoint = ((b0 & 0x1f) << 6) | (b1 & 0x3f);
+    } else if (b0 >= 0xe0 && b0 <= 0xef) {
+      const b1 = continuation(b0 === 0xe0 ? 0xa0 : 0x80, b0 === 0xed ? 0x9f : 0xbf);
+      const b2 = continuation(0x80, 0xbf);
+      codePoint = ((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f);
+    } else if (b0 >= 0xf0 && b0 <= 0xf4) {
+      const b1 = continuation(b0 === 0xf0 ? 0x90 : 0x80, b0 === 0xf4 ? 0x8f : 0xbf);
+      const b2 = continuation(0x80, 0xbf);
+      const b3 = continuation(0x80, 0xbf);
+      codePoint = ((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f);
+    } else {
+      throw new Error('invalid UTF-8 in author tree item');
+    }
+    out.push(String.fromCodePoint(codePoint));
+  }
+  return out.join('');
+}
+
+function decodeItemUtf8(bytes: Uint8Array): string {
+  if (typeof TextDecoder !== 'undefined') {
+    utf8Decoder ??= new TextDecoder('utf-8', { fatal: true });
+    try {
+      return utf8Decoder.decode(bytes);
+    } catch {
+      throw new Error('invalid UTF-8 in author tree item');
+    }
+  }
+  return decodeUtf8Fallback(bytes);
+}
+
 function parseTreeRecord(raw: unknown): AuthorTreeRecord | null {
   if (typeof raw !== 'string' || raw.trim() === '') return null;
   let parsed: unknown;
@@ -149,7 +203,7 @@ export function createAuthorTreeLoader(
       const enabled: string[] = [];
       let cursor: unknown = SENTINEL;
       for (let page = 0; page < MAX_PAGES; page++) {
-        const raw = await evmRead(
+        const raw: unknown = await evmRead(
           'L2',
           safe,
           GET_MODULES_ABI,
@@ -212,7 +266,7 @@ export function createAuthorTreeLoader(
         const module = await moduleFor(safe);
         if (!module) return null;
         try {
-          const raw = await evmRead(
+          const raw: unknown = await evmRead(
             'L2',
             module,
             GET_RECORD_ABI,
@@ -270,7 +324,7 @@ export function createAuthorTreeLoader(
     return pending;
   };
 
-  return async (entry: TreeItemEntry): Promise<string | null> => {
+  return async (entry: TreeItemEntry | null | undefined): Promise<string | null> => {
     try {
       if (
         !entry ||
@@ -304,7 +358,7 @@ export function createAuthorTreeLoader(
 
       if (!branch.block(itemCid)) return null;
       const bytes = decodeContentItemLeaf(branch.blocks, itemCid);
-      return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      return decodeItemUtf8(bytes);
     } catch (error) {
       warnOnce(
         `item:${String(entry?.author).toLowerCase()}:${String(entry?.genesis)}:${String(entry?.cid)}`,

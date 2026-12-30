@@ -627,22 +627,27 @@ describe('optional author-tree item text', () => {
     const deals = [0, 1, 2].map((i) => ({
       genesis: '0x' + String(i + 1).repeat(64),
       author: '0xauthor',
-      cid: `bafy${i}`,
+      cid: `bafy${String(i)}`,
       timestamp: 1700000000,
     }));
-    vi.mocked(evmRead).mockImplementation(((_chain: unknown, _module: unknown, _abi: unknown, method: string) => {
+    vi.mocked(evmRead).mockImplementation(((
+      _chain: unknown,
+      _module: unknown,
+      _abi: unknown,
+      method: string,
+    ) => {
       if (method === 'getAgreements') return Promise.resolve(deals);
       if (method === 'getLatestObjectId') return Promise.resolve('0x' + '00'.repeat(32));
-      return Promise.reject(new Error(`unexpected chain read: ${String(method)}`));
+      return Promise.reject(new Error(`unexpected chain read: ${method}`));
     }) as never);
     vi.mocked(catFile).mockResolvedValue(JSON.stringify(mkItem()));
-    const loader = vi.fn(async () => JSON.stringify(mkItem()));
+    const loader = vi.fn(() => Promise.resolve(JSON.stringify(mkItem())));
 
     const { bodies } = await fetchByPublicationWithSkips(
       PUBLICATION_MODULE,
       [],
       GATEWAY,
-      loader as never,
+      loader,
     );
     expect(bodies).toHaveLength(3);
     expect(loader).not.toHaveBeenCalled();
@@ -653,24 +658,29 @@ describe('optional author-tree item text', () => {
     const deals = [0, 1, 2, 3].map((i) => ({
       genesis: '0x' + String(i + 1).repeat(64),
       author: '0xauthor',
-      cid: `bafy${i}`,
+      cid: `bafy${String(i)}`,
       timestamp: 1700000000,
     }));
-    vi.mocked(evmRead).mockImplementation(((_chain: unknown, _module: unknown, _abi: unknown, method: string) => {
+    vi.mocked(evmRead).mockImplementation(((
+      _chain: unknown,
+      _module: unknown,
+      _abi: unknown,
+      method: string,
+    ) => {
       if (method === 'getAgreements') return Promise.resolve(deals);
       if (method === 'getLatestObjectId') return Promise.resolve('0x' + '00'.repeat(32));
-      return Promise.reject(new Error(`unexpected chain read: ${String(method)}`));
+      return Promise.reject(new Error(`unexpected chain read: ${method}`));
     }) as never);
     vi.mocked(catFile).mockResolvedValue(JSON.stringify(mkItem()));
-    const loader = vi.fn(async (entry: { cid: string }) =>
-      entry.cid === 'bafy3' ? null : JSON.stringify(mkItem()),
+    const loader = vi.fn((entry: { cid: string }) =>
+      Promise.resolve(entry.cid === 'bafy3' ? null : JSON.stringify(mkItem())),
     );
 
     const { bodies, skips } = await fetchByPublicationWithSkips(
       PUBLICATION_MODULE,
       [],
       GATEWAY,
-      loader as never,
+      loader,
     );
     expect(bodies).toHaveLength(4);
     expect(skips).toEqual([]);

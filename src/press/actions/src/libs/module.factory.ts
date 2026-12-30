@@ -657,13 +657,14 @@ const readPublicationItems = async (
   const anchors = await Promise.all(
     entries.map((entry) => latestObjectId(entry.genesis, publicationModule, rpcs)),
   );
-  const useLoader = loader !== undefined && entries.length >= AUTHOR_TREE_MIN_ENTRIES;
+  const activeLoader =
+    loader !== undefined && entries.length >= AUTHOR_TREE_MIN_ENTRIES ? loader : undefined;
   const reads = await Promise.all(
     entries.map(async (entry, i) => {
       let itemText: string | undefined;
-      if (useLoader && loader) {
+      if (activeLoader) {
         try {
-          const text = await loader(entry);
+          const text = await activeLoader(entry);
           if (typeof text === 'string') itemText = text;
         } catch {
           itemText = undefined;

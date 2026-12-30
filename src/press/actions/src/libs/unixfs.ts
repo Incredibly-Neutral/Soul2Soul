@@ -7,41 +7,30 @@
 // multi-chunk files whose PBNode links reference further dag-pb or raw blocks.
 // ============================================================================
 
-import { parseCidBytes, parseCidString } from '@s2s/soul2soul-shared/lit-actions';
+import {
+  parseCidBytes,
+  parseCidString,
+  readUnsignedVarint,
+} from '@s2s/soul2soul-shared/lit-actions';
 
 const RAW_CODEC = 0x55;
 const DAG_PB_CODEC = 0x70;
 
 const UNIXFS_FILE = 2;
 
-function readVarint(bytes: Uint8Array, offset: number, what: string): [number, number] {
-  let value = 0;
-  let scale = 1;
-  let pos = offset;
-  for (let i = 0; i < 10; i++) {
-    if (pos >= bytes.length) throw new Error(`truncated ${what}`);
-    const byte = bytes[pos++];
-    value += (byte & 0x7f) * scale;
-    if (value > Number.MAX_SAFE_INTEGER) throw new Error(`${what} exceeds safe integer range`);
-    if ((byte & 0x80) === 0) return [value, pos];
-    scale *= 128;
-  }
-  throw new Error(`${what} too long`);
-}
-
 function readLengthDelimited(
   bytes: Uint8Array,
   offset: number,
   what: string,
 ): [Uint8Array, number] {
-  const [length, start] = readVarint(bytes, offset, `${what} length`);
+  const [length, start] = readUnsignedVarint(bytes, offset, `${what} length`);
   if (start + length > bytes.length) throw new Error(`truncated ${what}`);
   return [bytes.slice(start, start + length), start + length];
 }
 
 function skipField(bytes: Uint8Array, offset: number, wire: number, what: string): number {
   if (wire === 0) {
-    const [, next] = readVarint(bytes, offset, what);
+    const [, next] = readUnsignedVarint(bytes, offset, what);
     return next;
   }
   if (wire === 1) {
@@ -63,7 +52,7 @@ function parseLinkCid(link: Uint8Array): string {
   let offset = 0;
   let hash: Uint8Array | undefined;
   while (offset < link.length) {
-    const [tag, afterTag] = readVarint(link, offset, 'PBLink field');
+    const [tag, afterTag] = readUnsignedVarint(link, offset, 'PBLink field');
     const field = Math.floor(tag / 8);
     const wire = tag & 7;
     if (field === 0) throw new Error('malformed PBLink: field number 0');
@@ -91,12 +80,12 @@ function parseUnixfsData(data: Uint8Array): { type: number; data: Uint8Array | u
   let type: number | undefined;
   let payload: Uint8Array | undefined;
   while (offset < data.length) {
-    const [tag, afterTag] = readVarint(data, offset, 'UnixFS Data field');
+    const [tag, afterTag] = readUnsignedVarint(data, offset, 'UnixFS Data field');
     const field = Math.floor(tag / 8);
     const wire = tag & 7;
     if (field === 0) throw new Error('malformed UnixFS Data: field number 0');
     if (field === 1 && wire === 0) {
-      const [value, next] = readVarint(data, afterTag, 'UnixFS Data Type');
+      const [value, next] = readUnsignedVarint(data, afterTag, 'UnixFS Data Type');
       type = value;
       offset = next;
     } else if (field === 2 && wire === 2) {
@@ -133,7 +122,7 @@ function decodeDagPbFile(
   const links: string[] = [];
 
   while (offset < block.length) {
-    const [tag, afterTag] = readVarint(block, offset, 'PBNode field');
+    const [tag, afterTag] = readUnsignedVarint(block, offset, 'PBNode field');
     const field = Math.floor(tag / 8);
     const wire = tag & 7;
     if (field === 0) throw new Error('malformed PBNode: field number 0');

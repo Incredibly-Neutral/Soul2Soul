@@ -199,7 +199,7 @@ async function main(input: MaintainCacheInput): Promise<ActionResult<MaintainCac
         let item: unknown;
         try {
           const text = useTree
-            ? await readItemTextWithFallback(entry, gateway!, treeLoader)
+            ? await readItemTextWithFallback(entry, gateway ?? '', treeLoader)
             : await catFile(gateway!, entry.cid);
           item = JSON.parse(text);
         } catch (e) {

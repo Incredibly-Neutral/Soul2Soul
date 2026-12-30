@@ -135,6 +135,15 @@ describe('decodeContentItemLeaf', () => {
     expect(() => decodeContentItemLeaf(blocks, malformedCid)).toThrow(/malformed|truncated/);
   });
 
+  it('refuses a non-minimal varint encoding', () => {
+    const blocks = new Map<string, Uint8Array>();
+    const node = pbNode(unixfsData(2, new TextEncoder().encode('x')));
+    const nonMinimal = concat(new Uint8Array([0x8a, 0x00]), node.slice(1));
+    const cid = cidOf(nonMinimal, DAG_PB);
+    blocks.set(cid, nonMinimal);
+    expect(() => decodeContentItemLeaf(blocks, cid)).toThrow(/non-minimal varint/);
+  });
+
   it('refuses a cycle and a missing child block', () => {
     const blocks = new Map<string, Uint8Array>();
     const selfCid = cidFromDigest(DAG_PB, new Uint8Array(32).fill(7)).toString();

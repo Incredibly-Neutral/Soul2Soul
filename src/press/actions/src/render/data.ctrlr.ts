@@ -735,7 +735,7 @@ const fetchCollectionsFromArchive = async (
       let item: unknown;
       try {
         const text = driftLoader
-          ? await readItemTextWithFallback(entry, gateway!, driftLoader)
+          ? await readItemTextWithFallback(entry, gateway ?? '', driftLoader)
           : await catFile(gateway!, entry.cid);
         item = JSON.parse(text);
       } catch (e) {
