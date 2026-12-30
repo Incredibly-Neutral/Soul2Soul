@@ -575,8 +575,11 @@ const processHelpers = (text: string, context: TemplateData): string => {
     if (!helper) return match;
 
     try {
-      // Split args and resolve context values
-      const resolvedArgs: any = args.split(" ").map((arg) => {
+      // Split args and resolve context values. Quoted arguments may contain
+      // spaces (e.g. {{formatDate date "D MMM YYYY"}}), so tokenize quotes as
+      // one argument instead of splitting on every space.
+      const tokens = args.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [];
+      const resolvedArgs: any = tokens.map((arg) => {
         const trimmed = arg.trim();
         if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
           return trimmed.slice(1, -1);

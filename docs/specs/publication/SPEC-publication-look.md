@@ -120,6 +120,15 @@ Handlebars, compiled once per render, with the engine's own limitations:
   `{{#name}}…{{/name}}` is **silently skipped**. Publication-supplied helper code is impossible, not
   missing: `eval`/`new Function` are CSP-blocked in the enclave, dynamic `import()` is rejected by Lit's
   bundler, and per-publication action builds were rejected by decision.
+- **`formatDate(date, formatOrLocale?, locale?)` is dayjs-based.** The second argument is either a
+  dayjs token pattern (`"D MMM"` → `13 Oct`, `"D MMM YYYY"` → `8 Apr 2026`) or, for backward
+  compatibility, omitted or a locale code (`"en"`, `"nl"`), which keeps the legacy numeric date
+  (`en`: `10/13/2026`, `nl`: `13-10-2026`). A pattern may take an optional third locale argument
+  (`en` and `nl` are supported; unknown locales fall back to `en`); adding a locale needs one static
+  import of its dayjs locale file in `handlebars-helpers.ts`. Dates are parsed as unix seconds
+  (number or digit string), milliseconds or ISO strings and formatted in UTC so output is
+  deterministic in the enclave. `formatDateAsMonthYear` renders the long month and year through the
+  same path, locale-aware.
 - **Content transforms run before the template does.** `transformContent` (in the action, not the repo)
   rewrites `<!-- section class="aside">…<!-- /section>` into `<section class="aside">…</section>` on the
   decrypted plaintext, so stored content stays raw and a transform change needs only a re-render.

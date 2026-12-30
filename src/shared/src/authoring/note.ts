@@ -179,7 +179,7 @@ export function extractTitleAndBase(raw: string): {
 
   const baseRegex = /!\[\[(.*?)\.base(\.md)?\]\]/g;
   content = content.replace(baseRegex, '');
-  content = content.replace(/^\n+/, '');
+  content = content.replace(/^\s+/, '');
 
   let title: string | undefined;
   if (content.startsWith('# ')) {

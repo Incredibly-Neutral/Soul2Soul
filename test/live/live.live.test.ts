@@ -12,6 +12,8 @@
 // every command below spawns the installed `s2s` (S2S_BIN, else on PATH).
 // ============================================================================
 
+import { readFileSync, writeFileSync } from 'node:fs';
+
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -103,6 +105,41 @@ describe.skipIf(!LIVE)('live: publish, offer, accept, and revoke against a publi
       ).toBe(true);
       await assertPagePresent(live, render.cid, note, watched, { timeoutMs: 30_000 });
 
+      // A slug rename appends a new version to the same genesis. The render
+      // action returns the old page with `replacedBy` = genesis, and update
+      // removes it in the same call that writes the new path.
+      const renamedSlug = `live-renamed-listed-${live.runId}`;
+      const noteText = readFileSync(note.path, 'utf8');
+      writeFileSync(note.path, noteText.replace(/^slug: .*$/m, `slug: ${renamedSlug}`), 'utf8');
+      const renamedNote = { ...note, slug: renamedSlug };
+
+      switchAuthor(live, live.listed.name);
+      const renameRun = runCli(live, [
+        'author',
+        'publish',
+        note.path,
+        '--publication',
+        live.publication,
+      ]);
+      const renamed = expectOk(renameRun, 'author publish (slug rename)') as PublishResult;
+      expect(renamed.objectId, formatRun(renameRun)).toBe(published.objectId);
+      const renamedRender = renamed.render;
+      if (!renamedRender) {
+        throw new Error(
+          `slug rename reported no render, so the old path cannot be checked\n${formatRun(renameRun)}`,
+        );
+      }
+      const renamedWatched = await assertPagePresent(live, renamedRender.cid, renamedNote, watched);
+
+      // Check the old path only: the title still appears on the home listing
+      // under the new slug, and the new slug is not a prefix of the old one.
+      await assertPageGone(
+        live,
+        renamedRender.cid,
+        { ...note, title: `gone-title-${live.runId}` },
+        watched,
+      );
+
       switchAuthor(live, live.listed.name);
       const revokeRun = runCli(live, [
         'author',
@@ -122,7 +159,7 @@ describe.skipIf(!LIVE)('live: publish, offer, accept, and revoke against a publi
         );
       }
 
-      await assertPageGone(live, newRoot, note, watched);
+      await assertPageGone(live, newRoot, renamedNote, renamedWatched);
     },
   );
 

@@ -80,7 +80,7 @@ export async function runFilecoinLeg<T>(
   options: RunFilecoinLegOptions = {},
 ): Promise<T> {
   const timeoutMs = options.timeoutMs ?? 120_000;
-  console.log(`[filecoin] ${label}: leg started`);
+  console.error(`[filecoin] ${label}: leg started`);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(
@@ -92,7 +92,7 @@ export async function runFilecoinLeg<T>(
     const res = await Promise.race([upload(), timeout]);
     clearTimeout(timer);
     const rootCid = (res as { rootCid?: string } | null | undefined)?.rootCid;
-    console.log(`[filecoin] ${label}: leg ok${rootCid ? `, rootCid=${rootCid}` : ''}`);
+    console.error(`[filecoin] ${label}: leg ok${rootCid ? `, rootCid=${rootCid}` : ''}`);
     return res;
   } catch (err) {
     clearTimeout(timer);

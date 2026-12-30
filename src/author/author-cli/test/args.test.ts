@@ -42,6 +42,15 @@ describe('parseCommandArgs', () => {
     expect(flags.publication).toBe('a.eth');
   });
 
+  it('maps a long alias onto the canonical flag', () => {
+    const { flags, positionals } = parseCommandArgs(
+      ['--pub', 'about.soul2soul.eth', 'note.md'],
+      { publication: { type: 'string', alias: 'pub', value: '<ens>', summary: 'target publication ENS' } },
+    );
+    expect(flags.publication).toBe('about.soul2soul.eth');
+    expect(positionals).toEqual(['note.md']);
+  });
+
   it('rejects an unknown flag instead of ignoring it', () => {
     expect(() => parseCommandArgs(['--publcation', 'a.eth'], PUBLISH_FLAGS)).toThrow(
       /unknown flag --publcation \(did you mean --publication\?\)/,
@@ -158,6 +167,13 @@ describe('help rendered from the spec', () => {
     expect(rows).toContain('-v, --manifest-version <version>');
     // the CLI-version boolean is a separate flag and keeps its own row
     expect(rows).toContain('--version');
+  });
+
+  it('renders a long alias with two dashes', () => {
+    const rows = flagRows({
+      publication: { type: 'string', alias: 'pub', value: '<ens>', summary: 'target' },
+    });
+    expect(rows).toContain('--pub, --publication <ens>');
   });
 });
 

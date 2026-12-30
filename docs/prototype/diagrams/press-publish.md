@@ -6,8 +6,8 @@ publications:
 genesis: "0x503a14ffbc18900c2dc7ebd30932d35da025d31417e4ce45ff21afda1fb10b62"
 author: "0x977F806D84667A205250688631f4791b1d2Aa05B"
 creation_date: 2026-12-16T13:06:56
-modified_date: 2026-12-16T14:04:29
-cid: QmTe7kDTdazfytBgRadGhGcp7XiWVJa6kKuoiqVwTy7m66
+modified_date: 2026-12-17T10:11:34
+cid: QmW1s5KdtZ5tkxuor3vBVt39GCbzvs8YDKvHxpmjmPT6Wy
 encrypted: true
 position: 1
 ---

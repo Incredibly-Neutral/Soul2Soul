@@ -29,7 +29,7 @@ export interface FlagSpec {
   value?: string;
   /** Accept the flag more than once; values accumulate comma-separated. */
   repeatable?: boolean;
-  /** Single-letter alias (`h` → `-h`). */
+  /** Alias (`h` → `-h`, `pub` → `--pub`). */
   alias?: string;
 }
 
@@ -256,7 +256,10 @@ export function flagRows(specs: FlagSpecs, globals: FlagSpecs = {}): string {
     .filter(([name]) => name !== 'h')
     .map(([name, spec]) => {
       const label = spec.type === 'boolean' ? `--${name}` : `--${name} ${spec.value ?? '<value>'}`;
-      return [spec.alias ? `-${spec.alias}, ${label}` : label, spec.summary] as const;
+      const alias = spec.alias
+        ? `${spec.alias.length === 1 ? '-' : '--'}${spec.alias}, `
+        : '';
+      return [`${alias}${label}`, spec.summary] as const;
     });
   if (rows.length === 0) return '';
   const width = Math.max(...rows.map(([label]) => label.length));

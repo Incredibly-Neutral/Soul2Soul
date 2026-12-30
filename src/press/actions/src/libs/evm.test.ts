@@ -112,6 +112,9 @@ describe('evmWrite receipt-wait retry (confirm:true)', () => {
       div(x: any) {
         return new FakeBigNumber(Math.floor(this.bn / Number(x)));
       }
+      gt(x: any) {
+        return this.bn > Number(x?.bn ?? x);
+      }
       toString() {
         return String(this.bn);
       }
@@ -124,6 +127,9 @@ describe('evmWrite receipt-wait retry (confirm:true)', () => {
       }
       async getTransactionCount() {
         return 5;
+      }
+      async getGasPrice() {
+        return new FakeBigNumber(5_000_000);
       }
       async estimateGas() {
         return new FakeBigNumber(60000);
@@ -152,7 +158,7 @@ describe('evmWrite receipt-wait retry (confirm:true)', () => {
       providers: { StaticJsonRpcProvider: FakeProvider },
       Contract: FakeContract,
       Wallet: FakeWallet,
-      utils: { parseUnits: () => ({ toString: () => '0' }) },
+      utils: { parseUnits: (value: string) => new FakeBigNumber(Math.round(Number(value) * 1e9)) },
       BigNumber: { from: (n: any) => new FakeBigNumber(n) },
     };
     (globalThis as any).Lit = {
@@ -663,6 +669,9 @@ describe('evmWrite nonce and gas in one request', () => {
       div(x: any) {
         return new FakeBigNumber(Math.floor(this.bn / Number(x)));
       }
+      gt(x: any) {
+        return this.bn > Number(x?.bn ?? x);
+      }
       toString() {
         return String(this.bn);
       }
@@ -675,6 +684,9 @@ describe('evmWrite nonce and gas in one request', () => {
       async getTransactionCount() {
         providerCalls.nonce++;
         return 11;
+      }
+      async getGasPrice() {
+        return new FakeBigNumber(5_000_000);
       }
       async estimateGas() {
         providerCalls.gas++;
@@ -698,7 +710,7 @@ describe('evmWrite nonce and gas in one request', () => {
       providers: { StaticJsonRpcProvider: FakeProvider },
       Contract: FakeContract,
       Wallet: FakeWallet,
-      utils: { parseUnits: () => ({ toString: () => '0' }) },
+      utils: { parseUnits: (value: string) => new FakeBigNumber(Math.round(Number(value) * 1e9)) },
       BigNumber: { from: (n: any) => new FakeBigNumber(n) },
     };
     (globalThis as any).Lit = {
@@ -924,6 +936,18 @@ describe('evmWrite L1 fee construction', () => {
       'https://rpc.example',
     );
 
+  const writeOnL2 = () =>
+    evmWrite(
+      'L2',
+      '0x' + '11'.repeat(20),
+      '0x' + '22'.repeat(20),
+      ABI,
+      'setText',
+      ['contenthash_wrapped', '0xabc'],
+      false,
+      'https://rpc.example',
+    );
+
   it('clamps the 1 gwei tip to a doubled gas price that is below it', async () => {
     // 0.174 gwei, the L1 gas price when the production write was rejected.
     const { signedTx, gasPriceReads } = withL1Ethers(174_000_000);
@@ -948,6 +972,20 @@ describe('evmWrite L1 fee construction', () => {
     const tx = signedTx();
     expect(tx.maxFeePerGas.toString()).toBe(String(10 * GWEI));
     expect(tx.maxPriorityFeePerGas.toString()).toBe(String(GWEI));
+  });
+
+  it('tracks the live Base gas price instead of a fixed 0.15 gwei cap', async () => {
+    // 0.005 gwei is a quiet Base base fee; the old fixed cap asked the wallet
+    // to hold 0.00014 ETH per write against a fee of a fraction of a cent.
+    const { signedTx, gasPriceReads } = withL1Ethers(5_000_000);
+    stubWriteBatch();
+
+    await writeOnL2();
+
+    expect(gasPriceReads.count).toBe(1);
+    const tx = signedTx();
+    expect(tx.maxFeePerGas.toString()).toBe('10000000');
+    expect(tx.maxPriorityFeePerGas.toString()).toBe('10000000');
   });
 });
 

@@ -316,28 +316,20 @@ export const evmWrite = async (
     const gasLimit = estimatedGas.mul(120).div(100);
     console.log("Gas limit (with 20% buffer):", gasLimit.toString());
 
-    // L1 and L2 do not share a fee market. The L2 constants are a few gwei
-    // cents; on mainnet they would leave the tx below base fee and it would
-    // sit unmined. One `eth_gasPrice` read, doubled for headroom, tracks the
-    // base fee on L1. L2 keeps the fixed values.
+    // One `eth_gasPrice` read, doubled for headroom, tracks the live base fee
+    // on both chains. A fixed L2 cap overstates the fee on a quiet Base: the
+    // node reserves `maxFee * gasLimit` upfront, so a cap far above the base
+    // fee demands a balance the transaction never spends.
     const network = NETWORK_CONFIG[chain];
-    let maxFeePerGas: ethers.BigNumber;
-    let maxPriorityFeePerGas: ethers.BigNumber;
-    if (network.chainId === 1) {
-        const gasPrice = await provider.getGasPrice();
-        maxFeePerGas = gasPrice.mul(2);
-        // A tip above the cap is an invalid transaction whatever the balance
-        // (geth: "max priority fee per gas higher than max fee per gas"). The
-        // cap tracks the live base fee and drops below the flat 1 gwei tip on a
-        // quiet mainnet, so take the tip down to the cap instead of raising the
-        // cap and paying the difference.
-        const tip = ethers.utils.parseUnits("1", "gwei");
-        maxPriorityFeePerGas = tip.gt(maxFeePerGas) ? maxFeePerGas : tip;
-        console.log("L1 gas price:", gasPrice.toString());
-    } else {
-        maxFeePerGas = ethers.utils.parseUnits("0.15", "gwei");
-        maxPriorityFeePerGas = ethers.utils.parseUnits("0.015", "gwei");
-    }
+    const gasPrice = await provider.getGasPrice();
+    const maxFeePerGas = gasPrice.mul(2);
+    // A tip above the cap is an invalid transaction whatever the balance
+    // (geth: "max priority fee per gas higher than max fee per gas"). The cap
+    // tracks the live base fee and can drop below the flat tip, so take the
+    // tip down to the cap instead of raising the cap and paying the difference.
+    const tip = ethers.utils.parseUnits(network.chainId === 1 ? "1" : "0.015", "gwei");
+    const maxPriorityFeePerGas = tip.gt(maxFeePerGas) ? maxFeePerGas : tip;
+    console.log(`${chain} gas price:`, gasPrice.toString());
 
     const tx = {
         to: contractAddress,

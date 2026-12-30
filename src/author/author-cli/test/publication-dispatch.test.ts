@@ -179,6 +179,35 @@ vi.mock('../src/commands/publication-accept', () => {
   return { publicationAccept: fake };
 });
 
+vi.mock('../src/commands/publication-lists', () => {
+  const fake = (name: string) => ({
+    name,
+    summary: `fake ${name}`,
+    params: '<add|remove> <address>[,<address>...]',
+    flags: { name: { type: 'string', value: '<ens>', summary: 'target publication' } },
+    validate: (args: {
+      flags: Record<string, string | boolean>;
+      positionals: string[];
+    }) => {
+      state.calls.push({
+        command: name,
+        flags: { ...args.flags },
+        positionals: [...args.positionals],
+      });
+      if (!state.usageError) throw new Error('test did not load UsageError');
+      throw new state.usageError(`fake ${name} rejected`);
+    },
+    run: () => {
+      state.events.push('run');
+    },
+  });
+  return {
+    publicationAuthorList: fake('authorList'),
+    publicationDevList: fake('devList'),
+    publicationReviewerList: fake('reviewerList'),
+  };
+});
+
 vi.mock('../src/commands/drafts-label', () => {
   const fake = {
     name: 'label',
@@ -385,6 +414,33 @@ describe('the `pub` group alias', () => {
     expect(alias.calls).toEqual(full.calls);
     expect(alias.calls[0]?.command).toBe('accept');
     expect(alias.calls[0]?.positionals).toEqual([]);
+  });
+
+  it('reaches `authorList add` under the pub alias with the same args as publication', async () => {
+    const addr = '0x0000000000000000000000000000000000001111';
+    const alias = await runCase(['pub', 'authorList', 'add', addr], 'exit');
+    const full = await runCase(['publication', 'authorList', 'add', addr], 'exit');
+    expect(alias.calls).toEqual(full.calls);
+    expect(alias.calls[0]?.command).toBe('authorList');
+    expect(alias.calls[0]?.positionals).toEqual(['add', addr]);
+  });
+
+  it('reaches `devList add` under the pub alias with the same args as publication', async () => {
+    const addr = '0x0000000000000000000000000000000000002222';
+    const alias = await runCase(['pub', 'devList', 'add', addr], 'exit');
+    const full = await runCase(['publication', 'devList', 'add', addr], 'exit');
+    expect(alias.calls).toEqual(full.calls);
+    expect(alias.calls[0]?.command).toBe('devList');
+    expect(alias.calls[0]?.positionals).toEqual(['add', addr]);
+  });
+
+  it('reaches `reviewerList add` under the pub alias with the same args as publication', async () => {
+    const addr = '0x0000000000000000000000000000000000003333';
+    const alias = await runCase(['pub', 'reviewerList', 'add', addr], 'exit');
+    const full = await runCase(['publication', 'reviewerList', 'add', addr], 'exit');
+    expect(alias.calls).toEqual(full.calls);
+    expect(alias.calls[0]?.command).toBe('reviewerList');
+    expect(alias.calls[0]?.positionals).toEqual(['add', addr]);
   });
 
   it('does not rewrite a flag value equal to `pub`', async () => {

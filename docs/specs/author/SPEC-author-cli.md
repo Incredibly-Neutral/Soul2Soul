@@ -124,6 +124,9 @@ s2s publication manifest get [--name <ens>] [--json]                            
 s2s publication manifest set <version> [--force] [--name <ens>] [--json]                          # move the pin (one userOp from the publication Safe)
 s2s publication update [--name <ens>] [--repo <owner/repo>] [--branch <b>] [--json]               # rebuild the content config and repin its `config` record (one userOp from the publication Safe)
 s2s publication owners [add <address>[,<address>...]] [--chain <both|l1|l2>] [--threshold <n>] [--name <ens>] [--json]  # the owner lists on Base and mainnet; add one or more comma-separated owners on both chains by default (one userOp per add per chain from the publication Safe)
+s2s publication authorList <add|remove> <address>[,<address>...] [--name <ens>] [--json]      # the whitelisted authors; add sends whitelistAuthor and remove removeWhitelistedAuthor from the publication Safe, one userOp per address, then reads the list back
+s2s publication devList <add|remove> <address>[,<address>...] [--name <ens>] [--json]         # the whitelisted devs; add sends whitelistDev and remove removeWhitelistedDev from the publication Safe, one userOp per address, then reads the list back
+s2s publication reviewerList <add|remove> <address>[,<address>...] [--name <ens>] [--json]    # the reviewers; add and remove send setReviewer(address, true|false) from the publication Safe, one userOp per address, then reads the list back
 s2s publication pending [--name <ens>] [--json]                                                   # the publication module's pending offers, first 1000
 s2s publication accept  <offer> [--name <ens>] [--json]                                            # admit the Nth pending offer, or the named genesis (one userOp from the publication Safe)
 s2s publication agreed [--name <ens>] [--json]                                                     # the agreements in force, first 1000
@@ -207,7 +210,7 @@ silent no-op:
 
 | Flag | Meaning | Declared by |
 |---|---|---|
-| `--publication <ens>` | Target publication ENS (`name.soul2soul.eth`). Defaults to the first `--s2s` publication tag in the note's frontmatter, else the first usable `publications` frontmatter entry. | upload, offer, preview, publish, revoke |
+| `--publication <ens>`, `--pub <ens>` | Target publication ENS (`name.soul2soul.eth`). Defaults to the first `--s2s` publication tag in the note's frontmatter, else the first usable `publications` frontmatter entry. `--pub` is an alias of `--publication`. | upload, offer, preview, publish, revoke |
 | `--cid <cid>` | Explicit content CID. Defaults to the `cid` the last `upload` wrote to the note's frontmatter; a usage error if neither is present. | offer |
 | `--allow-plaintext` | Accept a plaintext write the encryption downgrade guard refuses: the note says `encrypted: false` while the previous revision of the same identity (`genesis`, else `content_id`) was encrypted, could not be read to check, or cannot even be located because the frontmatter records no `cid`. It skips only that guard — offer's "note says `encrypted: true`, anchored item is plaintext" refusal and its refusal of a stored body that is not JSON ciphertext still apply. | upload, offer, preview, publish, works append |
 | `--repo <owner/repo>` | Dev repository of the publication. Given as a flag or as an answer it is validated and normalized to `https://github.com/<owner>/<repo>`; a `/tree/<branch>` in either route only seeds the branch default and is not stored. Absent on a TTY it is asked for (`dev repository [https://github.com/Joera/website-starter]:`), with that starter as the suggested answer and enter taking it. The input accepts a bare `owner/repo`, a `git@github.com:<owner>/<repo>` scp remote, or a `github.com/<owner>/<repo>[/tree/<branch>]` URL in any host case (trailing slash allowed); a trailing `.git` is stripped, and a bare owner containing `@` or `:` is rejected. Without a TTY, absent is a usage error. | publication new |
@@ -848,6 +851,55 @@ carries `txHashes` only when it returned at least one tx hash. The human block p
 targeted chain in the read format (`threshold N, owners [...]`) with the `l2` line before the `l1`
 line when both are targeted (the read order), then one `tx (l1)` / `tx (l2)` line per tx hash in
 order; with the default `both`, `l2` prints before `l1`.
+
+### The publication's lists (`s2s publication authorList`, `devList`, `reviewerList`)
+
+Each command manages one list on the publication module. `authorList` reads `getWhitelistedAuthors`
+and writes `whitelistAuthor(address)` / `removeWhitelistedAuthor(address)`; `devList` reads
+`getWhitelistedDevs` and writes `whitelistDev(address)` / `removeWhitelistedDev(address)`;
+`reviewerList` reads `getReviewers` and writes `setReviewer(address, true)` /
+`setReviewer(address, false)`. Resolution is `pending`'s: `--name <ens>` first, otherwise the
+store's single row, with zero or several rows a usage error naming them and asking for `--name`.
+The Safe resolves on L1 and the publication module on L2, and a Safe with no publication module is
+`publication_module_missing`. The read is `ctx.l2` through the seam in
+`commands/publication-lists.ts`.
+
+The positional after `add` or `remove` is one comma-separated address list. Missing or unknown
+sub-action, missing or blank list, an empty item, a value that is not an address, the zero address,
+and extra positionals are usage errors; extra positionals instruct comma separation like
+`publication owners add`. Whitespace around each item is trimmed. Every address is validated
+before any chain call; duplicates are deduped case-insensitively preserving first order. The
+publication Safe itself is not refused.
+
+`add` reads the current list first. Addresses already present are warned and skipped with no
+transaction. When something remains to send it reads the list's cap constant
+(`MAX_WHITELISTED_AUTHORS`, `MAX_WHITELISTED_DEVS`, `MAX_REVIEWERS`, converted to a number) and
+fails with `publication_list_cap_reached` naming the list, current count, requested missing count
+and cap when `current.length + missing.length` exceeds it, before any transaction. `remove` reads
+the current list first; absent addresses are warned and skipped with no transaction. When nothing
+is left to send, no runner is created and `changed` is false.
+
+The writes go through one runner from
+`openPublicationRunner(ctx, target.safe, seams, 'publication <kind>')` on its default chain Base
+(L2), sequentially in requested order. Each send collects a non-empty string tx hash. A failed
+send is `publication_list_write_failed`, naming the address, list, module and error text; when
+earlier addresses in the same run were already sent, the message says so. After the sends the list
+is read back and every requested address must be present (for
+`add`) or absent (for `remove`), else `publication_list_not_written` names the list, module and the
+absent or still-present addresses. A failed list or cap read is `publication_list_read_failed`
+carrying the RPC text.
+
+After a successful `authorList` write the publications store row's `authors` cache is updated to
+the read-back list; a row that is not recorded is left absent, and a store write failure is a
+warning, never a failed command. `devList` and `reviewerList` have no store field and leave the
+publications store untouched. The human block prints `publication`, `safe`, `module`, the list line
+(`authors`, `devs` or `reviewers`) as `[...]` or `(none)`, `added` or `removed` as `[...]` or
+`(none)`, and one `tx` line per returned hash. The JSON is `action: 'publication.authorList'` /
+`'publication.devList'` / `'publication.reviewerList'`, `name`, `safe`, `publicationModule`,
+`operation: 'add' | 'remove'`, `addresses` (requested deduped), `added` or `removed` (the addresses
+actually sent, `[]` when none), `skipped` (already-present for add, absent for remove), `entries`
+(the final read-back list), `changed`, and `txHashes` only when at least one non-empty hash was
+returned.
 
 ### The publication's pending offers (`s2s publication pending`)
 
@@ -2103,6 +2155,15 @@ envelope carries the status and not the action's words.
   l1?: { changed: boolean; threshold: number; owners: string[]; txHashes?: string[] };
   l2?: { changed: boolean; threshold: number; owners: string[]; txHashes?: string[] } }
 
+// s2s publication authorList|devList|reviewerList <add|remove> <address>[,<address>...] [--name <ens>] [--json]
+// addresses are the requested list addresses in first-seen order with duplicates removed case-insensitively;
+// added is present for add and removed for remove, carrying the addresses actually sent; skipped is already-present for add / absent for remove;
+// entries is the final read-back list; changed is false when nothing was sent; txHashes is present only when at least one non-empty hash was returned.
+{ action: 'publication.authorList' | 'publication.devList' | 'publication.reviewerList';
+  name: string; safe: string; publicationModule: string; operation: 'add' | 'remove';
+  addresses: string[]; added?: string[]; removed?: string[]; skipped: string[];
+  entries: string[]; changed: boolean; txHashes?: string[] }
+
 // s2s publication pending [--name <ens>] [--json]   — read only; still needs a key and both RPCs
 { action: 'publication.pending'; name: string; safe: string; publicationModule: string;
   count: number; offers: { number: number; genesis: string; author: string; timestamp: number;
@@ -2233,7 +2294,7 @@ src/
   lib/              args parser, command spec, errors, output contract, env files, frontmatter write-back, IPFS links, prompts
   core/             configschema (the nested shape + field registry), config (the merger), configfile (config-file IO), defaults (the shipped layer — S2S_DEFAULTS_FILE seam), authors (the multi-identity store), publications (the publication store), publication-create (the kind-factory creation flow), publication-offers / publication-agreements / publication-runner, drafts (the log + module resolution), works, author-safe / author-contracts (install, migrate), author-upgrade, author-records (bio and works records), gateway (session + routing), support, context (clients), service, author write/revoke, encrypt seam, preview-mode (the render mode decision, pure)
   adapters/         tx-runner (EOA + permissionless Safe), safe-author-signer, safe-nested, safe-tx (Safe Transaction Service + the signed struct), ipfs, lit, rpc, filecoin
-  commands/         upload / offer / preview / publish / revoke, new / switch / list / rm / bio / rename (author store), init / migrate / upgrade / info / address, works list/append/remove, signer add/propose/rotate/queue/confirm, publication new/manifest/update/owners/agreed/pending/accept/publish/list, drafts list/append/label/fetch/pull, config set/get/unset/list/path, support request/status/logout, setup
+  commands/         upload / offer / preview / publish / revoke, new / switch / list / rm / bio / rename (author store), init / migrate / upgrade / info / address, works list/append/remove, signer add/propose/rotate/queue/confirm, publication new/manifest/update/owners/authorList/devList/reviewerList/agreed/pending/accept/publish/list, drafts list/append/label/fetch/pull, config set/get/unset/list/path, support request/status/logout, setup
 ```
 
 Reused from shared (only): `parseMarkdownNote`, `extractFrontmatter`, `buildContentItem`,
