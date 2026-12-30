@@ -11,6 +11,11 @@ import { getManifest } from '../libs/protocol.factory';
 import { RECORDS_CHAIN, RECORDS_ADDRESS } from '../libs/records';
 import { getDomainOwnerAndModules } from '../libs/ens.factory';
 import { catFile, uploadFile, decodeArchiveCid } from '../libs/ipfs.factory';
+import {
+  AUTHOR_TREE_MIN_ENTRIES,
+  createAuthorTreeLoader,
+  readItemTextWithFallback,
+} from '../libs/author-tree';
 import { getAgreements, latestObjectId, type Entry } from '../libs/module.factory';
 import { parseArchive, reconcile, mergeArchive, serialize } from '../libs/archive.factory';
 import { judgeRefetchedItem, type ItemIssueCode } from '../libs/item-integrity';
@@ -67,6 +72,7 @@ async function main(input: MaintainCacheInput): Promise<ActionResult<MaintainCac
     const rpcs = endpoints.rpcs;
     // Auth for Kubo RPC on the data gateway (token-gated writes; sent on reads too).
     setRpcAuth(endpoints.ipfsGatewayAuth);
+    const treeLoader = createAuthorTreeLoader(publication, gateway, rpcs?.L2);
 
     const chainId = await evmChainId(rpcs?.L2);
     const proof = {
@@ -187,11 +193,15 @@ async function main(input: MaintainCacheInput): Promise<ActionResult<MaintainCac
     // reported in the trace and left out of the next snapshot.
     const refreshed = new Map<string, AnyS2SContentItem>();
     const rejected: { genesis: string; cid: string; code: ItemIssueCode; reason: string }[] = [];
+    const useTree = needsFetch.length >= AUTHOR_TREE_MIN_ENTRIES;
     await Promise.all(
       needsFetch.map(async (entry) => {
         let item: unknown;
         try {
-          item = JSON.parse(await catFile(gateway!, entry.cid));
+          const text = useTree
+            ? await readItemTextWithFallback(entry, gateway!, treeLoader)
+            : await catFile(gateway!, entry.cid);
+          item = JSON.parse(text);
         } catch (e) {
           console.warn(
             `[maintain-cache] drift fetch failed for ${entry.genesis} (${entry.cid}):`,
