@@ -1,4 +1,5 @@
 import { evmRead } from './evm';
+import { AUTHOR_TREE_MIN_ENTRIES, type TreeItemLoader } from './author-tree';
 import { catFile } from './ipfs.factory';
 import {
   HASH32_RE as INTEGRITY_HASH32_RE,
@@ -304,12 +305,15 @@ export const readItemByEntry = async (
   gateway?: string,
   /** The objectId recorded on chain for this version (see inspectItemIntegrity). */
   anchorObjectId?: string,
+  /** Preloaded item JSON text (from the optional author-tree loader); absent → cat. */
+  itemText?: string | null,
 ): Promise<ItemRead> => {
   let parsed: unknown;
   try {
     // `gateway ?? ''` rather than `gateway!`: a missing gateway must fail the
     // cat (→ unavailable) instead of stringifying to `undefined/api/v0/cat`.
-    parsed = JSON.parse(await catFile(gateway ?? '', entry.cid));
+    const raw = typeof itemText === 'string' ? itemText : await catFile(gateway ?? '', entry.cid);
+    parsed = JSON.parse(raw);
   } catch (e) {
     return {
       ok: false,
@@ -620,8 +624,9 @@ export const fetchByPublication = async (
   publicationModule: string,
   rpcs?: string[],
   gateway?: string,
+  loader?: TreeItemLoader,
 ): Promise<any[]> => {
-  const { bodies } = await fetchByPublicationWithSkips(publicationModule, rpcs, gateway);
+  const { bodies } = await fetchByPublicationWithSkips(publicationModule, rpcs, gateway, loader);
   return bodies;
 };
 
@@ -641,6 +646,7 @@ const readPublicationItems = async (
   publicationModule: string,
   rpcs?: string[],
   gateway?: string,
+  loader?: TreeItemLoader,
 ): Promise<{
   bodies: any[];
   items: Map<string, AnyS2SContentItem>;
@@ -651,8 +657,21 @@ const readPublicationItems = async (
   const anchors = await Promise.all(
     entries.map((entry) => latestObjectId(entry.genesis, publicationModule, rpcs)),
   );
+  const activeLoader =
+    loader !== undefined && entries.length >= AUTHOR_TREE_MIN_ENTRIES ? loader : undefined;
   const reads = await Promise.all(
-    entries.map((entry, i) => readItemByEntry(entry, gateway, anchors[i])),
+    entries.map(async (entry, i) => {
+      let itemText: string | undefined;
+      if (activeLoader) {
+        try {
+          const text = await activeLoader(entry);
+          if (typeof text === 'string') itemText = text;
+        } catch {
+          itemText = undefined;
+        }
+      }
+      return readItemByEntry(entry, gateway, anchors[i], itemText);
+    }),
   );
 
   const bodies: any[] = [];
@@ -688,12 +707,14 @@ export const fetchByPublicationWithSkips = async (
   publicationModule: string,
   rpcs?: string[],
   gateway?: string,
+  loader?: TreeItemLoader,
 ): Promise<{ bodies: any[]; skips: ItemSkip[] }> => {
   const { bodies, skips } = await readPublicationItems(
     'fetchByPublication',
     publicationModule,
     rpcs,
     gateway,
+    loader,
   );
   return { bodies, skips };
 };
@@ -715,6 +736,7 @@ export const fetchByPublicationDetailed = async (
   publicationModule: string,
   rpcs?: string[],
   gateway?: string,
+  loader?: TreeItemLoader,
 ): Promise<{
   bodies: any[];
   items: Map<string, AnyS2SContentItem>;
@@ -726,6 +748,7 @@ export const fetchByPublicationDetailed = async (
     publicationModule,
     rpcs,
     gateway,
+    loader,
   );
   return { bodies, items, entries, skips };
 };

@@ -41,6 +41,7 @@ import {
   fetchByPublicationWithSkips,
   fetchItemById,
   isPlaintextItem,
+  readItemByEntry,
   toBody,
   verifyDecryptedBody,
   type Entry,
@@ -607,5 +608,84 @@ describe('collection readers — the same choke point (C1)', () => {
 
     expect(skips).toEqual([]);
     expect(bodies).toHaveLength(3);
+  });
+});
+
+describe('optional author-tree item text', () => {
+  it('readItemByEntry uses preloaded itemText without catting', async () => {
+    const read = await readItemByEntry(
+      ENTRY,
+      GATEWAY,
+      undefined,
+      JSON.stringify(mkItem()),
+    );
+    expect(read.ok).toBe(true);
+    expect(catFile).not.toHaveBeenCalled();
+  });
+
+  it('does not call the loader below AUTHOR_TREE_MIN_ENTRIES entries', async () => {
+    const deals = [0, 1, 2].map((i) => ({
+      genesis: '0x' + String(i + 1).repeat(64),
+      author: '0xauthor',
+      cid: `bafy${String(i)}`,
+      timestamp: 1700000000,
+    }));
+    vi.mocked(evmRead).mockImplementation(((
+      _chain: unknown,
+      _module: unknown,
+      _abi: unknown,
+      method: string,
+    ) => {
+      if (method === 'getAgreements') return Promise.resolve(deals);
+      if (method === 'getLatestObjectId') return Promise.resolve('0x' + '00'.repeat(32));
+      return Promise.reject(new Error(`unexpected chain read: ${method}`));
+    }) as never);
+    vi.mocked(catFile).mockResolvedValue(JSON.stringify(mkItem()));
+    const loader = vi.fn(() => Promise.resolve(JSON.stringify(mkItem())));
+
+    const { bodies } = await fetchByPublicationWithSkips(
+      PUBLICATION_MODULE,
+      [],
+      GATEWAY,
+      loader,
+    );
+    expect(bodies).toHaveLength(3);
+    expect(loader).not.toHaveBeenCalled();
+    expect(catFile).toHaveBeenCalledTimes(3);
+  });
+
+  it('uses the loader at the threshold and falls back to catFile per item', async () => {
+    const deals = [0, 1, 2, 3].map((i) => ({
+      genesis: '0x' + String(i + 1).repeat(64),
+      author: '0xauthor',
+      cid: `bafy${String(i)}`,
+      timestamp: 1700000000,
+    }));
+    vi.mocked(evmRead).mockImplementation(((
+      _chain: unknown,
+      _module: unknown,
+      _abi: unknown,
+      method: string,
+    ) => {
+      if (method === 'getAgreements') return Promise.resolve(deals);
+      if (method === 'getLatestObjectId') return Promise.resolve('0x' + '00'.repeat(32));
+      return Promise.reject(new Error(`unexpected chain read: ${method}`));
+    }) as never);
+    vi.mocked(catFile).mockResolvedValue(JSON.stringify(mkItem()));
+    const loader = vi.fn((entry: { cid: string }) =>
+      Promise.resolve(entry.cid === 'bafy3' ? null : JSON.stringify(mkItem())),
+    );
+
+    const { bodies, skips } = await fetchByPublicationWithSkips(
+      PUBLICATION_MODULE,
+      [],
+      GATEWAY,
+      loader,
+    );
+    expect(bodies).toHaveLength(4);
+    expect(skips).toEqual([]);
+    expect(loader).toHaveBeenCalledTimes(4);
+    expect(catFile).toHaveBeenCalledTimes(1);
+    expect(catFile).toHaveBeenCalledWith(GATEWAY, 'bafy3');
   });
 });

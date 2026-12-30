@@ -9,8 +9,9 @@
 > **Type:** component spec. It covers the pure author-tree model in `shared` and the
 > author-side CLI half in `author-cli`.
 >
-> **Status:** implemented (shared module, CLI tree group, offline tests). No chain
-> publication, offer, render or draft append is part of these commands.
+> **Status:** implemented (shared module, CLI tree group, automatic write on offer,
+> offline tests). The tree commands make no chain publication, offer, render or draft
+> append; the automatic write runs inside a successful offer.
 
 ---
 
@@ -164,6 +165,44 @@ and `updated` before claiming `written`. A failed read-back or a malformed store
 record is an error, never a silent overwrite. The records module is `onlySafe`; on a
 multisig Safe the CLI sends nothing and returns the `setRecord` call for the owners.
 
+## Automatic write on offer
+
+After a successful on-chain offer, the CLI automatically adds the offered item's leaf
+to the author tree on the author Safe. The trigger is a successful on-chain offer from
+`s2s offer` (default or `--cid`) or `s2s publish`. `s2s upload` and `s2s preview` do
+not write the tree. Explicit `s2s tree add` remains for manual branches and drafts.
+
+The automatic path resolves the publication and its records module, reads the `config`
+record (key `config` on the publication records module), and fetches the config JSON
+through the gateway. It takes the collection entries from
+`mapping.templateConfig[].collections` and matches the offered item against each
+collection's `filters` with the press filter semantics: every filter object must match,
+a value matches by scalar equality or array inclusion, and absent or empty filters
+match every item. Collection membership is the union across every
+`mapping.templateConfig[]` entry: the tree branch has one collection per slug, while
+press resolves each template's collections separately. A slug declared more than once
+is included when any matching declaration matches. The branch is the publication name;
+the leaf key is the note slug, or the genesis when the slug is blank; the leaf carries
+the offered item's genesis and CID. The item is added under every matching collection
+slug.
+
+A malformed filter set is refused and reduces to the fail-open warning: `filters` that
+is not an array, a filter entry that is not an object, or a filter on `label` (press
+also refuses label filters). For an encrypted stored item on `offer --cid`, `title`,
+`slug` and `custom` in the matching view come from the current note because the stored
+body is ciphertext. Membership affects only tree placement, not gates or integrity.
+
+The existing `tree` record is read, merged and preserved: other branches, collections
+and leaves stay as they are. Tree nodes are pinned through the same durability helper as
+`tree add`; non-drafts branches attribute pins to the branch name, and drafts to the
+offered publication. The record is written with the same read-back proof. `publish`
+writes the tree before its render.
+
+The automatic write is fail-open. A missing records module, a missing or unreadable
+config, malformed filters, no matching collection, a malformed tree record, a
+pending-safe multisig or a write failure warns on stderr and never fails an offer that
+already landed. Pending-safe sends nothing. The offer's own success point is unchanged.
+
 ## Commands
 
 ### `s2s tree add <path...> --branch <name> --collection <name> [--publication <ens>] [--json]`
@@ -209,7 +248,8 @@ multisig Safe the CLI sends nothing and returns the `setRecord` call for the own
   (`written` or `pending-safe`, with `safeTxs` when pending). Every sent write is
   proved by the read-back record.
 
-No draft append, no offer, no render and no publication chain write happen here.
+No draft append, no offer, no render and no publication chain write happen in
+`s2s tree add`; an offer writes the tree only through the automatic path above.
 
 ### `s2s tree show [--json]`
 
@@ -222,7 +262,8 @@ When no `tree` record exists it prints `no author tree record yet` and exits 0 w
 ## Deliberately not done
 
 - No draft append, no offer, no render, no publication module write and no chain
-  publication record. The tree record is the only chain-adjacent write.
+  publication record in the tree commands. The tree record is the only chain-adjacent
+  write they make; the automatic path runs after an offer made elsewhere.
 - No per-branch keys and no per-item encryption key. Encryption is the protocol PKP
   and opening an item remains the gates' decision; the tree is a namespace of
   links.

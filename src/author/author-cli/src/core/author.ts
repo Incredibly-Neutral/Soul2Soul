@@ -17,7 +17,6 @@ import { basename } from 'node:path';
 
 import {
   COLLECTION_MANIFEST_FILENAME,
-  COLLECTION_MEDIA_TYPE,
   authorAddress,
   backupRenderCids,
   buildContentItem,
@@ -32,10 +31,8 @@ import type {
   ParsedNote,
   RenderDurabilityEnvelope,
   S2SCollectionDocument,
-  S2SContentBody,
   S2SManifest,
 } from '@s2s/soul2soul-shared';
-import type { PublicInputV2 } from '@s2s/soul2soul-shared';
 import { S2SPublicationModuleV0_1 } from '@s2s/publication-contracts';
 import type { Address } from 'viem';
 
@@ -57,7 +54,12 @@ import { CliError, UsageError, ActionError, describeError } from '../lib/errors'
 import { authorSafeState } from './author-safe';
 import { loadCollectionDocument } from './collection';
 import { requireSetting } from './config';
-import { buildEncryptFn, fetchStoredItem, storedBodyIsDecryptable } from './encrypt';
+import {
+  buildEncryptFn,
+  fetchStoredItem,
+  readStoredItem,
+  storedBodyIsDecryptable,
+} from './encrypt';
 import { gatewaySessionForConfig } from './gateway';
 import {
   appendDraft,
@@ -74,6 +76,8 @@ import { ipfsUri } from '../lib/ipfs-link';
 import { manifestFor, type CliContext } from './context';
 import { choosePreviewMode, type PreviewModeChoice, type RenderEncryption } from './preview-mode';
 import { PublicationService, type AuthorListing } from './service';
+import { noteSigningInputs } from './note-signing';
+import { recordOfferedItemInTree, type OfferTreeDeps, type OfferTreeOutcome } from './offer-tree';
 
 // ===========================================================================
 // Shared result types
@@ -182,6 +186,8 @@ export interface AuthorWriteResult {
    * the one write-shaped run that must not touch the log.
    */
   draft: AppendedDraft | undefined;
+  /** The author-tree write this offer made, when it was clean. */
+  tree?: OfferTreeOutcome;
 }
 
 export interface AuthorWriteOptions {
@@ -226,6 +232,8 @@ export interface AuthorWriteDeps {
    * label then reads the Safe's owners and sends through `authorRunner`.
    */
   labelDeps?: Partial<SetDraftLabelDeps>;
+  /** Offer-tree seams a test may replace; production uses JSON-RPC + Kubo. */
+  offerTreeDeps?: Partial<OfferTreeDeps>;
 }
 
 // ===========================================================================
@@ -237,63 +245,7 @@ export interface AuthorWriteDeps {
  * preview/prod render pipeline; `publish` gates which one. Durability
  * (Pinata/Filebase/Filecoin) is fired fire-and-forget on real uploads.
  */
-/** What the uploader signs for one parsed note: the public metadata and the body. */
-export interface NoteSigningInputs {
-  pub: PublicInputV2;
-  body: S2SContentBody;
-}
-
-/**
- * The values one upload digests for a parsed note.
- *
- * Pure and exported so a test can run the write path's own mapping instead of
- * a copy of it: `drafts fetch` rebuilds a note from a stored item, and the only
- * check that the rebuild is faithful is that this function turns the rebuilt
- * note back into the item it came from.
- *
- * `modifiedDate` is this upload's time by construction, and `attributes` are
- * never recorded by this CLI; everything else comes off the note.
- */
-export function noteSigningInputs(
-  parsed: ParsedNote,
-  options: { subdomain: string; creationDate: number; modifiedDate: number },
-  extra: { collection?: S2SCollectionDocument } = {},
-): NoteSigningInputs {
-  const custom = { ...parsed.custom };
-  // `publications` is addressing metadata consumed by resolvePublication, not
-  // template data. Keep it out of the body for the same reason `label`
-  // stays out: it would change the objectId of any note that carries it.
-  delete custom.publications;
-  if (parsed.summary !== undefined) custom.summary = parsed.summary;
-
-  return {
-    pub: {
-      specVersion: '2',
-      postType: parsed.postType,
-      mediaType: extra.collection ? COLLECTION_MEDIA_TYPE : 'text/markdown',
-      parent: String(parsed.parent),
-      position: String(parsed.position),
-      publication: options.subdomain,
-      locale: parsed.locale,
-      creationDate: options.creationDate,
-      modifiedDate: options.modifiedDate,
-      base: parsed.slug,
-      tags: parsed.tags,
-      attributes: undefined,
-      // Public but unsigned: it rides on the stored public part, never the body,
-      // so a label does not move the objectId. `null` is no label, and the
-      // builder writes nothing for it.
-      label: parsed.label ?? undefined,
-    },
-    body: {
-      title: parsed.title,
-      slug: parsed.slug,
-      content: parsed.content,
-      custom,
-      ...(extra.collection ? { collection: extra.collection } : {}),
-    },
-  };
-}
+export { noteSigningInputs, type NoteSigningInputs } from './note-signing';
 
 /**
  * Refuse a `publish` whose append would be recorded as an offer.
@@ -586,11 +538,26 @@ export async function authorWrite(
   // On-chain append only when asked (`offer`/`publish`). A bare `upload` makes
   // no offer — its one transaction is the drafts append.
   let txHash: string | undefined;
+  let tree: OfferTreeOutcome | undefined;
   if (opts.offer) {
     if (!service)
       throw new Error('internal: on-chain offer requested without a resolved publication');
     txHash = await service.makeOffer(objectId, contentItem.objectId, kuboCid);
     ctx.out.log(`✓ offered ${objectId.slice(0, 12)}… → ${subdomain} (tx ${txHash})`);
+    tree = await recordOfferedItemInTree(
+      ctx,
+      {
+        publication,
+        service,
+        author: author.address,
+        privateKey: ctx.config.privateKey,
+        contentItem,
+        objectId,
+        cid: kuboCid,
+        parsed,
+      },
+      deps.offerTreeDeps,
+    );
   }
 
   // The rest of the write-back, after the offer: the upload's own CID, the
@@ -654,6 +621,7 @@ export async function authorWrite(
     render,
     frontmatterWritten,
     draft,
+    ...(tree === undefined ? {} : { tree }),
   };
 }
 
@@ -673,6 +641,8 @@ export interface OfferResult {
    * log a version behind.
    */
   draft: AppendedDraft;
+  /** The author-tree write this offer made, when it was clean. */
+  tree?: OfferTreeOutcome;
 }
 
 /**
@@ -780,7 +750,8 @@ export async function offerContent(
   //     not have been encrypted (the same question `upload` asks, same guard —
   //     otherwise `offer --cid <plaintext>` re-opens the downgrade).
   await guardEncryptionDowngrade(ctx, parsed, notePath, opts);
-  const contentItem = await fetchStoredItem(ctx.ipfs, kuboCid, notePath);
+  const stored = await readStoredItem(ctx.ipfs, kuboCid, notePath);
+  const contentItem = stored.state;
   if (parsed.encryption) {
     assertStoredItemEncrypted(contentItem, kuboCid, notePath);
   }
@@ -874,6 +845,23 @@ export async function offerContent(
 
   const txHash = await service.makeOffer(objectId, contentItem.objectId, kuboCid);
   ctx.out.log(`✓ offered ${objectId.slice(0, 12)}… → ${service.subdomain} (tx ${txHash})`);
+  // For an encrypted stored item the body is not decrypted here, so the tree
+  // view's title/slug/custom fall back to this current note; if the note was
+  // edited after upload those best-effort fields may be stale.
+  const tree = await recordOfferedItemInTree(
+    ctx,
+    {
+      publication,
+      service,
+      author: author.address,
+      privateKey: ctx.config.privateKey,
+      contentItem: stored.item,
+      objectId,
+      cid: kuboCid,
+      parsed,
+    },
+    deps.offerTreeDeps,
+  );
 
   return {
     objectId,
@@ -882,6 +870,7 @@ export async function offerContent(
     subdomain: service.subdomain,
     txHash,
     draft,
+    ...(tree === undefined ? {} : { tree }),
   };
 }
 

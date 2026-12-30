@@ -13,6 +13,11 @@ import {
 } from '../libs/module.factory';
 import { catFile } from '../libs/ipfs.factory';
 import {
+  AUTHOR_TREE_MIN_ENTRIES,
+  readItemTextWithFallback,
+  type TreeItemLoader,
+} from '../libs/author-tree';
+import {
   parseArchive,
   reconcile,
   type Archive,
@@ -659,6 +664,7 @@ const fetchCollectionsFromArchive = async (
   publicationModule: string,
   rpcs?: string[],
   gateway?: string,
+  loader?: TreeItemLoader,
 ): Promise<{
   bodies: any[];
   drift: CollectionsDrift | null;
@@ -722,11 +728,16 @@ const fetchCollectionsFromArchive = async (
   // by genesis — the T4 write-back merges these into the next archive
   // snapshot. The flat bodies below keep the read path byte-identical.
   const fetchedItems = new Map<string, AnyS2SContentItem>();
+  const driftLoader =
+    loader !== undefined && needsFetch.length >= AUTHOR_TREE_MIN_ENTRIES ? loader : undefined;
   const fetched = await Promise.all(
     needsFetch.map(async (entry) => {
       let item: unknown;
       try {
-        item = JSON.parse(await catFile(gateway!, entry.cid));
+        const text = driftLoader
+          ? await readItemTextWithFallback(entry, gateway ?? '', driftLoader)
+          : await catFile(gateway!, entry.cid);
+        item = JSON.parse(text);
       } catch (e) {
         // Genuinely unavailable: gateway/IPFS failure. Distinct from "the bytes
         // arrived and are bad", which is reported below with its own reason.
@@ -790,6 +801,7 @@ export const fetchCollections = async (
   rpcs?: string[],
   gateway?: string,
   archiveCid?: string,
+  loader?: TreeItemLoader,
 ): Promise<{
   collections: Record<string, any[]>;
   drift: CollectionsDrift | null;
@@ -808,7 +820,13 @@ export const fetchCollections = async (
   let allDeals: any[] = [];
   if ((templateConfig.collections || []).length > 0) {
     if (archiveCid) {
-      const res = await fetchCollectionsFromArchive(archiveCid, publicationModule, rpcs, gateway);
+      const res = await fetchCollectionsFromArchive(
+        archiveCid,
+        publicationModule,
+        rpcs,
+        gateway,
+        loader,
+      );
       allDeals = res.bodies;
       drift = res.drift;
       skips = res.skips;
@@ -826,7 +844,7 @@ export const fetchCollections = async (
       // so the maintainer render SEEDS the archive instead of staying forever on
       // the N-cat path. With no deals there is nothing to fetch — drift keeps
       // needsFetch empty and no write fires (steady state).
-      const res = await fetchByPublicationDetailed(publicationModule, rpcs, gateway);
+      const res = await fetchByPublicationDetailed(publicationModule, rpcs, gateway, loader);
       allDeals = res.bodies;
       drift = {
         deals: res.entries,
