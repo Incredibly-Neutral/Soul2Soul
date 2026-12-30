@@ -1,3 +1,11 @@
+import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc';
+// Static locale imports: dayjs ships locale data as separate modules, so adding
+// a new locale needs one import here (and its code in SUPPORTED_LOCALES).
+import 'dayjs/locale/nl';
+
+dayjs.extend(utc);
+
 // Utility function to log objects containing posts in a manageable way
 function logObjectWithPosts(label: string, data: any) {
   if (Array.isArray(data)) {
@@ -119,6 +127,90 @@ export const creationTimestamp = (post: any): number | null => {
   }
   const parsed = Date.parse(text);
   return Number.isNaN(parsed) ? null : Math.floor(parsed / 1000);
+};
+
+const SUPPORTED_LOCALES = new Set(['en', 'nl']);
+
+// A bare locale code such as `en`, `nl`, `nl-NL`. Kept lowercase-initial so a
+// dayjs token pattern (`MM`, `D MMM`, `YYYY-MM-DD`) is never mistaken for one.
+const LOCALE_LIKE = /^[a-z]{2}(?:[-_][A-Za-z]{2})?$/;
+
+const resolveLocale = (language?: string): string => {
+  const code = String(language ?? 'en')
+    .trim()
+    .toLowerCase()
+    .split(/[-_]/)[0];
+  return SUPPORTED_LOCALES.has(code) ? code : 'en';
+};
+
+const parseDateForFormat = (date: unknown): dayjs.Dayjs | null => {
+  if (date == null || date === '') return null;
+  const seconds = creationTimestamp({ creationDate: date });
+  if (seconds == null) return null;
+  return dayjs.utc(seconds * 1000);
+};
+
+/**
+ * Format a date with dayjs. PURE, exported for unit testing.
+ *
+ * `formatDate(date, formatOrLocale?, locale?)`:
+ *   - second argument omitted or a locale-like code (`"en"`, `"nl"`) → the
+ *     legacy numeric date in that locale (en `10/13/2026`, nl `13-10-2026`);
+ *   - otherwise the second argument is a dayjs token pattern (`"D MMM"`,
+ *     `"D MMM YYYY"`) and the optional third argument selects the locale.
+ * Input accepts unix seconds (number or digit string), milliseconds and ISO
+ * strings, as `creationTimestamp` does. Output is UTC so it is deterministic
+ * in the enclave. Unknown locales fall back to en.
+ */
+export const formatDate = (
+  date: string | number | null | undefined,
+  formatOrLocale?: string,
+  locale?: string,
+): string => {
+  try {
+    const parsed = parseDateForFormat(date);
+    if (!parsed) {
+      console.error('formatDate: Invalid date:', date);
+      return '';
+    }
+    let pattern: string | undefined;
+    let requestedLocale: string | undefined;
+    if (
+      formatOrLocale == null ||
+      formatOrLocale === '' ||
+      LOCALE_LIKE.test(formatOrLocale)
+    ) {
+      requestedLocale = formatOrLocale || 'en';
+    } else {
+      pattern = formatOrLocale;
+      requestedLocale = locale;
+    }
+    const resolved = resolveLocale(requestedLocale);
+    if (!pattern) pattern = resolved === 'nl' ? 'D-M-YYYY' : 'M/D/YYYY';
+    return parsed.locale(resolved).format(pattern);
+  } catch (error) {
+    console.error('formatDate error:', error);
+    return '';
+  }
+};
+
+/** Month name (long) and year, locale-aware, through the same dayjs path. */
+export const formatDateAsMonthYear = (
+  date: string | number | null | undefined,
+  language?: string,
+): string => {
+  try {
+    const parsed = parseDateForFormat(date);
+    if (!parsed) {
+      console.error('formatDate: Invalid date:', date);
+      return '';
+    }
+    const resolved = resolveLocale(language);
+    return parsed.locale(resolved).format('MMMM YYYY');
+  } catch (error) {
+    console.error('formatDate error:', error);
+    return '';
+  }
 };
 
 /** The distinct years a set of posts spans, newest first. PURE, exported. */
@@ -390,95 +482,11 @@ export const helpers = [
   },
   {
     name: 'formatDate',
-    helper: (date: string | number, language: string) => {
-      try {
-        let parsed;
-        if (typeof date === 'string') {
-          // Try parsing as ISO string first
-          parsed = new Date(date);
-          // If invalid, try parsing as Unix timestamp
-          if (isNaN(parsed.getTime())) {
-            parsed = new Date(parseInt(date) * 1000);
-          }
-        } else {
-          // Assume number is Unix timestamp
-          parsed = new Date(date * 1000);
-        }
-
-        if (isNaN(parsed.getTime())) {
-          console.error('formatDate: Invalid date:', date);
-          return '';
-        }
-
-        let lCode = '';
-        switch (language) {
-          case 'nl':
-            lCode = 'nl-NL';
-            break;
-          default:
-            lCode = 'en-US';
-            break;
-        }
-
-        // Format date in Dutch style
-        const formatter = new Intl.DateTimeFormat(lCode, {
-          day: 'numeric',
-          month: 'numeric',
-          year: 'numeric',
-        });
-
-        return formatter.format(parsed);
-      } catch (error) {
-        console.error('formatDate error:', error);
-        return '';
-      }
-    },
+    helper: formatDate,
   },
   {
     name: 'formatDateAsMonthYear',
-    helper: (date: string | number, language: string) => {
-      try {
-        let parsed;
-        if (typeof date === 'string') {
-          // Try parsing as ISO string first
-          parsed = new Date(date);
-          // If invalid, try parsing as Unix timestamp
-          if (isNaN(parsed.getTime())) {
-            parsed = new Date(parseInt(date) * 1000);
-          }
-        } else {
-          // Assume number is Unix timestamp
-          parsed = new Date(date * 1000);
-        }
-
-        if (isNaN(parsed.getTime())) {
-          console.error('formatDate: Invalid date:', date);
-          return '';
-        }
-
-        let lCode = '';
-        switch (language) {
-          case 'nl':
-            lCode = 'nl-NL';
-            break;
-          default:
-            lCode = 'en-US';
-            break;
-        }
-
-        // Format date in Dutch style
-        const formatter = new Intl.DateTimeFormat(lCode, {
-          // day: 'numeric',
-          month: 'long',
-          year: 'numeric',
-        });
-
-        return formatter.format(parsed);
-      } catch (error) {
-        console.error('formatDate error:', error);
-        return '';
-      }
-    },
+    helper: formatDateAsMonthYear,
   },
   {
     name: 'log',

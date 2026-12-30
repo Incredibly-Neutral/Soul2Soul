@@ -78,6 +78,7 @@
     "@safe-global/types-kit": "^3.0.0",
     "axios": "^1.13.4",
     "cids": "^1.1.9",
+    "dayjs": "1.11.13",
     "esbuild": "^0.25.12",
     "ethers": "^6.16.0",
     "ethers5": "npm:ethers@^5.8.0",

@@ -1,10 +1,12 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   prevNextRing,
   prevNextData,
   creationTimestamp,
   uniqueYears,
   filterByYear,
+  formatDate,
+  formatDateAsMonthYear,
 } from './handlebars-helpers.js';
 import { renderHTMLFromSource } from './html.ctrlr.js';
 
@@ -306,5 +308,111 @@ describe('date-keyed helpers read creationDate', () => {
 
   it('still reads the retired creation_date name as a fallback', () => {
     expect(uniqueYears([{ id: 'legacy', creation_date: may2025 }])).toEqual(['2025']);
+  });
+});
+
+
+// ============================================================================
+// formatDate and formatDateAsMonthYear — dayjs built-ins (UTC, deterministic).
+// ============================================================================
+describe('formatDate built-in helper', () => {
+  // Noon UTC so no timezone or DST boundary can move the day.
+  const OCT13_2026 = Date.UTC(2026, 9, 13, 12, 0, 0) / 1000;
+  const APR8_2026 = Date.UTC(2026, 3, 8, 12, 0, 0) / 1000;
+
+  it('renders dayjs token patterns: "D MMM" and "D MMM YYYY"', () => {
+    expect(formatDate(OCT13_2026, 'D MMM')).toBe('13 Oct');
+    expect(formatDate(APR8_2026, 'D MMM YYYY')).toBe('8 Apr 2026');
+  });
+
+  it('selects the locale with the optional third argument', () => {
+    expect(formatDate(APR8_2026, 'D MMM YYYY', 'nl')).toBe('8 apr 2026');
+    expect(formatDate(OCT13_2026, 'D MMM', 'nl')).toBe('13 okt');
+  });
+
+  it('falls back to en for an unknown locale', () => {
+    expect(formatDate(APR8_2026, 'D MMM YYYY', 'fr')).toBe('8 Apr 2026');
+    expect(formatDate(OCT13_2026, 'fr')).toBe('10/13/2026');
+  });
+
+  it('keeps the legacy numeric output for omitted or locale-like second arg', () => {
+    expect(formatDate(OCT13_2026)).toBe('10/13/2026');
+    expect(formatDate(OCT13_2026, 'en')).toBe('10/13/2026');
+    expect(formatDate(OCT13_2026, 'nl')).toBe('13-10-2026');
+    expect(formatDate(APR8_2026, 'en')).toBe('4/8/2026');
+    expect(formatDate(APR8_2026, 'nl')).toBe('8-4-2026');
+  });
+
+  it('accepts unix seconds, milliseconds and ISO strings', () => {
+    expect(formatDate(OCT13_2026, 'D MMM YYYY')).toBe('13 Oct 2026');
+    expect(formatDate(String(OCT13_2026), 'D MMM YYYY')).toBe('13 Oct 2026');
+    expect(formatDate(OCT13_2026 * 1000, 'D MMM YYYY')).toBe('13 Oct 2026');
+    expect(formatDate(String(OCT13_2026 * 1000), 'D MMM YYYY')).toBe('13 Oct 2026');
+    expect(formatDate('2026-10-13T12:00:00.000Z', 'D MMM YYYY')).toBe('13 Oct 2026');
+  });
+
+  it('returns an empty string and logs on invalid input', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(formatDate('not a date', 'D MMM')).toBe('');
+      expect(formatDate('', 'D MMM')).toBe('');
+      expect(formatDate(null, 'D MMM')).toBe('');
+      expect(formatDate(undefined, 'D MMM')).toBe('');
+      expect(formatDate(Number.NaN, 'D MMM')).toBe('');
+      expect(spy).toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('formatDateAsMonthYear built-in helper', () => {
+  const OCT13_2026 = Date.UTC(2026, 9, 13, 12, 0, 0) / 1000;
+
+  it('renders long month and year, locale-aware', () => {
+    expect(formatDateAsMonthYear(OCT13_2026)).toBe('October 2026');
+    expect(formatDateAsMonthYear(OCT13_2026, 'en')).toBe('October 2026');
+    expect(formatDateAsMonthYear(OCT13_2026, 'nl')).toBe('oktober 2026');
+  });
+
+  it('returns an empty string and logs on invalid input', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(formatDateAsMonthYear('not a date', 'en')).toBe('');
+      expect(spy).toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('formatDate built-in helper through renderHTMLFromSource', () => {
+  const APR8_2026 = Date.UTC(2026, 3, 8, 12, 0, 0) / 1000;
+
+  it('parses a quoted format string containing spaces', () => {
+    const html = renderHTMLFromSource(
+      '<p>{{formatDate date "D MMM YYYY"}}</p>',
+      {},
+      { date: APR8_2026 },
+    );
+    expect(html).toContain('<p>8 Apr 2026</p>');
+  });
+
+  it('parses a quoted format string and quoted locale together', () => {
+    const html = renderHTMLFromSource(
+      '<p>{{formatDate date "D MMM YYYY" "nl"}}</p>',
+      {},
+      { date: APR8_2026 },
+    );
+    expect(html).toContain('<p>8 apr 2026</p>');
+  });
+
+  it('keeps the legacy locale second argument working in a template', () => {
+    const html = renderHTMLFromSource(
+      '<p>{{formatDate date "nl"}}</p>',
+      {},
+      { date: APR8_2026 },
+    );
+    expect(html).toContain('<p>8-4-2026</p>');
   });
 });
