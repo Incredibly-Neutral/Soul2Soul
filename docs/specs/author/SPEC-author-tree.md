@@ -168,10 +168,9 @@ multisig Safe the CLI sends nothing and returns the `setRecord` call for the own
 ## Automatic write on offer
 
 After a successful on-chain offer, the CLI automatically adds the offered item's leaf
-to the author tree on the author Safe. The trigger is any `authorWrite` whose offer
-succeeded: `s2s offer` (default), `s2s offer --cid`, and `s2s publish`, including its
-`offerContent` path. `s2s upload` and `s2s preview` do not write the tree. Explicit
-`s2s tree add` remains for manual branches and drafts.
+to the author tree on the author Safe. The trigger is a successful on-chain offer from
+`s2s offer` (default or `--cid`) or `s2s publish`. `s2s upload` and `s2s preview` do
+not write the tree. Explicit `s2s tree add` remains for manual branches and drafts.
 
 The automatic path resolves the publication and its records module, reads the `config`
 record (key `config` on the publication records module), and fetches the config JSON
@@ -190,7 +189,7 @@ and leaves stay as they are. Tree nodes are pinned through the same durability h
 
 The automatic write is fail-open. A missing records module, a missing or unreadable
 config, no matching collection, a malformed tree record, a pending-safe multisig or a
-write failure logs or warns and never fails an offer that already landed. Pending-safe
+write failure warns on stderr and never fails an offer that already landed. Pending-safe
 sends nothing. The offer's own success point is unchanged.
 
 ## Commands

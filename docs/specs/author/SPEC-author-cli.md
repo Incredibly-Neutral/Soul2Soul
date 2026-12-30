@@ -1759,7 +1759,8 @@ Draft = { module: string;          // the drafts module the Safe sent append to
   frontmatterWritten: boolean;
   draft: Draft }          // the append; no top-level txHash, because it makes no offer
 
-// s2s author offer <note> [--cid <cid>] [--publication <ens>] [--json] — drafts append, then on-chain offer
+// s2s author offer <note> [--cid <cid>] [--publication <ens>] [--json] — drafts append, on-chain offer, then automatic tree write
+// The automatic tree write adds no fields to offer --json; its warnings go to stderr.
 { action: 'offer'; note: string; publication: string; subdomain: string;
   objectId: string; cid: string; txHash: string;
   ipfsUrl: string; gatewayUrl: string;
@@ -1770,7 +1771,8 @@ Draft = { module: string;          // the drafts module the Safe sent append to
   objectId: string; cid: string;
   render?: { cid: string; path: string; previewUrl: string } }
 
-// s2s author publish <note> [--publication <ens>] [--json]    — all-in-one: upload + append + offer + render + pins
+// s2s author publish <note> [--publication <ens>] [--json]    — all-in-one: upload + append + offer + automatic tree write + render + pins
+// The automatic tree write adds no fields to publish --json; its warnings go to stderr.
 { action: 'publish'; note: string; publication: string; subdomain: string;
   objectId: string; cid: string; txHash: string;
   draft: Draft;
