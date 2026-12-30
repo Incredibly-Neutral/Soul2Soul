@@ -77,7 +77,7 @@ import { manifestFor, type CliContext } from './context';
 import { choosePreviewMode, type PreviewModeChoice, type RenderEncryption } from './preview-mode';
 import { PublicationService, type AuthorListing } from './service';
 import { noteSigningInputs } from './note-signing';
-import type { OfferTreeDeps, OfferTreeOutcome } from './offer-tree';
+import { recordOfferedItemInTree, type OfferTreeDeps, type OfferTreeOutcome } from './offer-tree';
 
 // ===========================================================================
 // Shared result types
@@ -544,7 +544,6 @@ export async function authorWrite(
       throw new Error('internal: on-chain offer requested without a resolved publication');
     txHash = await service.makeOffer(objectId, contentItem.objectId, kuboCid);
     ctx.out.log(`✓ offered ${objectId.slice(0, 12)}… → ${subdomain} (tx ${txHash})`);
-    const { recordOfferedItemInTree } = await import('./offer-tree');
     tree = await recordOfferedItemInTree(
       ctx,
       {
@@ -846,7 +845,9 @@ export async function offerContent(
 
   const txHash = await service.makeOffer(objectId, contentItem.objectId, kuboCid);
   ctx.out.log(`✓ offered ${objectId.slice(0, 12)}… → ${service.subdomain} (tx ${txHash})`);
-  const { recordOfferedItemInTree } = await import('./offer-tree');
+  // For an encrypted stored item the body is not decrypted here, so the tree
+  // view's title/slug/custom fall back to this current note; if the note was
+  // edited after upload those best-effort fields may be stale.
   const tree = await recordOfferedItemInTree(
     ctx,
     {

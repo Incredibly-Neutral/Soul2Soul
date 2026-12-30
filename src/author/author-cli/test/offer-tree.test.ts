@@ -306,7 +306,7 @@ function fakeCtx(storedItem?: unknown): Fakes {
   return { ctx, addToKubo, fetchFromKubo, log, warn, genericTx };
 }
 
-function note(extra: string[] = []): string {
+function note(extra: string[] = [], encrypted = false): string {
   const dir = mkdtempSync(join(tmpdir(), 's2s-offer-tree-'));
   dirs.push(dir);
   const path = join(dir, 'note.md');
@@ -319,7 +319,7 @@ function note(extra: string[] = []): string {
       'post_type: post',
       'locale: en',
       'tags: [featured]',
-      'encrypted: false',
+      `encrypted: ${String(encrypted)}`,
       ...extra,
       '---',
       '',
@@ -365,7 +365,7 @@ afterEach(() => {
 });
 
 describe('publication collection mapping', () => {
-  it('lifts unique slugs from every templateConfig entry', () => {
+  it('lifts collection definitions from every templateConfig entry, unioning their slugs', () => {
     const defs = collectionDefinitionsFromConfig(CONFIG);
     expect(defs?.map((entry) => entry.slug)).toEqual([
       'posts',
@@ -394,12 +394,31 @@ describe('publication collection mapping', () => {
     );
   });
 
-  it('dedupes slugs and includes an item when any definition for the slug matches', () => {
+  it('unions slugs across templateConfig entries, dedupes, and includes a slug when any definition matches', () => {
     const view = { postType: 'post', locale: 'en', tags: ['featured'] };
     const defs = collectionDefinitionsFromConfig(CONFIG);
     expect(defs).not.toBeNull();
     const slugs = matchingCollectionSlugs(defs ?? [], view);
     expect(slugs).toEqual(['posts', 'featured', 'all']);
+  });
+
+  it('refuses malformed filters and label filters the way press refuses label', () => {
+    const view = { postType: 'post', locale: 'en', tags: ['featured'] };
+
+    expect(() => collectionMatches(view, { filters: [{ postType: 'post' }, null] })).toThrow(
+      'plain objects',
+    );
+    expect(() => collectionMatches(view, { filters: 'post' })).toThrow('must be an array');
+    expect(() => collectionMatches(view, { filters: [{ label: 'public-name' }] })).toThrow('label');
+    expect(() =>
+      matchingCollectionSlugs(
+        [
+          { slug: 'posts', filters: [{ postType: 'post' }] },
+          { slug: 'broken', filters: [{ label: 'public-name' }] },
+        ],
+        view,
+      ),
+    ).toThrow('label');
   });
 
   it('returns no slugs when nothing matches', () => {
@@ -468,6 +487,40 @@ describe('publication collection mapping', () => {
       slug: 'hello',
       custom: { a: 1 },
     });
+  });
+
+  it('documents the encrypted offer --cid limitation: note title/slug/custom are used without decrypting', () => {
+    const item: AnyS2SContentItem = {
+      public: {
+        specVersion: '2',
+        author: SAFE,
+        postType: 'post',
+        mediaType: 'text/markdown',
+        parent: '0',
+        position: '0',
+        publication: 'test',
+        locale: 'en',
+        creationDate: 10,
+        modifiedDate: 20,
+        tags: ['featured'],
+        plaintextHash: '0x' + '01'.repeat(32),
+      },
+      objectId: OBJECT_ID,
+      encryption: true,
+      bodies: { s2s: JSON.stringify('ciphertext') },
+    };
+    const view = buildOfferItemView({
+      contentItem: item,
+      objectId: OBJECT_ID,
+      cid: CID,
+      parsed: { title: 'Edited title', slug: 'edited-slug', custom: { edited: true } },
+    });
+    expect(view).toMatchObject({
+      title: 'Edited title',
+      slug: 'edited-slug',
+      custom: { edited: true },
+    });
+    expect(view.content).toBeUndefined();
   });
 });
 
@@ -543,7 +596,7 @@ describe('recordOfferedItemInTree', () => {
     expect(harness.pins.every((pin) => pin.publication === PUBLICATION)).toBe(true);
   });
 
-  it('preserves other branches, collections and leaves while adding the new leaf', async () => {
+  it('preserves other branches, collections, drafts and leaves, and attributes pins per branch', async () => {
     const harness = treeHarness();
     const input = mergeAuthorTree(null, 'other.soul2soul.eth', 'essays', [
       { key: 'old', genesis: '0x' + '11'.repeat(32), cid: 'bafyold' },
@@ -554,6 +607,15 @@ describe('recordOfferedItemInTree', () => {
         {
           name: 'pages',
           items: [{ key: 'page-one', genesis: '0x' + '22'.repeat(32), cid: 'bafypage' }],
+        },
+      ],
+    });
+    input.branches.push({
+      name: 'drafts',
+      collections: [
+        {
+          name: 'incoming',
+          items: [{ key: 'draft-one', genesis: '0x' + '33'.repeat(32), cid: 'bafydraft' }],
         },
       ],
     });
@@ -605,6 +667,27 @@ describe('recordOfferedItemInTree', () => {
       'pages',
       'posts',
     ]);
+    const drafts = tree.branches.find((entry) => entry.name === 'drafts');
+    expect(drafts?.collections[0]).toMatchObject({
+      name: 'incoming',
+      items: [{ key: 'draft-one', genesis: '0x' + '33'.repeat(32), cid: 'bafydraft' }],
+    });
+
+    // Each rebuilt node is pinned to its own branch; only drafts falls back to
+    // the publication being offered.
+    for (const branchEntry of tree.branches) {
+      const expectedPublication = branchEntry.name === 'drafts' ? PUBLICATION : branchEntry.name;
+      for (const cid of [
+        branchEntry.cid,
+        ...branchEntry.collections.map((collection) => collection.cid),
+      ]) {
+        const pin = harness.pins.find((entry) => entry.cid === cid);
+        expect(pin).toBeDefined();
+        expect(pin?.publication).toBe(expectedPublication);
+      }
+    }
+    const rootPin = harness.pins.find((entry) => entry.cid === record.root);
+    expect(rootPin?.publication).toBe(PUBLICATION);
   });
 
   it('treats a missing config module, record, invalid config, or no match as fail-open', async () => {
@@ -662,6 +745,23 @@ describe('recordOfferedItemInTree', () => {
       ),
     ).toBeUndefined();
     expect(fake.warn).toHaveBeenCalledWith(expect.stringContaining('no collection'));
+    expect(harness.recordWrites).toHaveLength(0);
+
+    const malformedFilters = {
+      mapping: {
+        templateConfig: [{ collections: [{ slug: 'posts', filters: [{ label: 'public-name' }] }] }],
+      },
+    };
+    harness = treeHarness({ config: malformedFilters });
+    fake = fakeCtx();
+    expect(
+      await recordOfferedItemInTree(
+        fake.ctx,
+        { ...base, service: { configModule: CONFIG_MODULE } },
+        harness.deps,
+      ),
+    ).toBeUndefined();
+    expect(fake.warn).toHaveBeenCalledWith(expect.stringContaining('label'));
     expect(harness.recordWrites).toHaveLength(0);
   });
 
@@ -825,6 +925,51 @@ describe('offer paths write the author tree', () => {
       key: 'hello',
       genesis: GENESIS,
       cid: GIVEN_CID,
+    });
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('author tree was not updated'));
+  });
+
+  it('offerContent --cid on an encrypted item writes the tree using the current note as the documented fallback', async () => {
+    const harness = treeHarness();
+    const stored = {
+      public: {
+        specVersion: '2',
+        author: SAFE,
+        postType: 'post',
+        mediaType: 'text/markdown',
+        parent: '0',
+        position: '0',
+        publication: 'test',
+        locale: 'en',
+        creationDate: 1,
+        modifiedDate: 2,
+        base: 'hello',
+        tags: ['featured'],
+        attributes: undefined,
+        plaintextHash: '0x' + '01'.repeat(32),
+      },
+      objectId: OBJECT_ID,
+      encryption: true,
+      bodies: { s2s: JSON.stringify('ciphertext') },
+    };
+    const { ctx, addToKubo, warn } = fakeCtx(stored);
+    const path = note([`genesis: "${GENESIS}"`, `cid: ${RECORDED_CID}`, 'slug: edited-slug'], true);
+
+    const result = await offerContent(
+      ctx,
+      path,
+      PUBLICATION,
+      GIVEN_CID,
+      {},
+      { draftsSeam: fakeSeam(), labelDeps, offerTreeDeps: harness.deps },
+    );
+
+    expect(addToKubo).not.toHaveBeenCalled();
+    expect(result.tree).toMatchObject({
+      branch: PUBLICATION,
+      collections: ['posts', 'featured', 'all'],
+      key: 'edited-slug',
+      state: 'written',
     });
     expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('author tree was not updated'));
   });

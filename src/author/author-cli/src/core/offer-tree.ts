@@ -40,6 +40,7 @@ import {
   commitTreeLeaves,
   parseTreeRecord,
   TREE_KEY,
+  plainObject,
   treeIngestDeps,
   treeItemKey,
   type TreePin,
@@ -128,31 +129,30 @@ export function offerTreeDeps(
   };
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const proto = Reflect.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-
 /**
  * Lift the collection definitions out of a publication config. Returns null
  * when the config is not an object with `mapping.templateConfig[]`; a valid
  * config with no collections returns an empty list.
+ *
+ * This unions the collections declared on every `templateConfig` entry. Press
+ * resolves each template's own collection list separately; the offer path
+ * intentionally unions them so an offered item is written to every collection
+ * slug any template in the mapping would match.
  */
 export function collectionDefinitionsFromConfig(config: unknown): CollectionDefinition[] | null {
-  if (!isPlainObject(config)) return null;
+  if (!plainObject(config)) return null;
   const mapping = config.mapping;
-  if (!isPlainObject(mapping)) return null;
+  if (!plainObject(mapping)) return null;
   const templateConfig = mapping.templateConfig;
   if (!Array.isArray(templateConfig)) return null;
 
   const definitions: CollectionDefinition[] = [];
   for (const entry of templateConfig) {
-    if (!isPlainObject(entry)) continue;
+    if (!plainObject(entry)) continue;
     const collections = entry.collections;
     if (!Array.isArray(collections)) continue;
     for (const candidate of collections) {
-      if (!isPlainObject(candidate)) continue;
+      if (!plainObject(candidate)) continue;
       const slug = candidate.slug;
       if (typeof slug !== 'string') continue;
       const trimmed = slug.trim();
@@ -167,31 +167,67 @@ export function collectionDefinitionsFromConfig(config: unknown): CollectionDefi
 }
 
 /**
- * The press collection filter semantics: every filter object must match; each
- * key compares scalar equality, or membership when the item field is an array.
- * Undefined or empty filters match everything.
+ * Validate one collection's filter shape before matching or writing. Press
+ * refuses a `label` filter at config time because no rendered body carries a
+ * label; this path refuses it the same way instead of silently matching
+ * nothing. Malformed filters (a non-array, or a non-object entry) are refused
+ * too rather than guessed at.
+ */
+function validatedFilterObjects(
+  collection: Pick<CollectionDefinition, 'filters'>,
+): Record<string, unknown>[] | undefined {
+  const filters = collection.filters;
+  if (filters === undefined) return undefined;
+  if (!Array.isArray(filters)) {
+    throw new Error('collection filters must be an array of filter objects');
+  }
+  const objects: Record<string, unknown>[] = [];
+  for (const filter of filters) {
+    if (!plainObject(filter)) {
+      throw new Error('collection filter entries must be plain objects');
+    }
+    if (Object.prototype.hasOwnProperty.call(filter, 'label')) {
+      throw new Error(
+        'collection filters on "label" are refused: rendered bodies never carry label',
+      );
+    }
+    objects.push(filter);
+  }
+  return objects;
+}
+
+/**
+ * Match one collection's filters with press's filter rules: every filter
+ * object must match; each key compares scalar equality, or membership when the
+ * item field is an array; undefined or empty filters match everything.
+ * Malformed filters and a `label` filter are refused by throwing, matching
+ * press's config refusal for `label` rather than treating the definition as a
+ * silent non-match.
  */
 export function collectionMatches(
   view: OfferItemView,
   collection: Pick<CollectionDefinition, 'filters'>,
 ): boolean {
-  const filters = collection.filters;
+  const filters = validatedFilterObjects(collection);
   if (filters === undefined) return true;
-  if (!Array.isArray(filters)) return false;
-  return filters.every((filter) => {
-    if (!isPlainObject(filter)) return false;
-    return Object.entries(filter).every(([key, value]) => {
+  return filters.every((filter) =>
+    Object.entries(filter).every(([key, value]) => {
       const itemValue = view[key];
       return Array.isArray(itemValue) ? itemValue.includes(value) : itemValue === value;
-    });
-  });
+    }),
+  );
 }
 
-/** Unique slugs whose any definition matches the item. */
+/**
+ * Unique slugs whose definitions match the item, unioned across every
+ * `templateConfig` entry. All definitions are validated before matching so a
+ * malformed or `label` filter anywhere in the union is refused up front.
+ */
 export function matchingCollectionSlugs(
   definitions: readonly CollectionDefinition[],
   view: OfferItemView,
 ): string[] {
+  for (const definition of definitions) validatedFilterObjects(definition);
   const bySlug = new Map<string, CollectionDefinition[]>();
   for (const definition of definitions) {
     const existing = bySlug.get(definition.slug);
@@ -206,9 +242,12 @@ export function matchingCollectionSlugs(
 }
 
 /**
- * Build the flat view the press `toBody` exposes. For a plaintext item the
- * stored body carries title/slug/custom; for an encrypted item those are not
- * readable from the stored bytes, so the parsed note supplies them when known.
+ * Build the flat view the press `toBody` exposes. A plaintext item's stored
+ * body supplies title/slug/custom (and collection/content). An encrypted
+ * item's stored bytes are not readable here, so the parsed note supplies
+ * those fields when known. For `offer --cid` of an encrypted item that note is
+ * the current local file and may have been edited since upload; no decryption
+ * is attempted, so the note-only fields are a documented best-effort limitation.
  */
 export function buildOfferItemView(args: {
   contentItem: AnyS2SContentItem;
@@ -246,7 +285,7 @@ export function buildOfferItemView(args: {
     if (typeof body === 'string') {
       try {
         const parsed = JSON.parse(body) as unknown;
-        if (isPlainObject(parsed)) {
+        if (plainObject(parsed)) {
           if (parsed.title !== undefined) view.title = parsed.title;
           if (parsed.slug !== undefined) view.slug = parsed.slug;
           if (parsed.custom !== undefined) view.custom = parsed.custom;
@@ -379,7 +418,8 @@ export async function recordOfferedItemInTree(
       {
         branch: input.publication,
         collections,
-        publicationForBranch: () => input.publication,
+        publicationForBranch: (branchName) =>
+          branchName !== 'drafts' ? branchName : input.publication,
         now,
       },
       input.author,
