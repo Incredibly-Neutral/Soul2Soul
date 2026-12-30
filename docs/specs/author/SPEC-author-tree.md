@@ -18,10 +18,12 @@
 
 The author tree is one content-addressed namespace for an author's notes, kept as a
 DAG under an author Safe's records module. It stores paths, identities and item CIDs,
-not item bytes. The shared module (`src/shared/src/authoring/tree.ts`) owns the pure
-node model and build/read walk; the CLI (`src/author/author-cli/src/core/tree.ts` and
-`src/author/author-cli/src/commands/tree.ts`) owns note expansion, content-item
-upload, frontmatter write-back, merge and the `tree` record.
+not item bytes. The shared module (`src/shared/src/tree/`) owns the pure node model,
+build/read walk, CAR v1 reader, DAG-CBOR decoder and CAR branch resolver; it is
+action-safe and exported from both the root barrel and `./lit-actions`. The CLI
+(`src/author/author-cli/src/core/tree.ts` and `src/author/author-cli/src/commands/tree.ts`)
+owns note expansion, content-item upload, frontmatter write-back, merge and the `tree`
+record.
 
 The tree does not replace the drafts log, the publication log, the works list or the
 render. It is a pointer from a Safe to an IPLD DAG of already-uploaded content CIDs.
@@ -47,7 +49,8 @@ filename order.
 
 ## Node formats
 
-All nodes are dag-json. A child reference is an IPLD link in the form `{ "/": "<cid>" }`.
+All nodes are dag-json semantically and encode as dag-cbor in a CAR. A child reference
+is an IPLD link in the form `{ "/": "<cid>" }`.
 
 Root node:
 
@@ -86,6 +89,55 @@ from a branch CID carries that branch's collection nodes and the item leaf nodes
 point to in one export. A CAR from the root carries every branch, collection and
 leaf. The leaf bytes are the content items already on IPFS; the tree exports the
 links to them, not their bytes.
+
+## Shared tree module and CAR resolver
+
+The pure tree module lives at `src/shared/src/tree/`: `tree.ts` (paths, node formats,
+`buildAuthorTree`, `readAuthorTree`), `cid.ts` (CID v0/v1 parse and canonical string
+encoding), `cbor.ts` (DAG-CBOR decoder), `car.ts` (CAR v1 reader) and `resolve.ts`
+(branch resolver). It imports no node builtin, zod, ethers, yaml or authoring-only
+dependency. `authoring/index.ts` re-exports it so existing host imports from the root
+barrel keep working; `lit-actions.ts` exports it directly (INV-7).
+
+Pure, no-I/O API:
+
+- `parseCarV1(bytes)` / `parseAuthorTreeCar(bytes)` — parse CAR v1 bytes to
+  `{ roots: string[]; blocks: ReadonlyMap<string, Uint8Array> }`. The reader accepts
+  minimal unsigned LEB128 varints, a dag-cbor header `{ version: 1, roots: [CID links] }`
+  and `(length, CID, data)` blocks; verifies each block with its sha2-256 multihash
+  (code `0x12`) and refuses unsupported hash codes, non-minimal varints, truncated
+  input, trailing garbage, unsupported versions, non-dag-cbor headers, malformed CIDs
+  and duplicate CIDs with differing bytes. Block keys are deterministic canonical CID
+  strings.
+- `decodeDagCbor(bytes)` — decode the node shapes the tree uses: unsigned/negative
+  integers, byte strings, text strings, arrays, string-keyed maps, booleans, null and
+  tag 42 links (bytes starting `0x00` plus a binary CID) as dag-json links
+  `{ "/": "<cid>" }`. Map keys become own properties, so a `__proto__` key neither
+  mutates nor is dropped by a prototype setter. Indefinite lengths, floats, other
+  tags/simple values, non-string map keys, duplicate map keys, invalid UTF-8 and
+  trailing bytes are refused. Text decoding constructs `TextDecoder` lazily and falls
+  back to a pure UTF-8 decoder when it is absent, so module load never depends on it.
+  The decoder is generic about tag 42 CID hash codes; tree/CAR link validation
+  (`canonicalCid` and CAR block verification) enforces sha2-256 (code `0x12`).
+- `resolveAuthorTreeBranch(car, branch, opts?)` — accepts a parsed CAR or raw bytes;
+  `resolveAuthorTreeBranchFromCar(bytes, branch, opts?)` is the bytes convenience.
+  The CAR must carry exactly one root; zero roots and multi-root CARs are refused
+  naming the count and root CIDs. The root may be the root node
+  (`AUTHOR_TREE_FORMAT`, resolving `branches[branch]`) or the branch node itself
+  (`AUTHOR_TREE_BRANCH_FORMAT`, requiring `node.name === branch`).
+  `opts.expectedRoot` requires the CAR root CID to equal that CID. The result is the
+  validated branch
+  `{ name, cid, collections: [{ name, cid, items: [{ key, genesis, cid }] }] }` plus
+  the CAR's `blocks` map and `block(cid)` lookup. Node formats, node names, item link
+  CIDs, duplicate item keys, missing node blocks and cycles are refused with errors
+  naming the branch, collection, key or CID.
+
+Item leaf blocks are content items (UnixFS/dag-pb), never DAG-CBOR tree nodes. The
+resolver validates every item link CID but does not decode item leaf bytes; when a
+leaf block is present in the CAR its bytes stay available through `blocks` /
+`block(cid)`, and branch resolution does not require the leaf blocks to be present.
+The resolver reads bytes and structure only: no fetch, no chain, no gate, no decrypt
+and no author-cli dependency.
 
 ## The `tree` record
 
@@ -176,10 +228,16 @@ When no `tree` record exists it prints `no author tree record yet` and exits 0 w
   links.
 - No deletion, history, rename or dedupe of leaves beyond replacing by key.
 - No CAR export command here; a reader can export from the root or a branch CID with
-  the existing DAG export path.
+  the existing DAG export path. The shared resolver reads that CAR, it does not fetch
+  or decrypt item leaves.
 
 ## Gotchas
 
+- **CAR tree nodes are dag-cbor, item leaves are not.** The shared resolver decodes
+  root, branch and collection nodes as DAG-CBOR and validates every `{ "/": cid }`
+  link as a sha2-256 CID, but item leaves stay opaque block bytes. A CAR missing an
+  item leaf still resolves the branch metadata; a CAR missing a tree-node block does
+  not.
 - **Folder order is bytewise.** `expandNotePaths` sorts UTF-8 bytes, not locale
   collation; `_collection.md` is skipped. Duplicate keys across notes in one run are
   refused before upload, naming the key and both files.

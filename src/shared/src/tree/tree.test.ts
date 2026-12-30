@@ -127,7 +127,7 @@ async function builtFixture() {
   return { input, result, ...store };
 }
 
-describe('authoring/tree', () => {
+describe('tree/tree', () => {
   describe('path and link helpers', () => {
     it('builds a <branch>/<collection>/<key> path', () => {
       expect(authorTreePath('drafts', 'posts', 'hello')).toBe('drafts/posts/hello');

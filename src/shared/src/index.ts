@@ -6,6 +6,9 @@ export * from './rpc';
 // revoke-path, publication resolution) shared by neutralpress + author-cli
 // (SPEC-00 §0 single source). Not re-exported from ./lit-actions (INV-7).
 export * from './authoring';
+// tree — action-safe author tree model, CAR reader and branch resolver
+export * from './tree';
+
 
 export * from './protocol';
 export * from './contracts';
