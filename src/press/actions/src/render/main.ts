@@ -9,6 +9,7 @@ import {
 import { decryptRaw } from '../libs/decrypt';
 import { getDomainOwnerAndModules } from '../libs/ens.factory';
 import { uploadFile, decodeArchiveCid } from '../libs/ipfs.factory';
+import { createAuthorTreeLoader } from '../libs/author-tree';
 import { getManifest } from '../libs/protocol.factory';
 import { RECORDS_CHAIN, RECORDS_ADDRESS } from '../libs/records';
 import { evmChainId, evmRead, enableReadCache } from '../libs/evm';
@@ -208,6 +209,7 @@ async function main(
     const rpcs = endpoints.rpcs;
     // Auth for Kubo RPC on the data gateway (token-gated writes; sent on reads too).
     setRpcAuth(endpoints.ipfsGatewayAuth);
+    const treeLoader = createAuthorTreeLoader(publication, gateway, rpcs?.L2);
 
     // The caller proves the identity it names: `authorSafeAddress`, signed in
     // the scheme the caller declares. The chain id is the SafeMessage domain a
@@ -596,6 +598,7 @@ async function main(
           rpcs?.L2,
           gateway,
           archiveCid,
+          treeLoader,
         );
         collections = fetched.collections;
         drift = fetched.drift;

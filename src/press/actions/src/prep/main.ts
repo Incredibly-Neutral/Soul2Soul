@@ -22,6 +22,7 @@ import {
 import { getConfig, getTaskConfig } from '../render/config.ctrl';
 import { requireFields, setRpcAuth } from '../libs/helpers';
 import { catFile } from '../libs/ipfs.factory';
+import { createAuthorTreeLoader } from '../libs/author-tree';
 import { storedBody } from '../libs/item-integrity';
 import { createPath } from '../libs/paths';
 import { INIT_ID, isInitId } from '../libs/init';
@@ -64,6 +65,7 @@ async function main(input: PrepInput): Promise<ActionResult<PrepData>> {
     const rpcs = endpoints.rpcs;
     // Auth for Kubo RPC on the data gateway (token-gated writes; sent on reads too).
     setRpcAuth(endpoints.ipfsGatewayAuth);
+    const treeLoader = createAuthorTreeLoader(publication, gateway, rpcs?.L2);
     if (!Array.isArray(contentIds) || contentIds.length === 0)
       throw 'contentIds must be a non-empty array';
 
@@ -182,7 +184,12 @@ async function main(input: PrepInput): Promise<ActionResult<PrepData>> {
           if (rippleConfig.query?.genesis != undefined) {
             ripples = [{ id: rippleConfig.query.genesis }];
           } else {
-            ripples = await fetchByPublication(publicationModule, rpcs?.L2, gateway);
+            ripples = await fetchByPublication(
+              publicationModule,
+              rpcs?.L2,
+              gateway,
+              treeLoader,
+            );
             if (rippleConfig.filters?.length) {
               ripples = ripples.filter((item) =>
                 rippleConfig.filters!.every((filter) =>
