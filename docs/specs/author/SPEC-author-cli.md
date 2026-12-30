@@ -103,15 +103,15 @@ s2s works list       [--json]                                                   
 s2s works append     <note> [--publication <ens>] [--allow-plaintext] [--json]                  # render a note and record it (no offer, no draft)
 s2s works remove     <genesis|note> [--publication <address>] [--json]                            # drop a work (by genesis or note), or one publication pair, from the list
 s2s author rename    <new> [--check] [--registry <addr>] [--records <addr>] [--json]            # rename the author and its .s2s handle; the store entry moves
-s2s author upload    <note> [--publication <ens>] [--allow-plaintext] [--json]                    # ipfs + pins + drafts append (no offer)
-s2s author offer     <note> [--cid <cid>] [--publication <ens>] [--allow-plaintext] [--json]      # drafts append + on-chain offer only
-s2s author preview   <note> [--publication <ens>] [--allow-plaintext] [--json]                    # ipfs + render of the publication's current version (Lit for a ciphertext version whose pinned action runs unsigned, else dev; no offer, no append, no gate)
-s2s author publish   <note> [--publication <ens>] [--allow-plaintext] [--json]                    # all-in-one: upload + append + offer + render + pins; refuses an author whose append would be an offer
+s2s author upload    <note> [--publication <ens>] [--allow-plaintext] [--json]                    # ipfs + pins + drafts append (no offer, no tree write)
+s2s author offer     <note> [--cid <cid>] [--publication <ens>] [--allow-plaintext] [--json]      # drafts append + on-chain offer + automatic tree write
+s2s author preview   <note> [--publication <ens>] [--allow-plaintext] [--json]                    # ipfs + render of the publication's current version (Lit for a ciphertext version whose pinned action runs unsigned, else dev; no offer, no append, no tree write, no gate)
+s2s author publish   <note> [--publication <ens>] [--allow-plaintext] [--json]                    # all-in-one: upload + append + offer + automatic tree write + render + pins; refuses an author whose append would be an offer
 s2s author revoke    <note> [--publication <ens>] [--json]                                        # on-chain retract + remove re-render
-s2s upload           <note> [--publication <ens>] [--allow-plaintext] [--json]                    # ipfs + pins + drafts append (no offer)
-s2s offer            <note> [--cid <cid>] [--publication <ens>] [--allow-plaintext] [--json]      # drafts append + on-chain offer only
-s2s preview          <note> [--publication <ens>] [--allow-plaintext] [--json]                    # ipfs + render of the publication's current version (Lit for a ciphertext version whose pinned action runs unsigned, else dev; no offer, no append, no gate)
-s2s publish          <note> [--publication <ens>] [--allow-plaintext] [--json]                    # all-in-one: upload + append + offer + render + pins; refuses an author whose append would be an offer
+s2s upload           <note> [--publication <ens>] [--allow-plaintext] [--json]                    # ipfs + pins + drafts append (no offer, no tree write)
+s2s offer            <note> [--cid <cid>] [--publication <ens>] [--allow-plaintext] [--json]      # drafts append + on-chain offer + automatic tree write
+s2s preview          <note> [--publication <ens>] [--allow-plaintext] [--json]                    # ipfs + render of the publication's current version (Lit for a ciphertext version whose pinned action runs unsigned, else dev; no offer, no append, no tree write, no gate)
+s2s publish          <note> [--publication <ens>] [--allow-plaintext] [--json]                    # all-in-one: upload + append + offer + automatic tree write + render + pins; refuses an author whose append would be an offer
 s2s revoke           <note> [--publication <ens>] [--json]                                        # on-chain retract + remove re-render
 s2s signer add       <safe> [--name <pet-name>] [--key <0x…> | --mnemonic <words>] [--emit <path>] [--emit-batch <path>] [--json]   # file a key and propose it as one owner of a deployed Safe
 s2s signer propose   --file <call.json> [--json]                                                  # post a call written by `signer add --emit`, signing as an owner
@@ -159,7 +159,19 @@ reported (`--cid`) and the note's stable on-chain identity (frontmatter `genesis
 `content_id`, mirroring neutralpress' revoke genesis resolution). `upload` also writes the
 CID it just produced into the frontmatter as `cid`, so `offer` works with no flags
 after an upload; `--cid` overrides. `publish` remains the
-one-shot convenience that does upload + offer + prod render + pins together.
+one-shot convenience that does upload + offer + automatic tree write + prod render + pins
+together.
+
+After an on-chain offer succeeds, `offer` and `publish` automatically add the offered
+item's leaf to the author tree on the author Safe ([SPEC-author-tree](SPEC-author-tree.md#automatic-write-on-offer)).
+The branch is the publication name, the key is the note slug or the genesis when blank,
+and the leaf goes under every collection whose `mapping.templateConfig[].collections`
+filters match the item. The automatic write is fail-open: a missing records module,
+unreadable config, no matching collection, malformed tree, pending-safe multisig or write
+failure warns and never fails an offer that already landed. `upload` and `preview` never
+write the tree; `s2s tree add` stays for manual branches and drafts. On `publish` the
+tree write runs before the render. The write's outcome is the optional `tree` field on
+the `--json` result; its warnings go to stderr.
 
 **`upload` does not resolve the publication on-chain.** The publication contributes only its
 name (the `subdomain` label of the ENS name, derived locally), so an upload succeeds for a
@@ -1749,21 +1761,29 @@ Draft = { module: string;          // the drafts module the Safe sent append to
   frontmatterWritten: boolean;
   draft: Draft }          // the append; no top-level txHash, because it makes no offer
 
-// s2s author offer <note> [--cid <cid>] [--publication <ens>] [--json] — drafts append, then on-chain offer
+// s2s author offer <note> [--cid <cid>] [--publication <ens>] [--json] — drafts append, on-chain offer, then automatic tree write
+// tree is present when the automatic write ended written or pending-safe; warnings go to stderr.
 { action: 'offer'; note: string; publication: string; subdomain: string;
   objectId: string; cid: string; txHash: string;
   ipfsUrl: string; gatewayUrl: string;
-  draft: Draft }
+  draft: Draft;
+  tree?: { branch: string; collections: string[]; key: string; root: string;
+    updated: string; state: 'written' | 'pending-safe';
+    safeTxs?: { to: string; data: string }[] } }
 
 // s2s author preview <note> [--publication <ens>] [--json]    — ipfs + render of the publication's current version (no offer, no append)
 { action: 'preview'; note: string; publication: string; subdomain: string;
   objectId: string; cid: string;
   render?: { cid: string; path: string; previewUrl: string } }
 
-// s2s author publish <note> [--publication <ens>] [--json]    — all-in-one: upload + append + offer + render + pins
+// s2s author publish <note> [--publication <ens>] [--json]    — all-in-one: upload + append + offer + automatic tree write + render + pins
+// tree is present when the automatic write ended written or pending-safe; warnings go to stderr.
 { action: 'publish'; note: string; publication: string; subdomain: string;
   objectId: string; cid: string; txHash: string;
   draft: Draft;
+  tree?: { branch: string; collections: string[]; key: string; root: string;
+    updated: string; state: 'written' | 'pending-safe';
+    safeTxs?: { to: string; data: string }[] };
   render?: { cid: string; path: string; previewUrl: string; prodUrl: string } }
 
 // s2s author revoke <note> [--publication <ens>] [--json]     — on-chain retract + remove re-render
@@ -1791,6 +1811,7 @@ Shared field meanings:
 | `render` | Render descriptor: `cid` (render CID), `path`, `previewUrl`, `prodUrl`. |
 | `frontmatterWritten` | True when upload changed the note's frontmatter (`genesis`/`author`/`creation_date` on first publish, `slug` on a real write when the note has no non-empty string one and the derived slug is non-empty, `cid`, `modified_date` and `encrypted` always). |
 | `draft` | The drafts append: `module`, `genesis`, `cid`, `versionCount`, `txHash`. On `upload`, `offer` and `publish`; absent on `preview`, which records no version. |
+| `tree` | The automatic tree write on `offer` and `publish`: `branch`, matched `collections`, leaf `key`, new `root`, `updated`, and `state` (`written` or `pending-safe`, with `safeTxs` when pending). Present only when the write ends written or pending-safe; a fail-open warning goes to stderr and omits the field. |
 
 `ipfsUrl`/`gatewayUrl` are **additive scalars** on `upload` and `offer` — existing keys are unchanged, so
 hosts that read the result as an open shape need no change: the Neovim plugin formats known fields,
@@ -2397,7 +2418,10 @@ Written fresh (nothing imported from neutralpress/0xobsidian):
   `offer` also verifies the item it is about to anchor: it fetches that CID and refuses if the
   stored item does not declare `encryption: true`, has no string body, or cannot be read or parsed —
   and the check is on the anchored CID (including `--cid`), not on the frontmatter's `cid`. It
-  runs the same downgrade guard as the write path.
+  runs the same downgrade guard as the write path. After the offer lands, the automatic tree
+  write adds the offered item under the publication branch and every matching collection,
+  merging and preserving the existing tree record and proving the record write by read-back;
+  any failure there warns and leaves the successful offer intact ([SPEC-author-tree](SPEC-author-tree.md#automatic-write-on-offer)).
 - **Publish precondition**: `publish` refuses, before it signs or pins anything, when the author
   Safe's append would not reach the agreement set — it is neither the publication Safe nor a
   whitelisted author, so `makeOffer` records the version as an offer and the site, which renders

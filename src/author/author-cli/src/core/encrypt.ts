@@ -296,11 +296,22 @@ export function buildEncryptFn(
  * item — both callers need "I could not verify this" to be distinguishable
  * from "verified, and it is plaintext".
  */
-export async function fetchStoredItem(
+export interface StoredItemRead {
+  state: StoredItemState;
+  /** The raw stored item, for callers that also need its public fields. */
+  item: AnyS2SContentItem;
+}
+
+/**
+ * Read and validate a stored content item, returning both the write-path state
+ * and the raw item so an offer tree write can build the same item view the
+ * press renders without fetching or rebuilding the content item again.
+ */
+export async function readStoredItem(
   ipfs: StoredItemReader,
   cid: string,
   notePath: string,
-): Promise<StoredItemState> {
+): Promise<StoredItemRead> {
   let item: unknown;
   try {
     item = await ipfs.fetchFromKubo(cid);
@@ -330,8 +341,19 @@ export async function fetchStoredItem(
   // item from before the layout change reads here unchanged.
   const body = bodyForKey(item as AnyS2SContentItem);
   return {
-    encryption: record.encryption === true,
-    s2sBody: typeof body === 'string' ? body : undefined,
-    objectId: typeof record.objectId === 'string' ? record.objectId : undefined,
+    item: item as AnyS2SContentItem,
+    state: {
+      encryption: record.encryption === true,
+      s2sBody: typeof body === 'string' ? body : undefined,
+      objectId: typeof record.objectId === 'string' ? record.objectId : undefined,
+    },
   };
+}
+
+export async function fetchStoredItem(
+  ipfs: StoredItemReader,
+  cid: string,
+  notePath: string,
+): Promise<StoredItemState> {
+  return (await readStoredItem(ipfs, cid, notePath)).state;
 }

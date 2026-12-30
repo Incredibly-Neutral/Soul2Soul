@@ -37,7 +37,7 @@ import {
 } from '@s2s/soul2soul-shared';
 import type { Address } from 'viem';
 
-import { noteSigningInputs } from './author';
+import { noteSigningInputs } from './note-signing';
 import { scheduleDurability } from './durability';
 import { buildEncryptFn, type EncryptFn } from './encrypt';
 import { authorSafeState } from './author-safe';
@@ -264,9 +264,10 @@ export function treeItemKey(parsed: Pick<ParsedNote, 'slug'>, genesis: string): 
   return slug !== '' ? slug : genesis;
 }
 
-function plainObject(value: unknown): value is Record<string, unknown> {
+/** True for a plain object (null prototype or Object.prototype), not arrays. */
+export function plainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
+  const proto = Reflect.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
 }
 
@@ -338,15 +339,15 @@ export function serialiseTreeRecord(record: TreeRecord): string {
 }
 
 /**
- * Merge new leaves into the existing tree. Other branches, collections and
- * items are preserved; a leaf with the same key in `<branch>/<collection>` is
- * replaced in place, and a new leaf is appended. Existing item order is kept.
+ * Merge leaves into one branch across one or more collections. Other branches,
+ * collections and items are preserved; a leaf with the same key in
+ * `<branch>/<collection>` is replaced in place, and a new leaf is appended.
+ * Existing item and collection order is kept.
  */
-export function mergeAuthorTree(
+export function mergeAuthorTreeCollections(
   existing: AuthorTreeReadResult | null,
   branchName: string,
-  collectionName: string,
-  incoming: readonly AuthorTreeItemInput[],
+  incomingByCollection: ReadonlyMap<string, readonly AuthorTreeItemInput[]>,
 ): AuthorTreeInput {
   const branches = new Map<string, Map<string, AuthorTreeItemInput[]>>();
   if (existing !== null) {
@@ -370,15 +371,17 @@ export function mergeAuthorTree(
     collections = new Map();
     branches.set(branchName, collections);
   }
-  let items = collections.get(collectionName);
-  if (items === undefined) {
-    items = [];
-    collections.set(collectionName, items);
-  }
-  for (const next of incoming) {
-    const index = items.findIndex((item) => item.key === next.key);
-    if (index === -1) items.push({ ...next });
-    else items[index] = { ...next };
+  for (const [collectionName, incoming] of incomingByCollection) {
+    let items = collections.get(collectionName);
+    if (items === undefined) {
+      items = [];
+      collections.set(collectionName, items);
+    }
+    for (const next of incoming) {
+      const index = items.findIndex((item) => item.key === next.key);
+      if (index === -1) items.push({ ...next });
+      else items[index] = { ...next };
+    }
   }
   return {
     branches: [...branches.entries()].map(([name, branchCollections]) => ({
@@ -389,6 +392,19 @@ export function mergeAuthorTree(
       })),
     })),
   };
+}
+
+/**
+ * Merge new leaves into one collection of the existing tree. Convenience wrapper
+ * over `mergeAuthorTreeCollections` for the single-collection tree add path.
+ */
+export function mergeAuthorTree(
+  existing: AuthorTreeReadResult | null,
+  branchName: string,
+  collectionName: string,
+  incoming: readonly AuthorTreeItemInput[],
+): AuthorTreeInput {
+  return mergeAuthorTreeCollections(existing, branchName, new Map([[collectionName, incoming]]));
 }
 
 function sameBranches(a: Record<string, string>, b: Record<string, string>): boolean {
@@ -420,7 +436,7 @@ function treeNodeName(node: unknown): string {
 /** Schedule one pin without letting a failure (sync or async) fail the command. */
 function scheduleTreePin(ctx: CliContext, deps: TreeIngestDeps, request: TreePinRequest): void {
   const warn = (err: unknown) => {
-    ctx.out?.warn(`backup failed: ${describeError(err)}`);
+    ctx.out.warn(`backup failed: ${describeError(err)}`);
   };
   try {
     const pending = deps.pin(ctx, request);
@@ -430,6 +446,112 @@ function scheduleTreePin(ctx: CliContext, deps: TreeIngestDeps, request: TreePin
   } catch (err) {
     warn(err);
   }
+}
+
+/** A multi-collection leaf write merged into the existing tree record. */
+export interface TreeCommitPlan {
+  branch: string;
+  collections: ReadonlyMap<string, readonly AuthorTreeItemInput[]>;
+  /** Publication attributed to a new node; defaults to its branch unless drafts. */
+  publicationForBranch?: (branchName: string) => string | null;
+  /** Content CIDs already pinned by the upload phase (tree add only). */
+  skipPinCids?: ReadonlySet<string>;
+  now: number;
+}
+
+export interface TreeCommitOutcome {
+  root: string;
+  branches: Record<string, string>;
+  state: 'written' | 'pending-safe';
+  safeTxs?: RecordsCall[];
+  updated: string;
+}
+
+/**
+ * Merge leaves into the existing tree, put the rebuilt nodes, schedule their
+ * durability and write + prove the record. Shared by `tree add` and the offer
+ * path: neither uploads content here, and a failed build writes no record.
+ */
+export async function commitTreeLeaves(
+  ctx: CliContext,
+  deps: TreeIngestDeps,
+  existing: { record: TreeRecord | null; tree: AuthorTreeReadResult | null },
+  plan: TreeCommitPlan,
+  authorSafe: Address,
+): Promise<TreeCommitOutcome> {
+  const input = mergeAuthorTreeCollections(existing.tree, plan.branch, plan.collections);
+  const builtNodes: { node: unknown; cid: string }[] = [];
+  const treeResult = await buildAuthorTree(input, async (node) => {
+    const cid = await deps.dagPut(ctx, JSON.stringify(node), treeNodeName(node));
+    builtNodes.push({ node, cid });
+    return cid;
+  });
+  const branches: Record<string, string> = {};
+  for (const [name, branchResult] of Object.entries(treeResult.branches)) {
+    branches[name] = branchResult.cid;
+  }
+
+  // Schedule durability for every newly built tree node (collection, branch,
+  // root). A node's publication is its branch name unless the branch is
+  // `drafts`, in which case the caller's attribution decides.
+  const pinnedCids = new Set(plan.skipPinCids ?? []);
+  const nodeBranch = new Map<string, string>();
+  for (const [name, branchResult] of Object.entries(treeResult.branches)) {
+    nodeBranch.set(branchResult.cid, name);
+    for (const collectionResult of Object.values(branchResult.collections)) {
+      nodeBranch.set(collectionResult.cid, name);
+    }
+  }
+  for (const built of builtNodes) {
+    if (pinnedCids.has(built.cid)) continue;
+    pinnedCids.add(built.cid);
+    const ownerBranch = nodeBranch.get(built.cid) ?? plan.branch;
+    const publication =
+      plan.publicationForBranch !== undefined
+        ? plan.publicationForBranch(ownerBranch)
+        : ownerBranch !== 'drafts'
+          ? ownerBranch
+          : null;
+    scheduleTreePin(ctx, deps, {
+      cid: built.cid,
+      content: built.node,
+      publication,
+      authorSafe,
+    });
+  }
+
+  const updated = new Date(plan.now * 1000).toISOString();
+  const record: TreeRecord = {
+    format: AUTHOR_TREE_FORMAT,
+    root: treeResult.rootCid,
+    branches,
+    updated,
+  };
+  const writeResult = await deps.writeRecord(serialiseTreeRecord(record));
+
+  if (writeResult.state === 'written') {
+    const readBackRaw = await deps.readRecord();
+    const readBack = parseTreeRecord(readBackRaw);
+    if (
+      readBack?.root !== record.root ||
+      readBack.updated !== record.updated ||
+      !sameBranches(readBack.branches, record.branches)
+    ) {
+      throw new CliError(
+        `the tree record read back root ${readBack?.root ?? '(missing)'} (branches ${JSON.stringify(
+          readBack?.branches ?? null,
+        )}), not ${record.root} — the write may not have landed`,
+      );
+    }
+  }
+
+  return {
+    root: record.root,
+    branches,
+    state: writeResult.state,
+    ...(writeResult.safeTxs === undefined ? {} : { safeTxs: writeResult.safeTxs }),
+    updated,
+  };
 }
 
 interface PreparedTreeNote {
@@ -632,97 +754,56 @@ export async function addTreeNotes(
 
   // Phase four: merge into the tree, put the nodes, then write and prove the
   // record. A failed build never reaches the record write.
-  const input = mergeAuthorTree(
-    existingTree,
-    branch,
-    collection,
-    results.map((item) => ({ key: item.key, genesis: item.genesis, cid: item.cid })),
-  );
-  const builtNodes: { node: unknown; cid: string }[] = [];
-  const treeResult = await buildAuthorTree(input, async (node) => {
-    const cid = await deps.dagPut(ctx, JSON.stringify(node), treeNodeName(node));
-    builtNodes.push({ node, cid });
-    return cid;
-  });
-  const branches: Record<string, string> = {};
-  for (const [name, branchResult] of Object.entries(treeResult.branches)) {
-    branches[name] = branchResult.cid;
-  }
-
-  // Schedule durability for every built tree node (collection, branch, root).
-  // A node's publication is its branch name unless the branch is `drafts`, in
-  // which case the first item's resolution is used; null skips only Filecoin.
   const publicationByItemCid = new Map<string, string>();
   for (const result of results) publicationByItemCid.set(result.cid, result.publication);
   const firstItemPublication = results[0]?.publication ?? null;
   const firstPublicationInBranch = (branchName: string): string | null => {
-    const inputBranch = input.branches.find((candidate) => candidate.name === branchName);
-    if (inputBranch !== undefined) {
-      for (const branchCollection of inputBranch.collections) {
+    const existingBranch = existingTree?.branches.find((entry) => entry.name === branchName);
+    if (existingBranch !== undefined) {
+      for (const branchCollection of existingBranch.collections) {
         for (const item of branchCollection.items) {
           const publication = publicationByItemCid.get(item.cid);
           if (publication !== undefined) return publication;
         }
       }
     }
+    if (branchName === branch) {
+      for (const result of results) {
+        const publication = publicationByItemCid.get(result.cid);
+        if (publication !== undefined) return publication;
+      }
+    }
     return firstItemPublication;
   };
-  const nodeBranch = new Map<string, string>();
-  for (const [name, branchResult] of Object.entries(treeResult.branches)) {
-    nodeBranch.set(branchResult.cid, name);
-    for (const collectionResult of Object.values(branchResult.collections)) {
-      nodeBranch.set(collectionResult.cid, name);
-    }
-  }
-  for (const built of builtNodes) {
-    if (pinnedCids.has(built.cid)) continue;
-    pinnedCids.add(built.cid);
-    const ownerBranch = nodeBranch.get(built.cid) ?? branch;
-    const publication =
-      ownerBranch !== 'drafts' ? ownerBranch : firstPublicationInBranch(ownerBranch);
-    scheduleTreePin(ctx, deps, {
-      cid: built.cid,
-      content: built.node,
-      publication,
-      authorSafe: author.address,
-    });
-  }
-
-  const updated = new Date(now * 1000).toISOString();
-  const record: TreeRecord = {
-    format: AUTHOR_TREE_FORMAT,
-    root: treeResult.rootCid,
-    branches,
-    updated,
-  };
-  const writeResult = await deps.writeRecord(serialiseTreeRecord(record));
-
-  if (writeResult.state === 'written') {
-    const readBackRaw = await deps.readRecord();
-    const readBack = parseTreeRecord(readBackRaw);
-    if (
-      readBack === null ||
-      readBack.root !== record.root ||
-      readBack.updated !== record.updated ||
-      !sameBranches(readBack.branches, record.branches)
-    ) {
-      throw new CliError(
-        `the tree record read back root ${readBack?.root ?? '(missing)'} (branches ${JSON.stringify(
-          readBack?.branches ?? null,
-        )}), not ${record.root} — the write may not have landed`,
-      );
-    }
-  }
+  const outcome = await commitTreeLeaves(
+    ctx,
+    deps,
+    { record: existingRecord, tree: existingTree },
+    {
+      branch,
+      collections: new Map([
+        [
+          collection,
+          results.map((item) => ({ key: item.key, genesis: item.genesis, cid: item.cid })),
+        ],
+      ]),
+      publicationForBranch: (branchName) =>
+        branchName !== 'drafts' ? branchName : firstPublicationInBranch(branchName),
+      skipPinCids: pinnedCids,
+      now,
+    },
+    author.address,
+  );
 
   return {
     branch,
     collection,
     items: results,
-    root: record.root,
-    branches,
-    state: writeResult.state,
-    ...(writeResult.safeTxs === undefined ? {} : { safeTxs: writeResult.safeTxs }),
-    updated,
+    root: outcome.root,
+    branches: outcome.branches,
+    state: outcome.state,
+    ...(outcome.safeTxs === undefined ? {} : { safeTxs: outcome.safeTxs }),
+    updated: outcome.updated,
   };
 }
 

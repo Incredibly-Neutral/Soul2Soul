@@ -68,6 +68,7 @@ export const publish: CommandSpec = {
         txHash: result.txHash,
         // The version this publish recorded in the drafts log.
         draft: result.draft,
+        ...(result.tree === undefined ? {} : { tree: result.tree }),
         render: result.render
           ? {
               cid: result.render.cid,

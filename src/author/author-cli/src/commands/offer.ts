@@ -60,6 +60,7 @@ export const offer: CommandSpec = {
           // The version this offer recorded in the drafts log. The append runs
           // before makeOffer, so a landed offer always carries one.
           draft: result.draft,
+          ...(result.tree === undefined ? {} : { tree: result.tree }),
         },
         [
           `Offered ${notePath}`,
@@ -101,6 +102,7 @@ export const offer: CommandSpec = {
         frontmatterWritten: result.frontmatterWritten,
         // The version this upload recorded in the drafts log, before the offer.
         draft: result.draft,
+        ...(result.tree === undefined ? {} : { tree: result.tree }),
       },
       [
         `Offered ${notePath}`,
