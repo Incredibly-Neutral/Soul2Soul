@@ -84,3 +84,8 @@ export {
 // Module identity — one pure string test, no chain library, so the action-side
 // module discovery answers the same question as the hosts'.
 export { isPublicationModuleName } from './protocol/module-name';
+// Author tree — pure node model, CAR v1 reader, DAG-CBOR decoder and branch
+// resolver. Dependency-free (no node builtins, zod, ethers, yaml), so it travels
+// into an action bundle (INV-7).
+export * from './tree';
+

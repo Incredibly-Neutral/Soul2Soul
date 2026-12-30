@@ -31,13 +31,16 @@ and `revokedPathFor` copies.
 | `tags.ts` | `--s2s` publication tags in frontmatter → target publication | author-cli (neutralpress keeps its own `content/ens-tags.ts`) |
 | `links.ts` | publication/site link derivation from resolved config | neutralpress (`pagePathFor`, re-exported through `render/render.helper.ts`); safe-app (`previewLink`, `s2s-deals-tab.ts:958`) |
 | `revoke.ts` | `revokedPathFor` + the locale-prefix fallback | none yet — neutralpress keeps its own `revokedPathFor` in `publication/revoke.ts` |
-| `tree.ts` | the content-addressed author tree: `<branch>/<collection>/<key>` paths, dag-json root/branch/collection nodes with `{ '/': cid }` links, `buildAuthorTree` and `readAuthorTree` | author-cli (`s2s tree add` / `s2s tree show`) |
+| `../tree/` | the action-safe content-addressed author tree and CAR resolver: `tree.ts` (`<branch>/<collection>/<key>` paths, dag-json root/branch/collection nodes with `{ '/': cid }` links, `buildAuthorTree`, `readAuthorTree`), `cid.ts`, `cbor.ts` (`decodeDagCbor`), `car.ts` (`parseCarV1`, `parseAuthorTreeCar`) and `resolve.ts` (`resolveAuthorTreeBranch`, `resolveAuthorTreeBranchFromCar`/`{ expectedRoot }`) | author-cli (`s2s tree add` / `s2s tree show`) imports the model through the root barrel; protocol actions import the same module through `./lit-actions` |
 | `publication.ts` | `resolvePublicationSafe` / `resolvePublicationModules` / `subdomainOf` — ENS name → Safe, then module resolution: a CREATE2 factory's prediction when the `publication_factory` record is passed (the address is read before it is deployed), the Safe's `NAME()` scan otherwise, which is also the only route for a V2-created publication | author-cli |
 
-Reachability rule: `authoring/` is exported **only** from the root barrel (`shared/src/index.ts:8`)
+Reachability rule: `authoring/` is exported **only** from the root barrel (`shared/src/index.ts`)
 and deliberately **not** from `./lit-actions` — it pulls `yaml`/`marked`/`slugify`, and the action
-entry must stay runtime-free and zod-free (INV-7). Verify against the resolved action bundle, not
-the import list, when adding anything here.
+entry must stay runtime-free and zod-free (INV-7). The pure tree module lives under
+`shared/src/tree/` instead: it has no node builtin, zod, ethers, yaml or other authoring dependency,
+is re-exported by `authoring/index.ts` for existing root-barrel imports, and is exported directly
+from both the root barrel and `./lit-actions`. Verify against the resolved action bundle, not the
+import list, when adding anything there.
 
 ## Entry points (the wrong import is a wrong bundle)
 
@@ -45,7 +48,7 @@ the import list, when adding anything here.
 |---|---|---|
 | `@s2s/soul2soul-shared` | everything, including `authoring/`, identity, rendering, publication, ABIs | neutralpress, 0xobsidian (esbuild), author-cli (esbuild) |
 | `@s2s/soul2soul-shared/safe-app` | `getManifest`, `LitService`, types, `cid-view/`, `ConfigBuilder`/`AssetsBuilder`, `S2SIPFSMethods` | safe-app (Vite) |
-| `@s2s/soul2soul-shared/lit-actions` | types + ABIs only | protocol actions |
+| `@s2s/soul2soul-shared/lit-actions` | types + ABIs + action-safe pure modules, including the author tree model, CAR v1 reader, DAG-CBOR decoder and branch resolver | protocol actions |
 | `@s2s/soul2soul-shared/rendering/action-io` | zod runtime schemas | one action (`render`) |
 
 ## What each host actually imports
@@ -96,6 +99,9 @@ design worse, and the existing seams are the whole permitted surface.
   concatenate, when building preview/prod URLs.
 - **`runFilecoinLeg` fails open by design** — an unresolvable publication degrades to a warning, so an
   upload never fails on the durability leg. Do not "fix" that into a throw without checking the hosts.
+- **`tree/` is action-safe; `authoring/` is not.** Keep new tree readers/resolvers in
+  `shared/src/tree/` and import them through the root barrel or `./lit-actions`. Do not import
+  `../authoring` from it, or node builtins/zod/ethers/yaml reach the action bundle.
 - **`authoring/` is not the identity layer.** The EIP-712 digest and the body hash live in
   `shared/src/manuscript/identity/` (`jcs`, `sign-content`, `signing-view`, `verify-content`,
   `contract-id`); the `authoring/` module builds neither.
